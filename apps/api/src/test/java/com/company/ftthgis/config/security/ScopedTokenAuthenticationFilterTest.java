@@ -358,4 +358,17 @@ class ScopedTokenAuthenticationFilterTest {
         verify(filterChain, never()).doFilter(any(), any());
         verify(response).sendError(HttpServletResponse.SC_UNAUTHORIZED, "Scoped token has expired.");
     }
+
+    @Test
+    void testTouchLastUsedRepositoryMethodsAreTransactional() throws Exception {
+        var apiKeyMethod = TenantApiKeyRepository.class.getMethod(
+                "touchLastUsedNative", UUID.class, LocalDateTime.class, String.class);
+        assertNotNull(apiKeyMethod.getAnnotation(org.springframework.transaction.annotation.Transactional.class),
+                "TenantApiKeyRepository.touchLastUsedNative MUST be @Transactional (BUG-PAT-12)");
+
+        var scopedTokenMethod = TenantApiTokenRepository.class.getMethod(
+                "touchLastUsedNative", UUID.class, LocalDateTime.class);
+        assertNotNull(scopedTokenMethod.getAnnotation(org.springframework.transaction.annotation.Transactional.class),
+                "TenantApiTokenRepository.touchLastUsedNative MUST be @Transactional (BUG-PAT-12)");
+    }
 }

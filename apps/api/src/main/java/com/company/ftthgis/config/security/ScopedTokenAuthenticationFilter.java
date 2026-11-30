@@ -221,6 +221,8 @@ public class ScopedTokenAuthenticationFilter extends OncePerRequestFilter {
                 List<String> scopeList = parseJsonScopes(apiToken.getScopes());
                 List<GrantedAuthority> authorities = ApiTokenScopeCatalog.resolveAuthoritiesForLegacyScopedToken(scopeList);
 
+                touchLegacyTokenLastUsedThrottled(apiToken.getId());
+
                 Organization org = apiToken.getOrganization();
                 ApiTokenPrincipal principal = new ApiTokenPrincipal(
                         apiToken.getId(),
@@ -299,17 +301,47 @@ public class ScopedTokenAuthenticationFilter extends OncePerRequestFilter {
         if (keyId == null) {
             return;
         }
+        String throttleKey = "api-token:touch:" + keyId;
         try {
             if (redisTemplate != null) {
                 Boolean acquired = redisTemplate.opsForValue()
-                        .setIfAbsent("api-token:touch:" + keyId, "1", LAST_USED_TOUCH_TTL);
+                        .setIfAbsent(throttleKey, "1", LAST_USED_TOUCH_TTL);
                 if (!Boolean.TRUE.equals(acquired)) {
                     return;
                 }
             }
             apiKeyRepository.touchLastUsedNative(keyId, LocalDateTime.now(), clientIp != null ? clientIp : "");
         } catch (Exception e) {
-            log.debug("Non-fatal: failed updating lastUsed for token {}: {}", keyId, e.getMessage());
+            if (redisTemplate != null) {
+                try {
+                    redisTemplate.delete(throttleKey);
+                } catch (Exception ignored) {}
+            }
+            log.warn("Non-fatal: failed updating lastUsed for token {}: {}", keyId, e.getMessage());
+        }
+    }
+
+    private void touchLegacyTokenLastUsedThrottled(UUID tokenId) {
+        if (tokenId == null) {
+            return;
+        }
+        String throttleKey = "scoped-token:touch:" + tokenId;
+        try {
+            if (redisTemplate != null) {
+                Boolean acquired = redisTemplate.opsForValue()
+                        .setIfAbsent(throttleKey, "1", LAST_USED_TOUCH_TTL);
+                if (!Boolean.TRUE.equals(acquired)) {
+                    return;
+                }
+            }
+            tokenRepository.touchLastUsedNative(tokenId, LocalDateTime.now());
+        } catch (Exception e) {
+            if (redisTemplate != null) {
+                try {
+                    redisTemplate.delete(throttleKey);
+                } catch (Exception ignored) {}
+            }
+            log.warn("Non-fatal: failed updating lastUsed for scoped token {}: {}", tokenId, e.getMessage());
         }
     }
 

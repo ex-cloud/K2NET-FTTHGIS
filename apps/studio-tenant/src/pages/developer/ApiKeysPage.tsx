@@ -31,6 +31,9 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@k2net/ui";
 import { apiClient } from "../../lib/api-client";
 import { extractTenantSlug } from "../../lib/keycloak-config";
@@ -108,9 +111,29 @@ function buildApiKeyColumns(
                 </Badge>
               ))}
               {remaining > 0 && (
-                <Badge variant="outline" className="text-[10px]">
-                  +{remaining}
-                </Badge>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge
+                      variant="outline"
+                      className="cursor-help text-[10px]"
+                      title={(item.scopes || []).slice(3).join(", ")}
+                    >
+                      +{remaining}
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs space-y-1 p-2">
+                    <div className="flex flex-wrap gap-1">
+                      {(item.scopes || []).slice(3).map((extraScope) => (
+                        <span
+                          key={extraScope}
+                          className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                        >
+                          {extraScope}
+                        </span>
+                      ))}
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
               )}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-muted-foreground">

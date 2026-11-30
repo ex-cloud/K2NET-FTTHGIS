@@ -7,7 +7,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,4 +43,9 @@ public interface TenantApiTokenRepository extends JpaRepository<TenantApiToken, 
     @Modifying
     @Query(value = "DELETE FROM tenant_api_tokens WHERE id = :tokenId AND organization_id = :orgId", nativeQuery = true)
     int deleteTokenNative(@Param("orgId") UUID orgId, @Param("tokenId") UUID tokenId);
+
+    @Transactional
+    @Modifying
+    @Query(value = "UPDATE tenant_api_tokens SET last_used_at = :usedAt WHERE id = :tokenId", nativeQuery = true)
+    void touchLastUsedNative(@Param("tokenId") UUID tokenId, @Param("usedAt") LocalDateTime usedAt);
 }

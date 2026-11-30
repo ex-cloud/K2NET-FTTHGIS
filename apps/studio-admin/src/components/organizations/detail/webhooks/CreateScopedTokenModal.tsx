@@ -176,7 +176,7 @@ export function CreateScopedTokenModal({
             <Label className="text-xs font-semibold text-foreground">
               {t("settings.developer.expiration_label")}
             </Label>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {EXPIRY_PRESETS.map((item) => (
                 <button
                   key={item.val}

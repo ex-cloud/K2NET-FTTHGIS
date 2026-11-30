@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -59,6 +60,7 @@ public interface TenantApiKeyRepository extends JpaRepository<TenantApiKey, UUID
     @Query(value = "UPDATE tenant_api_keys SET is_active = false, updated_at = NOW() WHERE id = :keyId AND organization_id = :orgId", nativeQuery = true)
     int revokeKeyNative(@Param("orgId") UUID orgId, @Param("keyId") UUID keyId);
 
+    @Transactional
     @Modifying
     @Query(value = "UPDATE tenant_api_keys SET last_used_at = :usedAt, last_used_ip = :usedIp WHERE id = :keyId", nativeQuery = true)
     void touchLastUsedNative(@Param("keyId") UUID keyId, @Param("usedAt") LocalDateTime usedAt, @Param("usedIp") String usedIp);
