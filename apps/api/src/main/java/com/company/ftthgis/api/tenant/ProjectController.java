@@ -10,6 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import com.company.ftthgis.config.security.ApiTokenPrincipal;
 import com.company.ftthgis.config.security.PlatformRealmValidator;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,7 +33,20 @@ public class ProjectController {
     @PreAuthorize("@tenantSecurity.isOwner(#orgSlug) and hasAuthority('projects.view')")
     public ResponseEntity<List<Project>> getProjectsByOrg(@PathVariable String orgSlug) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof Jwt)) {
+        if (auth == null) {
+            return ResponseEntity.status(401).build();
+        }
+        if (auth.getPrincipal() instanceof ApiTokenPrincipal apiPrincipal) {
+            if ("PAT".equalsIgnoreCase(apiPrincipal.tokenType()) && apiPrincipal.ownerUserId() != null) {
+                List<Project> specificProjects = projectRepository.findByOrganizationSlugAndUserId(
+                        orgSlug, apiPrincipal.ownerUserId());
+                if (specificProjects != null && !specificProjects.isEmpty()) {
+                    return ResponseEntity.ok(specificProjects);
+                }
+            }
+            return ResponseEntity.ok(projectRepository.findByOrganizationSlug(orgSlug));
+        }
+        if (!(auth.getPrincipal() instanceof Jwt)) {
             return ResponseEntity.status(401).build();
         }
         
