@@ -1,365 +1,390 @@
-import * as React from "react";
-import { Key, Plus, Ban, RefreshCw, Webhook, Plug, Copy, Check, ShieldCheck, Search } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
-  PageLayout,
-  PageHero,
-  Card,
-  CardContent,
-  Button,
-  Badge,
-  Skeleton,
-  Input,
-} from "@k2net/ui";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+  Ban,
+  Clock,
+  Key,
+  Network,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  Search,
+  ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  DataTable,
+  DataTableColumnHeader,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from "@k2net/ui";
 import { apiClient } from "../../lib/api-client";
-import { getCurrentOrgSlug } from "../../lib/domain";
+import { extractTenantSlug } from "../../lib/keycloak-config";
 import {
   CreateApiKeyModal,
-  ShowApiKeySecretModal,
-  RevokeApiKeyDialog,
-} from "../../components/developer";
+  type CreateApiKeyFormValues,
+} from "../../components/developer/CreateApiKeyModal";
+import { ShowApiKeySecretModal } from "../../components/developer/ShowApiKeySecretModal";
+import { RevokeApiKeyDialog } from "../../components/developer/RevokeApiKeyDialog";
 
 export interface ApiKeyItem {
   id: string;
   name: string;
+  tokenType?: "SERVICE_ACCOUNT" | "PAT";
   keyPrefix: string;
+  tokenLast4?: string;
   maskedKey: string;
   plainTextKey?: string;
   scopes: string[];
+  allowedCidrs?: string | null;
   isActive: boolean;
   lastUsedAt?: string | null;
+  lastUsedIp?: string | null;
   expiresAt?: string | null;
+  revokedAt?: string | null;
   createdAt: string;
+  expiringSoon?: boolean;
+  daysUntilExpiry?: number | null;
 }
 
-export function ApiKeysPage() {
+function isKeyExpired(item: ApiKeyItem): boolean {
+  return Boolean(item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now());
+}
+
+type TranslateFn = ReturnType<typeof useTranslation>["t"];
+
+function buildApiKeyColumns(
+  t: TranslateFn,
+  rotatePending: boolean,
+  revokePending: boolean,
+  onRotate: (item: ApiKeyItem) => void,
+  onRevoke: (item: ApiKeyItem) => void,
+): ColumnDef<ApiKeyItem, unknown>[] {
+  return [
+    {
+      accessorKey: "name",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("settings.developer.col_key")} />
+      ),
+      cell: ({ row }) => (
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-1.5 font-medium text-foreground">
+            <Key className="size-3.5 text-muted-foreground" />
+            <span>{row.original.name}</span>
+          </div>
+          <div className="font-mono text-[11px] text-muted-foreground">
+            {row.original.maskedKey}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "scopes",
+      header: t("settings.developer.col_scopes"),
+      cell: ({ row }) => {
+        const item = row.original;
+        const visibleScopes = (item.scopes || []).slice(0, 3);
+        const remaining = Math.max(0, (item.scopes || []).length - 3);
+        return (
+          <div className="space-y-1">
+            <div className="flex flex-wrap gap-1">
+              {visibleScopes.map((scope) => (
+                <Badge key={scope} variant="secondary" className="font-mono text-[10px] font-normal">
+                  {scope}
+                </Badge>
+              ))}
+              {remaining > 0 && (
+                <Badge variant="outline" className="text-[10px]">
+                  +{remaining}
+                </Badge>
+              )}
+            </div>
+            <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <Network className="size-3 shrink-0" />
+              <span className="truncate font-mono">
+                {item.allowedCidrs?.trim()
+                  ? item.allowedCidrs
+                  : t("settings.developer.no_cidr_restriction")}
+              </span>
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "isActive",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("settings.developer.col_status")} />
+      ),
+      cell: ({ row }) => {
+        const item = row.original;
+        const expired = isKeyExpired(item);
+        if (!item.isActive || expired) {
+          return (
+            <Badge variant="outline" className="border-destructive/40 bg-destructive/10 text-destructive text-[10px]">
+              {!item.isActive
+                ? t("settings.developer.status_revoked")
+                : t("settings.developer.status_expired")}
+            </Badge>
+          );
+        }
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary text-[10px]">
+              {t("settings.developer.status_active")}
+            </Badge>
+            {item.expiringSoon && (
+              <Badge variant="secondary" className="text-[10px]">
+                {t("settings.developer.expiring_soon_badge")}
+              </Badge>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "lastUsedAt",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("settings.developer.col_last_used")} />
+      ),
+      cell: ({ row }) => {
+        const item = row.original;
+        if (!item.lastUsedAt) {
+          return <span className="text-[11px] text-muted-foreground">{t("settings.developer.never_used")}</span>;
+        }
+        return (
+          <div className="space-y-0.5 text-[11px]">
+            <div className="text-foreground">{new Date(item.lastUsedAt).toLocaleString()}</div>
+            {item.lastUsedIp && <div className="font-mono text-muted-foreground">{item.lastUsedIp}</div>}
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "expiresAt",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("settings.developer.col_expires")} />
+      ),
+      cell: ({ row }) => {
+        const item = row.original;
+        if (!item.expiresAt) return <span className="text-muted-foreground">-</span>;
+        return (
+          <div className="space-y-0.5 text-[11px]">
+            <div className="flex items-center gap-1 text-foreground">
+              <Clock className="size-3 text-muted-foreground" />
+              <span>{new Date(item.expiresAt).toLocaleDateString()}</span>
+            </div>
+            {typeof item.daysUntilExpiry === "number" && item.isActive && (
+              <div className="text-muted-foreground">
+                {t("settings.developer.days_left", { days: Math.max(0, item.daysUntilExpiry) })}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: "actions",
+      header: t("settings.developer.col_actions"),
+      cell: ({ row }) => {
+        const item = row.original;
+        const active = item.isActive && !isKeyExpired(item);
+        return (
+          <div className="flex items-center justify-end gap-1.5">
+            <Button type="button" variant="outline" size="xs" disabled={!item.isActive || rotatePending} onClick={() => onRotate(item)}>
+              <RotateCw className="mr-1 size-3" />
+              {t("settings.developer.rotate_btn")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="border-destructive/40 text-destructive hover:bg-destructive/10"
+              disabled={!active || revokePending}
+              onClick={() => onRevoke(item)}
+            >
+              <Ban className="mr-1 size-3" />
+              {t("settings.developer.revoke_btn")}
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
+}
+
+export const ApiKeysPage: React.FC = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const orgSlug = getCurrentOrgSlug() || "system";
+  const rawSlug = extractTenantSlug();
+  const orgSlug = rawSlug && rawSlug !== "__invalid_reserved__" ? rawSlug : "";
 
-  const [createModalOpen, setCreateModalOpen] = React.useState(false);
-  const [createdKey, setCreatedKey] = React.useState<ApiKeyItem | null>(null);
-  const [keyToRevoke, setKeyToRevoke] = React.useState<ApiKeyItem | null>(null);
-  const [copiedKeyId, setCopiedKeyId] = React.useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createdSecretKey, setCreatedSecretKey] = useState<ApiKeyItem | null>(null);
+  const [keyToRotate, setKeyToRotate] = useState<ApiKeyItem | null>(null);
+  const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyItem | null>(null);
 
-  const { data: keys = [], isLoading, refetch, isFetching } = useQuery<ApiKeyItem[]>({
-    queryKey: ["tenant-developer-api-keys", orgSlug],
-    queryFn: async () => {
-      const res = await apiClient<ApiKeyItem[]>(
-        `/api/v1/organizations/${orgSlug}/developer/api-keys`
-      );
-      return Array.isArray(res) ? res : [];
-    },
+  const queryKey = ["tenant-developer-api-keys", orgSlug];
+  const { data: keys = [], isLoading, isFetching, refetch } = useQuery<ApiKeyItem[]>({
+    queryKey,
+    enabled: Boolean(orgSlug),
+    queryFn: () => apiClient<ApiKeyItem[]>(`/api/v1/organizations/${orgSlug}/developer/api-keys`),
   });
 
   const createMutation = useMutation({
-    mutationFn: async (payload: {
-      name: string;
-      scopes: string[];
-      expirationDays: number;
-    }) => {
-      return await apiClient<ApiKeyItem>(
-        `/api/v1/organizations/${orgSlug}/developer/api-keys`,
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        }
-      );
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["tenant-developer-api-keys", orgSlug] });
-      setCreateModalOpen(false);
-      setCreatedKey(data);
+    mutationFn: (payload: CreateApiKeyFormValues) =>
+      apiClient<ApiKeyItem>(`/api/v1/organizations/${orgSlug}/developer/api-keys`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (created) => {
+      setIsCreateOpen(false);
+      if (created.plainTextKey) setCreatedSecretKey(created);
       toast.success(t("settings.developer.created_success"));
+      void queryClient.invalidateQueries({ queryKey });
     },
-    onError: (err: unknown) => {
-      const msg = (err as Error)?.message || "Failed to create API key";
-      toast.error(msg);
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const rotateMutation = useMutation({
+    mutationFn: (keyId: string) =>
+      apiClient<ApiKeyItem>(`/api/v1/organizations/${orgSlug}/developer/api-keys/${keyId}/rotate`, {
+        method: "POST",
+      }),
+    onSuccess: (rotated) => {
+      setKeyToRotate(null);
+      if (rotated.plainTextKey) setCreatedSecretKey(rotated);
+      toast.success(t("settings.developer.rotated_success"));
+      void queryClient.invalidateQueries({ queryKey });
     },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const revokeMutation = useMutation({
-    mutationFn: async (keyId: string) => {
-      return await apiClient(
-        `/api/v1/organizations/${orgSlug}/developer/api-keys/${keyId}/revoke`,
-        {
-          method: "POST",
-        }
-      );
-    },
+    mutationFn: (keyId: string) =>
+      apiClient<void>(`/api/v1/organizations/${orgSlug}/developer/api-keys/${keyId}/revoke`, {
+        method: "POST",
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tenant-developer-api-keys", orgSlug] });
       setKeyToRevoke(null);
       toast.success(t("settings.developer.revoked_success"));
+      void queryClient.invalidateQueries({ queryKey });
     },
-    onError: (err: unknown) => {
-      const msg = (err as Error)?.message || "Failed to revoke API key";
-      toast.error(msg);
-    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
-  const handleCopyMasked = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKeyId(id);
-    toast.success(t("settings.developer.copied"));
-    setTimeout(() => setCopiedKeyId(null), 2500);
-  };
+  const filteredKeys = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return keys;
+    return keys.filter((item) => {
+      const scopeMatch = (item.scopes || []).some((s) => s.toLowerCase().includes(q));
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.keyPrefix.toLowerCase().includes(q) ||
+        item.maskedKey.toLowerCase().includes(q) ||
+        scopeMatch
+      );
+    });
+  }, [keys, searchQuery]);
 
-  const activeKeysCount = keys.filter((k) => k.isActive).length;
-  const filteredKeys = keys.filter(
-    (k) =>
-      k.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      k.maskedKey.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      k.scopes.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase()))
+  const columns = useMemo(
+    () =>
+      buildApiKeyColumns(
+        t,
+        rotateMutation.isPending,
+        revokeMutation.isPending,
+        setKeyToRotate,
+        setKeyToRevoke,
+      ),
+    [revokeMutation.isPending, rotateMutation.isPending, t],
   );
 
   return (
-    <PageLayout variant="workspace" spaceY="space-y-6">
-      <PageHero
-        bordered={true}
-        eyebrow={t("settings.developer.title")}
-        title={t("settings.developer.api_keys_title")}
-        icon={Key}
-        subtitle={t("settings.developer.api_keys_subtitle")}
-        meta={
-          <div className="flex flex-wrap items-center gap-2 text-xs md:text-sm text-muted-foreground font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{activeKeysCount}</span>
-              <span>{t("settings.developer.status_active")}</span>
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-base font-semibold">
+                {t("settings.developer.api_keys_title")}
+              </CardTitle>
+              <Badge variant="outline" className="gap-1 text-[10px]">
+                <ShieldCheck className="size-3 text-primary" />
+                {t("settings.developer.gateway_enforced_badge")}
+              </Badge>
             </div>
-            <span className="text-muted-foreground/30 px-1">/</span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{keys.length}</span>
-              <span>Total Keys</span>
-            </div>
-            <span className="text-muted-foreground/30 px-1">/</span>
-            <div className="flex items-center gap-1 text-primary font-mono text-xs">
-              <ShieldCheck className="size-3" />
-              <span>Gateway Token Enforced</span>
-            </div>
+            <CardDescription className="text-xs">
+              {t("settings.developer.api_keys_subtitle")}
+            </CardDescription>
           </div>
-        }
-        actions={
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="gap-1.5 h-7 px-2.5 text-xs font-medium"
-            >
-              <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-              <span>{t("license.refresh_btn")}</span>
+            <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
+              <RefreshCw className={`mr-1.5 size-3.5 ${isFetching ? "animate-spin" : ""}`} />
+              {t("common.refresh")}
             </Button>
-            <Button
-              size="sm"
-              variant="default"
-              onClick={() => setCreateModalOpen(true)}
-              className="gap-1.5 h-7 px-2.5 text-xs font-medium shadow-xs"
-            >
-              <Plus className="size-3.5" />
-              <span>{t("settings.developer.create_key_btn")}</span>
+            <Button type="button" size="sm" onClick={() => setIsCreateOpen(true)}>
+              <Plus className="mr-1.5 size-3.5" />
+              {t("settings.developer.create_key_btn")}
             </Button>
           </div>
-        }
-      />
+        </CardHeader>
 
-      {/* Module Navigation Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-border/60 pb-3">
-        <Link
-          to="/developer/api-keys"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-secondary text-secondary-foreground shadow-2xs transition-colors"
-        >
-          <Key className="size-3.5 text-primary" />
-          <span>{t("settings.developer.api_keys_title")}</span>
-          <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 border-border bg-muted/40">
-            {keys.length}
-          </Badge>
-        </Link>
-        <Link
-          to="/developer/webhooks"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-        >
-          <Webhook className="size-3.5" />
-          <span>{t("settings.developer.webhooks_title")}</span>
-        </Link>
-        <Link
-          to="/integrations"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-        >
-          <Plug className="size-3.5" />
-          <span>{t("nav.developer_gateways")}</span>
-        </Link>
-      </div>
-
-      {/* Filter and Search Bar */}
-      {keys.length > 0 && (
-        <div className="flex items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search keys by name, prefix, or scopes..."
-              className="h-7 text-xs pl-8 pr-3"
-            />
+        <CardContent className="space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
+              <Input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={t("settings.developer.search_placeholder")}
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {t("settings.developer.showing_keys", { shown: filteredKeys.length, total: keys.length })} ·{" "}
+              {t("settings.developer.total_keys")}: {keys.length}
+            </div>
           </div>
-          <span className="text-[11px] font-mono text-muted-foreground">
-            Showing {filteredKeys.length} of {keys.length} keys
-          </span>
-        </div>
-      )}
 
-      {isLoading ? (
-        <Card className="border border-border bg-card">
-          <CardContent className="p-6 space-y-3">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-          </CardContent>
-        </Card>
-      ) : keys.length === 0 ? (
-        <Card className="border border-dashed border-border/80 bg-card/40">
-          <CardContent className="p-12 text-center flex flex-col items-center justify-center space-y-4 max-w-md mx-auto">
-            <div className="size-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
-              <Key className="size-5" />
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="text-sm font-semibold text-foreground">
-                {t("settings.developer.empty_keys")}
-              </h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {t("settings.developer.api_keys_subtitle")}
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="default"
-              onClick={() => setCreateModalOpen(true)}
-              className="gap-1.5 h-7 px-2.5 text-xs font-medium"
-            >
-              <Plus className="size-3.5" />
-              <span>{t("settings.developer.create_key_btn")}</span>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-2.5">
-          {filteredKeys.map((key) => {
-            const isExpired =
-              key.expiresAt && new Date(key.expiresAt).getTime() < Date.now();
-            return (
-              <Card
-                key={key.id}
-                className="border border-border/80 bg-card hover:border-foreground/20 transition-colors shadow-2xs"
-              >
-                <div className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-xs text-foreground">
-                        {key.name}
-                      </span>
-                      {key.isActive && !isExpired ? (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-mono text-primary border-primary/30 bg-primary/10 py-0 px-1.5"
-                        >
-                          {t("settings.developer.status_active")}
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-mono text-muted-foreground border-border bg-muted/30 py-0 px-1.5"
-                        >
-                          {isExpired ? t("settings.developer.expires_at") : t("settings.developer.status_revoked")}
-                        </Badge>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                      <span className="bg-muted/60 px-2 py-0.5 rounded border border-border/60 text-[11px]">
-                        {key.maskedKey}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyMasked(key.id, key.maskedKey)}
-                        className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded hover:bg-muted"
-                        title="Copy key prefix"
-                      >
-                        {copiedKeyId === key.id ? (
-                          <Check className="size-3 text-primary" />
-                        ) : (
-                          <Copy className="size-3" />
-                        )}
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                      {key.scopes.map((scope) => (
-                        <span
-                          key={scope}
-                          className="text-[10px] bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded font-mono"
-                        >
-                          {scope}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 text-[11px] text-muted-foreground sm:text-right shrink-0">
-                    <div className="space-y-0.5 font-mono">
-                      <div>
-                        {t("settings.developer.expires_at")}:{" "}
-                        <span className="font-medium text-foreground">
-                          {key.expiresAt
-                            ? new Date(key.expiresAt).toLocaleDateString()
-                            : t("settings.developer.no_expiration")}
-                        </span>
-                      </div>
-                      <div>
-                        {t("settings.developer.last_used")}:{" "}
-                        <span className="font-medium text-foreground">
-                          {key.lastUsedAt
-                            ? new Date(key.lastUsedAt).toLocaleDateString()
-                            : "—"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {key.isActive && !isExpired && (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => setKeyToRevoke(key)}
-                        className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border shrink-0 gap-1 h-6 px-2 text-[11px]"
-                      >
-                        <Ban className="size-3" />
-                        <span>{t("settings.developer.revoke_btn")}</span>
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+          <DataTable
+            columns={columns}
+            data={filteredKeys}
+            isLoading={isLoading}
+            density="compact"
+            showPagination
+            pageSize={10}
+            emptyState={{
+              icon: <Key className="size-5 text-muted-foreground" />,
+              title: t("settings.developer.empty_keys"),
+              description: t("settings.developer.empty_desc"),
+            }}
+          />
+        </CardContent>
+      </Card>
 
       <CreateApiKeyModal
-        open={createModalOpen}
-        onOpenChange={setCreateModalOpen}
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
         onSubmit={(payload) => createMutation.mutate(payload)}
-        isPending={createMutation.isPending}
+        isSubmitting={createMutation.isPending}
       />
 
-      <ShowApiKeySecretModal
-        apiKey={createdKey}
-        onClose={() => setCreatedKey(null)}
-      />
+      <ShowApiKeySecretModal apiKey={createdSecretKey} onClose={() => setCreatedSecretKey(null)} />
 
       <RevokeApiKeyDialog
         apiKey={keyToRevoke}
@@ -367,6 +392,36 @@ export function ApiKeysPage() {
         onConfirm={(keyId) => revokeMutation.mutate(keyId)}
         isPending={revokeMutation.isPending}
       />
-    </PageLayout>
+
+      <Dialog open={Boolean(keyToRotate)} onOpenChange={(open) => { if (!open) setKeyToRotate(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("settings.developer.rotate_confirm_title")}</DialogTitle>
+            <DialogDescription>{t("settings.developer.rotate_confirm_desc")}</DialogDescription>
+          </DialogHeader>
+          {keyToRotate && (
+            <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
+              <div className="font-medium text-foreground">{keyToRotate.name}</div>
+              <div className="mt-0.5 font-mono text-muted-foreground">{keyToRotate.maskedKey}</div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={() => setKeyToRotate(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={rotateMutation.isPending}
+              onClick={() => {
+                if (keyToRotate) rotateMutation.mutate(keyToRotate.id);
+              }}
+            >
+              {rotateMutation.isPending ? t("common.processing") : t("settings.developer.rotate_confirm_submit")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
-}
+};

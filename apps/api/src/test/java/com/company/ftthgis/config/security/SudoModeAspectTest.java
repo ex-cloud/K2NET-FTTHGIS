@@ -116,7 +116,7 @@ class SudoModeAspectTest {
     }
 
     @Test
-    void bypassesForApiClientAndImpersonation() {
+    void blocksMachineTokensAndBypassesForImpersonation() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         SudoModeAspect aspect = new SudoModeAspect(redis);
 
@@ -124,7 +124,12 @@ class SudoModeAspectTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new TestingAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_API_CLIENT")))
         );
-        assertDoesNotThrow(() -> aspect.enforceSudoMode(annotation("tenant.sso.update")));
+        assertThrows(SudoRequiredException.class, () -> aspect.enforceSudoMode(annotation("tenant.sso.update")));
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_PAT_CLIENT")))
+        );
+        assertThrows(SudoRequiredException.class, () -> aspect.enforceSudoMode(annotation("tenant.sso.update")));
 
         SecurityContextHolder.getContext().setAuthentication(
                 new TestingAuthenticationToken(jwt, null, List.of(new SimpleGrantedAuthority("ROLE_USER")))

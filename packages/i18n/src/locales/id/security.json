@@ -366,5 +366,18 @@
     "bypass_strict": "Diblokir",
     "empty_title": "Belum Ada Kebijakan IP Tenant",
     "empty_desc": "Organisasi tenant yang memiliki kebijakan keamanan jaringan akan tampil di sini."
+  },
+  "api_token_posture": {
+    "title": "Postur API Key & Personal Access Token Tenant",
+    "desc": "Pemantauan terpusat Control Plane untuk Service Account API Key (k2_live_), Personal Access Token pengguna (k2net_pat_), serta token kedaluwarsa 14 hari.",
+    "refresh_btn": "Muat Ulang",
+    "col_org": "Organisasi",
+    "col_service_keys": "Service Account Key",
+    "col_pat_keys": "PAT Pengguna",
+    "col_expiring": "Habis ≤ 14 Hari",
+    "col_revoked": "Dicabut / Expired",
+    "col_last_used": "Aktivitas Terakhir",
+    "empty_title": "Belum Ada API Key / PAT",
+    "empty_desc": "Organisasi tenant yang menerbitkan Service Account API Key atau Personal Access Token akan tampil di sini."
   }
 }

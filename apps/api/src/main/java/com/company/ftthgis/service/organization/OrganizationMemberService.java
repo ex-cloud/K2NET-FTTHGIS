@@ -46,6 +46,9 @@ public class OrganizationMemberService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.tenant.repository.ProjectMemberRepository projectMemberRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.service.tenantapi.TenantApiKeyService tenantApiKeyService;
+
     /**
      * Lists all active workspaces/tenants a user is a member of.
      */
@@ -759,6 +762,17 @@ public class OrganizationMemberService {
                 keycloakAdminService.logoutAllUserSessionsInRealm("k2net-tenants", targetUser.getEmail());
             } catch (Exception e) {
                 log.warn("Non-fatal: failed revoking Keycloak sessions during removeMember for {}: {}", targetUser.getEmail(), e.getMessage());
+            }
+        }
+
+        // Fix BUG-PAT-09: Zero-Window auto-revocation for user's PATs in this workspace
+        if (targetUser != null && tenantApiKeyService != null) {
+            try {
+                tenantApiKeyService.revokeAllUserPatsForOrganization(
+                        targetUser.getId(), org.getId(), actorId, "MEMBER_REMOVED"
+                );
+            } catch (Exception e) {
+                log.warn("Non-fatal: failed revoking PATs during removeMember for {}: {}", targetUser.getEmail(), e.getMessage());
             }
         }
 

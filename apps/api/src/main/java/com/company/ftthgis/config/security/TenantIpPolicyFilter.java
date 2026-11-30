@@ -98,7 +98,22 @@ public class TenantIpPolicyFilter extends OncePerRequestFilter {
         }
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof Jwt jwt)) {
+        if (auth == null || !auth.isAuthenticated()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        if (auth.getPrincipal() instanceof ApiTokenPrincipal tokenPrincipal) {
+            if (!isPlatformIpAllowlistAllowed()) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            PolicySnapshot snapshot = resolvePolicyForApiToken(tokenPrincipal);
+            enforcePolicySnapshot(snapshot, tokenPrincipal.getName(), null, request, response, filterChain);
+            return;
+        }
+
+        if (!(auth.getPrincipal() instanceof Jwt jwt)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -115,6 +130,16 @@ public class TenantIpPolicyFilter extends OncePerRequestFilter {
         }
 
         PolicySnapshot snapshot = resolvePolicyForRequest(jwt, request);
+        enforcePolicySnapshot(snapshot, resolveActor(jwt), jwt.getSubject(), request, response, filterChain);
+    }
+
+    private void enforcePolicySnapshot(
+            PolicySnapshot snapshot,
+            String actor,
+            String breakGlassUserSub,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain) throws ServletException, IOException {
         if (snapshot == null || "DISABLED".equalsIgnoreCase(snapshot.mode())) {
             filterChain.doFilter(request, response);
             return;
@@ -127,7 +152,7 @@ public class TenantIpPolicyFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (snapshot.allowBreakGlassBypass() && isActiveBreakGlassSession(jwt.getSubject())) {
+        if (breakGlassUserSub != null && snapshot.allowBreakGlassBypass() && isActiveBreakGlassSession(breakGlassUserSub)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -143,7 +168,6 @@ public class TenantIpPolicyFilter extends OncePerRequestFilter {
             return;
         }
 
-        String actor = resolveActor(jwt);
         if ("MONITOR_ONLY".equalsIgnoreCase(snapshot.mode())) {
             response.setHeader("X-K2NET-IP-Policy-Shadow", "WOULD_BLOCK");
             emitThrottledAudit(
@@ -175,6 +199,33 @@ public class TenantIpPolicyFilter extends OncePerRequestFilter {
                 snapshot.slug(), clientIp, country, decision.reason(), request.getRequestURI());
 
         writeBlockedResponse(response, decision.reason(), clientIp, country);
+    }
+
+    private PolicySnapshot resolvePolicyForApiToken(ApiTokenPrincipal principal) {
+        if (principal.organizationId() != null) {
+            String key = "id:" + principal.organizationId();
+            PolicySnapshot cached = policyCache.get(key);
+            if (cached != null && (System.currentTimeMillis() - cached.cachedAtMs()) < CACHE_TTL_MS) {
+                return cached;
+            }
+            Optional<Organization> orgOpt = organizationRepository.findById(principal.organizationId());
+            if (orgOpt.isPresent()) {
+                return loadAndCacheSnapshot(orgOpt.get());
+            }
+        }
+        if (principal.organizationSlug() != null && !principal.organizationSlug().isBlank()) {
+            String cleanSlug = principal.organizationSlug().trim().toLowerCase(Locale.ROOT);
+            String key = "slug:" + cleanSlug;
+            PolicySnapshot cached = policyCache.get(key);
+            if (cached != null && (System.currentTimeMillis() - cached.cachedAtMs()) < CACHE_TTL_MS) {
+                return cached;
+            }
+            Optional<Organization> orgOpt = organizationRepository.findBySlug(cleanSlug);
+            if (orgOpt.isPresent()) {
+                return loadAndCacheSnapshot(orgOpt.get());
+            }
+        }
+        return null;
     }
 
     private boolean isPlatformIpAllowlistAllowed() {

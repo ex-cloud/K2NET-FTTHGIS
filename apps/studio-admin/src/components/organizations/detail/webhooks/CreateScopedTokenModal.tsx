@@ -18,8 +18,17 @@ import { useTranslation } from "@k2net/i18n";
 interface CreateScopedTokenModalProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (data: { name: string; scopes: string[]; expiresInDays: number | null }) => Promise<void>;
+  onCreate: (data: { name: string; scopes: string[]; expiresInDays: number }) => Promise<void>;
 }
+
+const EXPIRY_PRESETS = [
+  { key: "settings.developer.days_7", val: 7 },
+  { key: "settings.developer.days_30", val: 30 },
+  { key: "settings.developer.days_60", val: 60 },
+  { key: "settings.developer.days_90", val: 90 },
+  { key: "settings.developer.days_180", val: 180 },
+  { key: "settings.developer.days_365", val: 365 },
+] as const;
 
 export function CreateScopedTokenModal({
   isOpen,
@@ -32,42 +41,68 @@ export function CreateScopedTokenModal({
     "coverage:read",
     "network:read",
   ]);
-  const [expiryDays, setExpiryDays] = useState<number | null>(90);
+  const [expiryDays, setExpiryDays] = useState<number>(90);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const availableScopes = [
     {
-      category: "Coverage Maps & ODPs",
+      category: "Coverage & Projects",
       scopes: [
-        { id: "coverage:read", label: "coverage:read", desc: "View coverage boundary, ODP, and pole data" },
-        { id: "coverage:write", label: "coverage:write", desc: t("organizations.scope_coverage_write_desc") },
+        {
+          id: "coverage:read",
+          label: "coverage:read",
+          desc: t("settings.developer.scopes.coverage_read_desc"),
+        },
+        {
+          id: "projects:read",
+          label: "projects:read",
+          desc: t("settings.developer.scopes.projects_read_desc"),
+        },
+        {
+          id: "projects:write",
+          label: "projects:write",
+          desc: t("settings.developer.scopes.projects_write_desc"),
+        },
       ],
     },
     {
-      category: "Network Infrastructure",
+      category: "Network & Telemetry",
       scopes: [
-        { id: "network:read", label: "network:read", desc: "Read status of OLT, ONU, feeder cables, and splitters" },
-        { id: "network:write", label: "network:write", desc: "ONU provisioning, fiber core management, and splicing" },
+        {
+          id: "network:read",
+          label: "network:read",
+          desc: t("settings.developer.scopes.network_read_desc"),
+        },
+        {
+          id: "network:write",
+          label: "network:write",
+          desc: t("settings.developer.scopes.network_write_desc"),
+        },
+        {
+          id: "telemetry:read",
+          label: "telemetry:read",
+          desc: t("settings.developer.scopes.telemetry_read_desc"),
+        },
       ],
     },
     {
-      category: "Customers & Subscribers",
+      category: "Subscribers & Webhooks",
       scopes: [
-        { id: "customers:read", label: "customers:read", desc: "Read subscriber data, internet packages, and drop core locations" },
-        { id: "customers:write", label: "customers:write", desc: "Register and modify subscriber data" },
-      ],
-    },
-    {
-      category: "Billing & Invoicing",
-      scopes: [
-        { id: "billing:read", label: "billing:read", desc: "Read invoice history and payment transactions" },
-        { id: "billing:write", label: "billing:write", desc: "Generate invoices and verify payment statuses" },
-      ],
-    },
-    {
-      category: "Webhooks & Automation",
-      scopes: [
-        { id: "webhooks:manage", label: "webhooks:manage", desc: "Manage webhook endpoints and event subscriptions" },
+        {
+          id: "customer:read",
+          label: "customer:read",
+          desc: t("settings.developer.scopes.customer_read_desc"),
+        },
+        {
+          id: "customer:write",
+          label: "customer:write",
+          desc: t("settings.developer.scopes.customer_write_desc"),
+        },
+        {
+          id: "webhooks:read",
+          label: "webhooks:read",
+          desc: t("settings.developer.scopes.webhooks_read_desc"),
+        },
       ],
     },
   ];
@@ -115,10 +150,10 @@ export function CreateScopedTokenModal({
             </div>
             <div>
               <DialogTitle className="text-sm font-bold text-foreground">
-                Generate Granular Scoped API Token
+                {t("settings.developer.create_key_btn")}
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Specify granular access permissions (scopes) for this integration token.
+                {t("settings.developer.api_keys_subtitle")}
               </DialogDescription>
             </div>
           </div>
@@ -126,28 +161,25 @@ export function CreateScopedTokenModal({
 
         <div className="space-y-4 pt-1">
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-foreground">Token Name / Description</Label>
+            <Label className="text-xs font-semibold text-foreground">
+              {t("settings.developer.key_name_label")}
+            </Label>
             <Input
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
-              placeholder="e.g. Billing MikroTik Sync, Grafana Prometheus Exporter"
+              placeholder={t("settings.developer.key_name_placeholder")}
               className="h-9 text-xs bg-background border-border text-foreground"
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-foreground">Token Expiration Period</Label>
+            <Label className="text-xs font-semibold text-foreground">
+              {t("settings.developer.expiration_label")}
+            </Label>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {[
-                { label: "30 Days", val: 30 },
-                { label: "60 Days", val: 60 },
-                { label: "90 Days", val: 90 },
-                { label: "180 Days", val: 180 },
-                { label: "1 Year", val: 365 },
-                { label: "No Expiry", val: null },
-              ].map((item) => (
+              {EXPIRY_PRESETS.map((item) => (
                 <button
-                  key={String(item.val)}
+                  key={item.val}
                   type="button"
                   onClick={() => setExpiryDays(item.val)}
                   className={cn(
@@ -157,17 +189,20 @@ export function CreateScopedTokenModal({
                       : "bg-background border-border text-foreground hover:bg-muted"
                   )}
                 >
-                  {item.label}
+                  {t(item.key)}
                 </button>
               ))}
             </div>
+            <p className="text-[11px] text-muted-foreground">
+              {t("settings.developer.mandatory_expiry_hint")}
+            </p>
           </div>
 
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                 <Layers className="h-3.5 w-3.5 text-primary" />
-                <span>API Access Permissions (Granular Scopes)</span>
+                <span>{t("settings.developer.scopes_label")}</span>
               </Label>
               <div className="flex items-center gap-2 text-[11px]">
                 <button
@@ -214,7 +249,9 @@ export function CreateScopedTokenModal({
                             className="mt-0.5"
                           />
                           <div className="space-y-0.5">
-                            <div className="font-mono font-semibold text-foreground text-xs">{s.label}</div>
+                            <div className="font-mono font-semibold text-foreground text-xs">
+                              {s.label}
+                            </div>
                             <div className="text-[10px] text-muted-foreground">{s.desc}</div>
                           </div>
                         </div>
@@ -228,26 +265,31 @@ export function CreateScopedTokenModal({
         </div>
 
         <DialogFooter className="pt-2 sm:justify-between items-center gap-2">
-          <span className="text-[11px] text-muted-foreground">
-            {selectedScopes.length} scopes selected
+          <span className="text-[11px] text-muted-foreground font-mono">
+            {selectedScopes.length} / 9
           </span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="h-8 text-xs border-border cursor-pointer"
             >
               {t("common.cancel")}
             </Button>
             <Button
               type="button"
+              size="sm"
               onClick={handleCreate}
               disabled={!tokenName.trim() || selectedScopes.length === 0 || isSubmitting}
-              className="h-8 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5 cursor-pointer"
+              className="gap-1.5"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{isSubmitting ? "Generating..." : "Generate Token"}</span>
+              <span>
+                {isSubmitting
+                  ? t("settings.developer.generating")
+                  : t("settings.developer.generate_key")}
+              </span>
             </Button>
           </div>
         </DialogFooter>

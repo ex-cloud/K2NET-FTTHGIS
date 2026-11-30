@@ -366,5 +366,18 @@
     "bypass_strict": "Blocked",
     "empty_title": "No Tenant IP Policies Configured",
     "empty_desc": "Tenant organizations with configured security policies will appear here."
+  },
+  "api_token_posture": {
+    "title": "Tenant API Keys & Personal Access Token Posture",
+    "desc": "Read-only platform visibility into active Service Account API Keys (k2_live_), user Personal Access Tokens (k2net_pat_), and upcoming 14-day expirations.",
+    "refresh_btn": "Refresh Tokens",
+    "col_org": "Organization",
+    "col_service_keys": "Service Account Keys",
+    "col_pat_keys": "User PATs",
+    "col_expiring": "Expiring ≤ 14d",
+    "col_revoked": "Revoked / Expired",
+    "col_last_used": "Last Activity",
+    "empty_title": "No API Keys or PATs Issued",
+    "empty_desc": "Organizations issuing Service Account keys or Personal Access Tokens will appear here."
   }
 }

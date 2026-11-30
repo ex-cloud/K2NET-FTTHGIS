@@ -266,15 +266,23 @@ class TenantApiAdvancedServiceTest {
     }
 
     @Test
-    @DisplayName("Should revoke Scoped Token using native query")
+    @DisplayName("Should revoke Scoped Token with Envers audit trail")
     void testRevokeToken() {
         when(organizationRepository.findBySlug("garut")).thenReturn(Optional.of(testOrg));
         UUID tokenId = UUID.randomUUID();
-        when(tokenRepository.revokeTokenNative(testOrg.getId(), tokenId)).thenReturn(1);
+        TenantApiToken token = TenantApiToken.builder()
+                .id(tokenId)
+                .organization(testOrg)
+                .name("Legacy Token")
+                .isRevoked(false)
+                .build();
+        when(tokenRepository.findByIdAndOrganizationIdNative(testOrg.getId(), tokenId))
+                .thenReturn(Optional.of(token));
 
         service.revokeToken("garut", tokenId);
 
-        verify(tokenRepository).revokeTokenNative(testOrg.getId(), tokenId);
+        assertTrue(token.isRevoked());
+        verify(tokenRepository).save(token);
     }
 
     @Test

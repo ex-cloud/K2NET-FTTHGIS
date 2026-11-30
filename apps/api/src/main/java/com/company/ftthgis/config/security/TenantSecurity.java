@@ -46,8 +46,16 @@ public class TenantSecurity {
         }
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof Jwt)) {
-            log.warn("🛡️ TenantSecurity: No valid JWT authentication found.");
+        if (auth == null) {
+            log.warn("🛡️ TenantSecurity: No valid authentication found.");
+            return false;
+        }
+        if (auth.getPrincipal() instanceof ApiTokenPrincipal tokenPrincipal) {
+            return tokenPrincipal.organizationSlug() != null
+                    && tokenPrincipal.organizationSlug().equalsIgnoreCase(orgSlug.trim());
+        }
+        if (!(auth.getPrincipal() instanceof Jwt)) {
+            log.warn("🛡️ TenantSecurity: No valid JWT or API token authentication found.");
             return false;
         }
 
@@ -115,7 +123,13 @@ public class TenantSecurity {
         try {
             UUID orgId = UUID.fromString(orgIdStr);
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth == null || !(auth.getPrincipal() instanceof Jwt)) {
+            if (auth == null) {
+                return false;
+            }
+            if (auth.getPrincipal() instanceof ApiTokenPrincipal tokenPrincipal) {
+                return tokenPrincipal.organizationId() != null && tokenPrincipal.organizationId().equals(orgId);
+            }
+            if (!(auth.getPrincipal() instanceof Jwt)) {
                 return false;
             }
 
@@ -171,7 +185,20 @@ public class TenantSecurity {
         }
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof Jwt)) {
+        if (auth == null) {
+            log.warn("🛡️ TenantSecurity: No valid authentication found for project access check.");
+            return false;
+        }
+        if (auth.getPrincipal() instanceof ApiTokenPrincipal tokenPrincipal) {
+            if (tokenPrincipal.organizationId() == null) {
+                return false;
+            }
+            var projOpt = projectRepository.findById(projectId);
+            return projOpt.isPresent()
+                    && projOpt.get().getOrganization() != null
+                    && tokenPrincipal.organizationId().equals(projOpt.get().getOrganization().getId());
+        }
+        if (!(auth.getPrincipal() instanceof Jwt)) {
             log.warn("🛡️ TenantSecurity: No valid JWT authentication found for project access check.");
             return false;
         }

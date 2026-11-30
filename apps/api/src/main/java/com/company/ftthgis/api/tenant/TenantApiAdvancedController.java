@@ -1,6 +1,7 @@
 package com.company.ftthgis.api.tenant;
 
 import com.company.ftthgis.api.tenant.dto.*;
+import com.company.ftthgis.config.security.RequireSudoMode;
 import com.company.ftthgis.service.TenantApiAdvancedService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,7 @@ public class TenantApiAdvancedController {
 
     @PostMapping("/api-tokens")
     @PreAuthorize("hasAuthority('system.organizations.webhooks.manage') or (@tenantSecurity.isOwner(#idOrSlug) and hasAuthority('organizations.webhooks.manage'))")
+    @RequireSudoMode(action = "tenant.scoped_token.create")
     public ResponseEntity<ScopedTokenCreateResponse> createScopedToken(
             @PathVariable String idOrSlug,
             @RequestBody ScopedTokenCreateRequest request) {
@@ -38,6 +40,7 @@ public class TenantApiAdvancedController {
 
     @DeleteMapping("/api-tokens/{tokenId}")
     @PreAuthorize("hasAuthority('system.organizations.webhooks.manage') or (@tenantSecurity.isOwner(#idOrSlug) and hasAuthority('organizations.webhooks.manage'))")
+    @RequireSudoMode(action = "tenant.scoped_token.revoke")
     public ResponseEntity<Void> revokeToken(
             @PathVariable String idOrSlug,
             @PathVariable UUID tokenId) {

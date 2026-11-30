@@ -27,6 +27,7 @@ import {
   type SudoStatusResponse,
 } from "@k2net/auth/client";
 import { apiClient, getApiAuthToken } from "../../lib/api-client";
+import { PersonalAccessTokensCard } from "../../components/account/PersonalAccessTokensCard";
 
 function useAccountLabels(): AccountLabels {
   const { t } = useTranslation();
@@ -538,6 +539,7 @@ export function PreferencesPage() {
         onRevokeDevice={handleRevokeDevice}
         onRevokeAllSessions={handleRevokeAllSessions}
         onDisconnectProvider={handleDisconnectProvider}
+        personalTokensSlot={<PersonalAccessTokensCard />}
         isLoading={isLoading}
       />
       <TotpSetupModal

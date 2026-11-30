@@ -51,10 +51,19 @@ public class SudoModeAspect {
             return;
         }
 
-        boolean isApiClient = auth.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_API_CLIENT".equals(a.getAuthority()));
-        if (isApiClient) {
-            return;
+        String action = requireSudoMode != null ? requireSudoMode.action() : "sensitive_operation";
+
+        boolean isMachineToken = (auth.getPrincipal() instanceof ApiTokenPrincipal) || auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_API_CLIENT".equals(a.getAuthority())
+                        || "ROLE_PAT_CLIENT".equals(a.getAuthority())
+                        || "ROLE_SCOPED_CLIENT".equals(a.getAuthority()));
+        if (isMachineToken) {
+            log.warn("SUDO GUARD: Blocking machine token/PAT on @RequireSudoMode action [{}]", action);
+            throw new SudoRequiredException(
+                    action,
+                    false,
+                    "Interactive user session with Sudo Mode is required; machine API keys and PATs cannot perform this sensitive action."
+            );
         }
 
         if (AuditContext.isImpersonating()) {
@@ -90,7 +99,6 @@ public class SudoModeAspect {
             }
         }
 
-        String action = requireSudoMode != null ? requireSudoMode.action() : "sensitive_operation";
         log.warn("SUDO GUARD: Blocking action [{}] for user [{}] (breakGlass={})", action, userId, isBreakGlass);
         throw new SudoRequiredException(
                 action,

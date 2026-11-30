@@ -3,8 +3,10 @@ import { httpClient } from '@/lib/httpClient';
 import { getBackendBaseUrl } from '@/lib/api-config';
 import { useSession } from '@/lib/auth-compat';
 import { useIamIntegrity } from '@/hooks/useIamIntegrity';
+import { useTenantApiTokenOverviewSection } from '@/hooks/useTenantApiTokenOverview';
 
 export type { IamIntegrityFinding, IamIntegrityScanSummary } from '@/hooks/useIamIntegrity';
+export type { TenantApiTokenOverviewItem } from '@/hooks/useTenantApiTokenOverview';
 
 export interface RealmConfig {
   registrationAllowed: boolean;
@@ -503,6 +505,7 @@ export function useSecuritySettings() {
   const ssoHealth = useTenantSsoHealthSection(baseUrl, token, status, queryClient);
   const siemOverview = useTenantSiemOverviewSection(baseUrl, token, status);
   const ipPolicyOverview = useTenantIpPolicyOverviewSection(baseUrl, token, status);
+  const apiTokenOverview = useTenantApiTokenOverviewSection(baseUrl, token, status);
   const iamIntegrity = useIamIntegrity();
 
   return {
@@ -514,6 +517,7 @@ export function useSecuritySettings() {
     ...ssoHealth,
     ...siemOverview,
     ...ipPolicyOverview,
+    ...apiTokenOverview,
     ...iamIntegrity,
   };
 }

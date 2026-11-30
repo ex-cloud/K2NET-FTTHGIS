@@ -22,4 +22,7 @@ public class CreateApiKeyRequest {
     private List<String> scopes;
 
     private Integer expirationDays;
+
+    @Size(max = 2000, message = "Allowed CIDRs maksimal 2000 karakter")
+    private String allowedCidrs;
 }

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { toast } from "sonner";
-import { getAuthHeaders } from "@/lib/actions/gateways/common";
+import { httpClient } from "@/lib/httpClient";
 import type { ScopedToken } from "./types";
 
 export function useOrgScopedTokens(orgIdentifier: string) {
@@ -12,9 +12,7 @@ export function useOrgScopedTokens(orgIdentifier: string) {
   const fetchScopedTokens = useCallback(async () => {
     try {
       setLoadingTokens(true);
-      const res = await fetch(`/api/v1/organizations/${orgIdentifier}/api-tokens`, {
-        headers: getAuthHeaders(),
-      });
+      const res = await httpClient(`/api/v1/organizations/${orgIdentifier}/api-tokens`);
       if (res.ok) {
         const rawList = await res.json();
         const data: ScopedToken[] = (Array.isArray(rawList) ? rawList : []).map(
@@ -47,14 +45,17 @@ export function useOrgScopedTokens(orgIdentifier: string) {
   const handleCreateScopedToken = useCallback(
     async (data: { name: string; scopes: string[]; expiresInDays: number | null }) => {
       try {
-        const res = await fetch(`/api/v1/organizations/${orgIdentifier}/api-tokens`, {
+        const expirationDays =
+          typeof data.expiresInDays === "number" && data.expiresInDays >= 1
+            ? data.expiresInDays
+            : 90;
+        const res = await httpClient(`/api/v1/organizations/${orgIdentifier}/api-tokens`, {
           method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             name: data.name,
             scopes: data.scopes,
-            expirationDays: data.expiresInDays,
-            expiresInDays: data.expiresInDays,
+            expirationDays,
+            expiresInDays: expirationDays,
           }),
         });
 
@@ -84,10 +85,12 @@ export function useOrgScopedTokens(orgIdentifier: string) {
   const handleRevokeScopedToken = useCallback(
     async (tokenId: string) => {
       try {
-        const res = await fetch(`/api/v1/organizations/${orgIdentifier}/api-tokens/${tokenId}`, {
-          method: "DELETE",
-          headers: getAuthHeaders(),
-        });
+        const res = await httpClient(
+          `/api/v1/organizations/${orgIdentifier}/api-tokens/${tokenId}`,
+          {
+            method: "DELETE",
+          }
+        );
 
         if (!res.ok) {
           throw new Error("Gagal mencabut token.");

@@ -58,6 +58,7 @@ export interface AccountPreferencesShellProps {
   onElevateSudo?: () => Promise<void> | void;
   isLockingSudo?: boolean;
   isLoading?: boolean;
+  personalTokensSlot?: React.ReactNode;
 }
 
 export function AccountPreferencesShell({
@@ -89,6 +90,7 @@ export function AccountPreferencesShell({
   onElevateSudo,
   isLockingSudo = false,
   isLoading = false,
+  personalTokensSlot,
 }: AccountPreferencesShellProps) {
   const [activeTab, setActiveTab] = React.useState("general");
 
@@ -168,6 +170,7 @@ export function AccountPreferencesShell({
             onChangePassword={onChangePassword}
             isLoading={isLoading}
           />
+          {personalTokensSlot}
         </TabsContent>
 
         <TabsContent value="sessions" className="space-y-4">

@@ -50,8 +50,8 @@ export function ShowApiKeySecretModal({ apiKey, onClose }: ShowApiKeySecretModal
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-md flex items-start gap-2 text-amber-700 dark:text-amber-300 text-xs">
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div className="p-3 bg-muted/50 border border-border rounded-md flex items-start gap-2 text-foreground text-xs">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5 text-primary" />
             <span>{t("settings.developer.plain_text_warning")}</span>
           </div>
 

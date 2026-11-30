@@ -3,153 +3,241 @@ package com.company.ftthgis.service.tenantapi;
 import com.company.ftthgis.api.tenant.dto.ApiKeyResponseDto;
 import com.company.ftthgis.api.tenant.dto.CreateApiKeyRequest;
 import com.company.ftthgis.domain.tenant.entity.Organization;
+import com.company.ftthgis.domain.tenant.entity.OrganizationMember;
 import com.company.ftthgis.domain.tenant.entity.TenantApiKey;
+import com.company.ftthgis.domain.tenant.repository.OrganizationMemberRepository;
 import com.company.ftthgis.domain.tenant.repository.OrganizationRepository;
 import com.company.ftthgis.domain.tenant.repository.OrganizationSlugAliasRepository;
 import com.company.ftthgis.domain.tenant.repository.TenantApiKeyRepository;
+import com.company.ftthgis.domain.user.entity.Permission;
+import com.company.ftthgis.domain.user.entity.Role;
+import com.company.ftthgis.domain.user.entity.User;
+import com.company.ftthgis.domain.user.repository.UserRepository;
 import com.company.ftthgis.util.SecretEncryptionUtil;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
 class TenantApiKeyServiceTest {
 
     @Mock
     private OrganizationRepository organizationRepository;
-
     @Mock
     private OrganizationSlugAliasRepository slugAliasRepository;
-
     @Mock
     private TenantApiKeyRepository apiKeyRepository;
-
     @Mock
     private SecretEncryptionUtil encryptionUtil;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private OrganizationMemberRepository organizationMemberRepository;
 
-    @InjectMocks
-    private TenantApiKeyService apiKeyService;
-
-    private Organization organization;
-    private UUID orgId;
+    private TenantApiKeyService service;
+    private Organization testOrg;
+    private UUID testOrgId;
 
     @BeforeEach
     void setUp() {
-        orgId = UUID.randomUUID();
-        organization = Organization.builder()
-                .id(orgId)
-                .name("PT Cicadas Fiber")
-                .slug("cicadas")
-                .build();
+        testOrgId = UUID.randomUUID();
+        testOrg = new Organization();
+        testOrg.setId(testOrgId);
+        testOrg.setSlug("acme-fiber");
+        testOrg.setName("Acme Fiber");
 
-        when(organizationRepository.findBySlug("cicadas")).thenReturn(Optional.of(organization));
-        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(organization));
-        when(encryptionUtil.generateSecureToken(anyInt())).thenReturn("mockedentropy1234567890abcdef");
-        when(encryptionUtil.sha256Hex(anyString())).thenReturn("mockedhash1234567890abcdef");
+        service = new TenantApiKeyService(
+                organizationRepository,
+                slugAliasRepository,
+                apiKeyRepository,
+                encryptionUtil
+        );
+        ReflectionTestUtils.setField(service, "userRepository", userRepository);
+        ReflectionTestUtils.setField(service, "organizationMemberRepository", organizationMemberRepository);
     }
 
     @Test
-    @DisplayName("Should list API keys for organization")
-    void testListApiKeys() {
-        TenantApiKey key = TenantApiKey.builder()
-                .id(UUID.randomUUID())
-                .organization(organization)
-                .name("Production Key")
-                .keyPrefix("k2_live_cica")
-                .keyHash("mockedhash")
-                .scopes("read:network,read:telemetry")
-                .isActive(true)
-                .createdAt(LocalDateTime.now())
-                .build();
-
-        when(apiKeyRepository.findByOrganizationIdNative(orgId)).thenReturn(List.of(key));
-
-        List<ApiKeyResponseDto> result = apiKeyService.listApiKeys("cicadas");
-
-        assertEquals(1, result.size());
-        assertEquals("Production Key", result.get(0).getName());
-        assertEquals("k2_live_cica", result.get(0).getKeyPrefix());
-        assertTrue(result.get(0).isActive());
-        assertEquals(2, result.get(0).getScopes().size());
-        assertNull(result.get(0).getPlainTextKey()); // Masked on list
-    }
-
-    @Test
-    @DisplayName("Should create developer API key and return plain text key once")
-    void testCreateApiKey_Success() {
-        CreateApiKeyRequest request = CreateApiKeyRequest.builder()
-                .name("Mobile App Backend")
-                .scopes(List.of("read:network", "write:network"))
-                .expirationDays(30)
-                .build();
-
-        when(apiKeyRepository.save(any(TenantApiKey.class))).thenAnswer(invocation -> {
-            TenantApiKey k = invocation.getArgument(0);
-            k.setId(UUID.randomUUID());
-            k.setCreatedAt(LocalDateTime.now());
-            return k;
+    void testCreateApiKeySuccess() {
+        when(organizationRepository.findBySlug("acme-fiber")).thenReturn(Optional.of(testOrg));
+        when(encryptionUtil.generateSecureToken(24)).thenReturn("random1234567890abcdefab");
+        when(encryptionUtil.sha256Hex(anyString())).thenReturn("hashed_key_hex");
+        when(apiKeyRepository.save(any(TenantApiKey.class))).thenAnswer(inv -> {
+            TenantApiKey saved = inv.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            saved.setCreatedAt(LocalDateTime.now());
+            return saved;
         });
 
-        ApiKeyResponseDto response = apiKeyService.createApiKey("cicadas", request);
-
-        assertNotNull(response);
-        assertEquals("Mobile App Backend", response.getName());
-        assertNotNull(response.getPlainTextKey());
-        assertTrue(response.getPlainTextKey().startsWith("k2_live_cica_"));
-        assertNotNull(response.getExpiresAt());
-        assertTrue(response.isActive());
-        verify(apiKeyRepository).save(any(TenantApiKey.class));
-    }
-
-    @Test
-    @DisplayName("Should reject API key creation with empty name")
-    void testCreateApiKey_EmptyName() {
-        CreateApiKeyRequest request = CreateApiKeyRequest.builder()
-                .name("")
+        CreateApiKeyRequest req = CreateApiKeyRequest.builder()
+                .name("Billing Gateway")
+                .scopes(List.of("network:read", "customer:read"))
+                .expirationDays(90)
+                .allowedCidrs("203.0.113.0/24")
                 .build();
 
-        assertThrows(IllegalArgumentException.class, () -> apiKeyService.createApiKey("cicadas", request));
+        ApiKeyResponseDto result = service.createApiKey("acme-fiber", req, "admin@acme.net");
+
+        assertNotNull(result);
+        assertEquals("Billing Gateway", result.getName());
+        assertEquals("SERVICE_ACCOUNT", result.getTokenType());
+        assertEquals("k2_live_acme", result.getKeyPrefix());
+        assertEquals("efab", result.getTokenLast4());
+        assertEquals("203.0.113.0/24", result.getAllowedCidrs());
+        assertTrue(result.getPlainTextKey().startsWith("k2_live_acme_"));
+        assertTrue(result.isActive());
+        assertNotNull(result.getExpiresAt());
     }
 
     @Test
-    @DisplayName("Should revoke API key successfully")
-    void testRevokeApiKey() {
-        UUID keyId = UUID.randomUUID();
-        when(apiKeyRepository.revokeKeyNative(orgId, keyId)).thenReturn(1);
+    void testCreateApiKeyRejectsNoExpirationAndOverMaxDays() {
+        when(organizationRepository.findBySlug("acme-fiber")).thenReturn(Optional.of(testOrg));
 
-        assertDoesNotThrow(() -> apiKeyService.revokeApiKey("cicadas", keyId));
-        verify(apiKeyRepository).revokeKeyNative(orgId, keyId);
+        CreateApiKeyRequest zeroDays = CreateApiKeyRequest.builder()
+                .name("Never Expiring Key")
+                .scopes(List.of("network:read"))
+                .expirationDays(0)
+                .build();
+        assertThrows(IllegalArgumentException.class, () -> service.createApiKey("acme-fiber", zeroDays));
+
+        CreateApiKeyRequest tooLong = CreateApiKeyRequest.builder()
+                .name("Two Year Key")
+                .scopes(List.of("network:read"))
+                .expirationDays(400)
+                .build();
+        assertThrows(IllegalArgumentException.class, () -> service.createApiKey("acme-fiber", tooLong));
     }
 
     @Test
-    @DisplayName("Should delete API key successfully")
-    void testDeleteApiKey() {
+    void testCreateApiKeyRejectsSystemScopesAndInvalidCidrs() {
+        when(organizationRepository.findBySlug("acme-fiber")).thenReturn(Optional.of(testOrg));
+
+        CreateApiKeyRequest badScope = CreateApiKeyRequest.builder()
+                .name("Priv Esc Key")
+                .scopes(List.of("system:organizations:delete"))
+                .expirationDays(30)
+                .build();
+        assertThrows(IllegalArgumentException.class, () -> service.createApiKey("acme-fiber", badScope));
+
+        CreateApiKeyRequest badCidr = CreateApiKeyRequest.builder()
+                .name("Bad CIDR Key")
+                .scopes(List.of("network:read"))
+                .expirationDays(30)
+                .allowedCidrs("999.999.999.999/32")
+                .build();
+        assertThrows(IllegalArgumentException.class, () -> service.createApiKey("acme-fiber", badCidr));
+    }
+
+    @Test
+    void testCreatePersonalTokenEnforcesRoleIntersection() {
+        UUID userId = UUID.randomUUID();
+        Permission projectsView = Permission.builder().code("projects.view").scope("TENANT").build();
+        Role viewerRole = Role.builder().name("viewer").permissions(Set.of(projectsView)).build();
+        User staff = User.builder().id(userId).email("viewer@acme.net").status("ACTIVE").build();
+        OrganizationMember member = OrganizationMember.builder()
+                .user(staff)
+                .organization(testOrg)
+                .role(viewerRole)
+                .status("ACTIVE")
+                .build();
+
+        when(organizationRepository.findById(testOrgId)).thenReturn(Optional.of(testOrg));
+        when(organizationMemberRepository.findByUserIdAndOrganizationId(userId, testOrgId))
+                .thenReturn(Optional.of(member));
+        when(encryptionUtil.generateSecureToken(24)).thenReturn("pat_secret_entropy_9999");
+        when(encryptionUtil.sha256Hex(anyString())).thenReturn("pat_hash_hex");
+        when(apiKeyRepository.save(any(TenantApiKey.class))).thenAnswer(inv -> {
+            TenantApiKey saved = inv.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            saved.setCreatedAt(LocalDateTime.now());
+            return saved;
+        });
+
+        // Allowed scope passes
+        CreateApiKeyRequest allowedReq = CreateApiKeyRequest.builder()
+                .name("Viewer CLI PAT")
+                .scopes(List.of("projects:read"))
+                .expirationDays(30)
+                .build();
+        ApiKeyResponseDto pat = service.createPersonalToken(userId, testOrgId, allowedReq, "viewer@acme.net");
+        assertEquals("PAT", pat.getTokenType());
+        assertTrue(pat.getPlainTextKey().startsWith("k2net_pat_acme_"));
+
+        // Elevated scope fails intersection check
+        CreateApiKeyRequest elevatedReq = CreateApiKeyRequest.builder()
+                .name("Attempt Escalation")
+                .scopes(List.of("network:write"))
+                .expirationDays(30)
+                .build();
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createPersonalToken(userId, testOrgId, elevatedReq, "viewer@acme.net"));
+    }
+
+    @Test
+    void testRevokeApiKeyUsesEnversManagedSave() {
         UUID keyId = UUID.randomUUID();
-        TenantApiKey key = TenantApiKey.builder()
+        TenantApiKey existing = TenantApiKey.builder()
                 .id(keyId)
-                .organization(organization)
+                .organization(testOrg)
+                .name("Legacy Mikrotik")
+                .keyPrefix("k2_live_acme")
+                .tokenType("SERVICE_ACCOUNT")
+                .isActive(true)
                 .build();
 
-        when(apiKeyRepository.findByIdAndOrganizationIdNative(orgId, keyId)).thenReturn(Optional.of(key));
+        when(organizationRepository.findBySlug("acme-fiber")).thenReturn(Optional.of(testOrg));
+        when(apiKeyRepository.findByIdAndOrganizationIdNative(testOrgId, keyId)).thenReturn(Optional.of(existing));
 
-        assertDoesNotThrow(() -> apiKeyService.deleteApiKey("cicadas", keyId));
-        verify(apiKeyRepository).delete(key);
+        service.revokeApiKey("acme-fiber", keyId, "admin@acme.net");
+
+        ArgumentCaptor<TenantApiKey> captor = ArgumentCaptor.forClass(TenantApiKey.class);
+        verify(apiKeyRepository).save(captor.capture());
+        assertFalse(captor.getValue().isActive());
+        assertNotNull(captor.getValue().getRevokedAt());
+        assertEquals("admin@acme.net", captor.getValue().getRevokedBy());
+        assertEquals("MANUAL_REVOKED", captor.getValue().getRevokeReason());
+    }
+
+    @Test
+    void testRevokeAllUserPatsForOrganizationOnOffboarding() {
+        UUID userId = UUID.randomUUID();
+        TenantApiKey pat1 = TenantApiKey.builder()
+                .id(UUID.randomUUID())
+                .organization(testOrg)
+                .tokenType("PAT")
+                .ownerUserId(userId)
+                .isActive(true)
+                .build();
+        TenantApiKey pat2 = TenantApiKey.builder()
+                .id(UUID.randomUUID())
+                .organization(testOrg)
+                .tokenType("PAT")
+                .ownerUserId(userId)
+                .isActive(true)
+                .build();
+
+        when(apiKeyRepository.findAllActiveByOwnerUserIdAndOrganizationId(userId, testOrgId))
+                .thenReturn(List.of(pat1, pat2));
+
+        int revoked = service.revokeAllUserPatsForOrganization(userId, testOrgId, "scim-sync", "SCIM_OFFBOARDED");
+
+        assertEquals(2, revoked);
+        assertFalse(pat1.isActive());
+        assertFalse(pat2.isActive());
+        assertEquals("SCIM_OFFBOARDED", pat1.getRevokeReason());
+        verify(apiKeyRepository, times(2)).save(any(TenantApiKey.class));
     }
 }

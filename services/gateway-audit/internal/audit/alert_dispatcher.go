@@ -146,6 +146,9 @@ func DefaultAlertConfig() AlertConfig {
 			"SECURITY_ORPHAN_ACCOUNT_PURGED",
 			"SECURITY_SIEM_ENDPOINT_AUTO_DISABLED",
 			"SECURITY_IP_POLICY_BLOCKED",
+			"API_TOKEN_CREATED",
+			"API_TOKEN_REVOKED",
+			"API_TOKEN_AUTH_REJECTED",
 			"impersonation.stepup_failed",
 			"impersonation.unauthorized_attempt",
 			"impersonation.force_revoked",
@@ -174,6 +177,9 @@ func ensureMandatoryHighRiskActions(actions []string) []string {
 		"SECURITY_ORPHAN_ACCOUNT_PURGED",
 		"SECURITY_SIEM_ENDPOINT_AUTO_DISABLED",
 		"SECURITY_IP_POLICY_BLOCKED",
+		"API_TOKEN_CREATED",
+		"API_TOKEN_REVOKED",
+		"API_TOKEN_AUTH_REJECTED",
 	}
 	existing := make(map[string]bool, len(actions))
 	for _, a := range actions {

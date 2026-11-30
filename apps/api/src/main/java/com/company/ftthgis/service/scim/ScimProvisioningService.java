@@ -69,6 +69,9 @@ public class ScimProvisioningService {
     private final AuditLoggingService auditLoggingService;
     private final StringRedisTemplate redisTemplate;
 
+    @Autowired(required = false)
+    private com.company.ftthgis.service.tenantapi.TenantApiKeyService tenantApiKeyService;
+
     public ScimProvisioningService(
             OrganizationRepository organizationRepository,
             UserRepository userRepository,
@@ -742,6 +745,15 @@ public class ScimProvisioningService {
 
             // Zero-Window Session & Credential Revocation
             purgeUserAuthCacheAndSessions(user);
+            if (tenantApiKeyService != null) {
+                try {
+                    tenantApiKeyService.revokeAllUserPatsForOrganization(
+                            user.getId(), org.getId(), actor, "SCIM_OFFBOARDED"
+                    );
+                } catch (Exception e) {
+                    log.warn("Non-fatal: failed revoking PATs during SCIM offboarding for {}: {}", user.getEmail(), e.getMessage());
+                }
+            }
             if (keycloakAdminService != null && user.getEmail() != null) {
                 keycloakAdminService.logoutAllUserSessionsInRealm(KeycloakService.TENANT_SHARED_REALM, user.getEmail());
                 if (noActiveWorkspacesLeft) {

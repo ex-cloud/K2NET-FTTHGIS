@@ -693,7 +693,8 @@ public class SecuritySiemStreamingService {
                 || up.startsWith("PASSKEY_")
                 || up.startsWith("ROLE_")
                 || up.startsWith("PERMISSION_")
-                || up.startsWith("IMPERSONATION");
+                || up.startsWith("IMPERSONATION")
+                || up.startsWith("API_TOKEN_");
     }
 
     static String classifyCategory(String actionUpper) {

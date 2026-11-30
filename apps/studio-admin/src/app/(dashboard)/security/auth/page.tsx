@@ -10,6 +10,7 @@ import { AuthActiveSessionsCard } from "@/components/security/auth-active-sessio
 import { TenantSsoHealthCard } from "@/components/security/tenant-sso-health-card";
 import { TenantSiemHealthCard } from "@/components/security/tenant-siem-health-card";
 import { TenantIpPolicyOverviewCard } from "@/components/security/tenant-ip-policy-overview-card";
+import { TenantApiTokenPostureCard } from "@/components/security/tenant-api-token-posture-card";
 import { IamIntegrityMonitorCard } from "@/components/security/iam-integrity-monitor-card";
 
 export default function SystemAuthPage() {
@@ -43,6 +44,9 @@ export default function SystemAuthPage() {
     tenantIpPolicyOverview,
     loadingTenantIpPolicyOverview,
     refetchTenantIpPolicyOverview,
+    tenantApiTokenOverview,
+    loadingTenantApiTokenOverview,
+    refetchTenantApiTokenOverview,
 
     iamIntegrity,
     loadingIamIntegrity,
@@ -193,6 +197,14 @@ export default function SystemAuthPage() {
           isLoading={loadingTenantIpPolicyOverview}
           onRefresh={() => {
             void refetchTenantIpPolicyOverview();
+          }}
+        />
+
+        <TenantApiTokenPostureCard
+          items={tenantApiTokenOverview}
+          isLoading={loadingTenantApiTokenOverview}
+          onRefresh={() => {
+            void refetchTenantApiTokenOverview();
           }}
         />
 

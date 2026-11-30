@@ -122,6 +122,7 @@ public class SecurityConfig {
             String token = defaultResolver.resolve(request);
             if (token != null) {
                 if (token.startsWith(ScimTokenAuthenticationFilter.SCIM_TOKEN_PREFIX)
+                        || token.startsWith(ScopedTokenAuthenticationFilter.PAT_PREFIX)
                         || token.startsWith(ScopedTokenAuthenticationFilter.SCOPED_TOKEN_PREFIX)
                         || token.startsWith(ScopedTokenAuthenticationFilter.API_KEY_PREFIX_LIVE)
                         || token.startsWith(ScopedTokenAuthenticationFilter.API_KEY_PREFIX_TEST)) {
