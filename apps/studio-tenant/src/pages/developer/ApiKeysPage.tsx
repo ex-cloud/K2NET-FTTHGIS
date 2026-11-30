@@ -116,7 +116,7 @@ function buildApiKeyColumns(
                     <Badge
                       variant="outline"
                       className="cursor-help text-[10px]"
-                      title={(item.scopes || []).slice(3).join(", ")}
+                      aria-label={(item.scopes || []).slice(3).join(", ")}
                     >
                       +{remaining}
                     </Badge>
