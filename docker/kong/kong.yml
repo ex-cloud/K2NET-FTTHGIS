@@ -32,8 +32,6 @@ _transform: true
 consumers:
   # Stream Fallback Anonymous Consumer (Allows ?ticket= redemption in Spring Boot)
   - username: anonymous-stream-consumer
-  # Scoped PAT / Developer API Key Fallback Consumer (Validated in Spring ScopedTokenAuthenticationFilter)
-  - username: anonymous-api-token-consumer
 
   # 1. Platform Control Plane Realm (Internal Super Admin & Staff)
   - username: ftth-realm
@@ -186,7 +184,64 @@ services:
             config:
               allowed_payload_size: 2
 
-      # --- 4. Protected API Routes (Default Backend Fallback) ---
+      # --- 3c. Scoped PAT & Service Account API Key Routes (Zero-Anonymous Header Matching) ---
+      # Routed explicitly by opaque token prefix / header without anonymous JWT fallback.
+      # Spring Boot ScopedTokenAuthenticationFilter validates SHA-256, expiry, CIDR & PBAC fail-close.
+      - name: backend-api-bearer-token-route
+        paths:
+          - /api/v1
+        headers:
+          Authorization:
+            - "~*^bearer\\s+(k2net_pat_|k2_live_|k2_test_|k2_tok_).+"
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 600
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 10
+
+      - name: backend-api-key-header-route
+        paths:
+          - /api/v1
+        headers:
+          X-API-Key:
+            - "~*^.+$"
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 600
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 10
+
+      - name: backend-api-scoped-header-route
+        paths:
+          - /api/v1
+        headers:
+          X-Scoped-Token:
+            - "~*^.+$"
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 600
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 10
+
+      # --- 4. Protected API Routes (Default Backend Fallback — Strict JWT Only) ---
       - name: backend-api-route
         paths:
           - /api/v1
@@ -198,7 +253,6 @@ services:
                 - exp
               maximum_expiration: 3600
               uri_param_names: []
-              anonymous: anonymous-api-token-consumer
               run_on_preflight: false
 
       # --- 5. Internal Actuator Health Check (Restricted to Internal CIDR) ---
@@ -642,28 +696,6 @@ plugins:
           local cred = kong.client.get_credential()
           local consumer = kong.client.get_consumer()
           local cname = consumer and consumer.username or ""
-          if not cred and cname == "anonymous-api-token-consumer" then
-            local apiKey = req.get_header("X-API-Key")
-            local scopedTok = req.get_header("X-Scoped-Token")
-            local authHdr = req.get_header("Authorization") or ""
-            local bearer = authHdr:match("^[Bb]earer%s+(.+)$") or ""
-            local hasValidOpaquePrefix = (type(apiKey) == "string" and apiKey ~= "")
-              or (type(scopedTok) == "string" and scopedTok ~= "")
-              or bearer:find("^k2net_pat_") ~= nil
-              or bearer:find("^k2_live_") ~= nil
-              or bearer:find("^k2_test_") ~= nil
-              or bearer:find("^k2_tok_") ~= nil
-            if not hasValidOpaquePrefix then
-              return kong.response.exit(401, { message = "Unauthorized" })
-            end
-            for name in pairs(req.get_headers()) do
-              local l = name:lower()
-              if l:find("^x%-consumer%-") or l:find("^x%-credential%-") or l == "x-anonymous-consumer" then
-                svc.clear_header(name)
-              end
-            end
-            return -- Forward to Spring ScopedTokenAuthenticationFilter (SHA-256 fail-close 401/403). No spoofable X-User-* / X-Gateway-Token stamped.
-          end
           if not cred or cname == "anonymous-stream-consumer" then
             -- Anonymous / Public Route / Stream Fallback: Strip client-supplied X-Consumer-* / X-Credential-* headers
             for name in pairs(req.get_headers()) do
