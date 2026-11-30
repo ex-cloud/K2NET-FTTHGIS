@@ -21,14 +21,14 @@ public final class ApiTokenScopeCatalog {
     ) {}
 
     private static final List<ScopeDefinition> CATALOG = List.of(
-            new ScopeDefinition("network:read", "network", Set.of("network.view", "projects.view", "gis.view")),
-            new ScopeDefinition("network:write", "network", Set.of("network.view", "network.manage", "projects.view", "gis.view", "gis.manage")),
-            new ScopeDefinition("telemetry:read", "telemetry", Set.of("network.monitor", "telemetry.view", "monitoring.view")),
-            new ScopeDefinition("customer:read", "customer", Set.of("customer.view", "customers.view")),
-            new ScopeDefinition("customer:write", "customer", Set.of("customer.view", "customers.view", "customer.manage", "customers.manage")),
+            new ScopeDefinition("network:read", "network", Set.of("network.view", "map.view", "projects.view")),
+            new ScopeDefinition("network:write", "network", Set.of("network.view", "network.manage", "map.view", "map.edit")),
+            new ScopeDefinition("telemetry:read", "telemetry", Set.of("network.monitor")),
+            new ScopeDefinition("customer:read", "customer", Set.of("customer.view")),
+            new ScopeDefinition("customer:write", "customer", Set.of("customer.view", "customer.manage")),
             new ScopeDefinition("projects:read", "projects", Set.of("projects.view")),
-            new ScopeDefinition("projects:write", "projects", Set.of("projects.view", "projects.manage")),
-            new ScopeDefinition("coverage:read", "coverage", Set.of("network.view", "gis.view", "coverage.read")),
+            new ScopeDefinition("projects:write", "projects", Set.of("projects.view", "projects.create", "projects.edit")),
+            new ScopeDefinition("coverage:read", "coverage", Set.of("coverage.view", "map.view", "network.view")),
             new ScopeDefinition("webhooks:read", "webhooks", Set.of("organizations.view"))
     );
 

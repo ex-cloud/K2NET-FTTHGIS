@@ -137,8 +137,27 @@ class ScopedTokenAuthenticationFilterTest {
         assertEquals("SCOPED_LEGACY", principal.tokenType());
         assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_SCOPED_CLIENT")));
         assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("network.view")));
-        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("gis.view")));
-        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("coverage.read")));
+        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("map.view")));
+        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("coverage.view")));
+    }
+
+    @Test
+    void testFilterCatalogForUserPermissionsMatchesLiveTenantRoles() {
+        Set<String> adminPerms = Set.of(
+                "network.view", "network.manage", "map.view", "map.edit",
+                "network.monitor", "customer.view", "customer.manage",
+                "projects.view", "projects.create", "projects.edit",
+                "coverage.view", "organizations.view"
+        );
+        List<ApiTokenScopeCatalog.ScopeDefinition> adminScopes =
+                ApiTokenScopeCatalog.filterCatalogForUserPermissions(adminPerms);
+        assertEquals(9, adminScopes.size());
+
+        Set<String> viewerPerms = Set.of("coverage.view", "map.view", "network.view", "projects.view");
+        List<String> viewerScopeIds = ApiTokenScopeCatalog.filterCatalogForUserPermissions(viewerPerms).stream()
+                .map(ApiTokenScopeCatalog.ScopeDefinition::id)
+                .toList();
+        assertEquals(List.of("network:read", "projects:read", "coverage:read"), viewerScopeIds);
     }
 
     @Test
