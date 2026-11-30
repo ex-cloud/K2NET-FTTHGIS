@@ -3,6 +3,7 @@ package com.company.ftthgis.config.security;
 import com.company.ftthgis.api.exception.SudoRequiredException;
 import com.company.ftthgis.config.tenant.AuditContext;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.*;
 
 class SudoModeAspectTest {
 
+    @BeforeEach
     @AfterEach
     void cleanup() {
         SecurityContextHolder.clearContext();
