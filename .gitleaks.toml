@@ -1,0 +1,25 @@
+# ==============================================================================
+# K2NET FTTH GIS — Gitleaks Secret Detection Baseline Configuration
+# Owner: Agent Editor 1 (RFC-003 / PLAN-2026-12-01-AGENT1-CYBERSECURITY-AUDIT-BUG-BOUNTY)
+# ==============================================================================
+title = "K2NET FTTH GIS DevSecOps Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic test fixtures, lockfiles, and non-secret PEM header parser constants"
+paths = [
+  '''pnpm-lock\.yaml$''',
+  '''\.env\.example$''',
+  '''services/gateway-ai/\.env\.example$''',
+  '''apps/api/src/test/.*''',
+  '''services/.*/.*_test\.go$''',
+  '''apps/studio-(admin|tenant)/.*\.(test|spec)\.(ts|tsx)$''',
+  '''docker/kong/kong\.yml$''',
+]
+regexes = [
+  '''-----BEGIN (RSA )?PRIVATE KEY-----\\n?$''',
+  '''k2_live_(ops|garut|demo|test)_[a-z0-9_]+''',
+  '''k2net_pat_(ops|garut|demo|test)_[a-z0-9_]+''',
+]

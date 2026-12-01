@@ -25,8 +25,42 @@ func NewHTTPHandler(repo *audit.Repository, engine *audit.BatchIngestionEngine, 
 	return &HTTPHandler{repo: repo, engine: engine, archiveReader: archiveReader, dispatcher: dispatcher}
 }
 
+// requireInternalMeshOnly blocks end-user edge requests proxied through Kong
+// (which always stamp X-Tenant-Realm / X-User-Id) from forging audit events.
+func requireInternalMeshOnly(c *gin.Context) bool {
+	if middleware.GetTenantRealm(c) != "" || strings.TrimSpace(c.GetHeader("X-User-Id")) != "" {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "AUDIT_INGEST_INTERNAL_ONLY",
+				"message": "Audit log ingestion is restricted to internal service mesh callers",
+			},
+		})
+		return false
+	}
+	return true
+}
+
+// requirePlatformAdmin enforces Platform Control Plane (ftth-realm) scope.
+func requirePlatformAdmin(c *gin.Context, message string) bool {
+	if !middleware.IsPlatformScope(c) {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "FORBIDDEN",
+				"message": message,
+			},
+		})
+		return false
+	}
+	return true
+}
+
 // POST /audit/events
 func (h *HTTPHandler) CreateAuditEvent(c *gin.Context) {
+	if !requireInternalMeshOnly(c) {
+		return
+	}
 	ctx := c.Request.Context()
 	var req audit.CreateAuditEventRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -73,6 +107,9 @@ func getHeaderCI(headers map[string]string, key string) string {
 
 // POST /audit/events/kong
 func (h *HTTPHandler) CreateKongLog(c *gin.Context) {
+	if !requireInternalMeshOnly(c) {
+		return
+	}
 	var payload struct {
 		ClientIP  string `json:"client_ip"`
 		Request   struct {
@@ -398,6 +435,9 @@ func (h *HTTPHandler) GetProjectAuditReport(c *gin.Context) {
 
 // GET /audit/report/user/:userId
 func (h *HTTPHandler) GetUserAuditReport(c *gin.Context) {
+	if !requirePlatformAdmin(c, "Cross-tenant user audit reports are restricted to platform administrators") {
+		return
+	}
 	ctx := c.Request.Context()
 	userID := c.Param("userId")
 
@@ -414,6 +454,14 @@ func (h *HTTPHandler) GetUserAuditReport(c *gin.Context) {
 func (h *HTTPHandler) GetAnalyticsSummary(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantSlug := c.Query("tenantSlug")
+	if !middleware.IsPlatformScope(c) {
+		callerTenant := middleware.GetTenantID(c)
+		if callerTenant == "" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "error": gin.H{"code": "FORBIDDEN", "message": "Tenant identity missing"}})
+			return
+		}
+		tenantSlug = callerTenant
+	}
 	hours, _ := strconv.Atoi(c.DefaultQuery("hours", "24"))
 
 	summary, err := h.repo.GetMaterializedSummary(ctx, tenantSlug, hours)
@@ -431,6 +479,9 @@ func (h *HTTPHandler) GetAnalyticsSummary(c *gin.Context) {
 
 // POST /audit/analytics/refresh
 func (h *HTTPHandler) RefreshSummary(c *gin.Context) {
+	if !requirePlatformAdmin(c, "Refreshing global audit analytics views is restricted to platform administrators") {
+		return
+	}
 	ctx := c.Request.Context()
 	if err := h.repo.RefreshMaterializedView(ctx); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
@@ -441,6 +492,9 @@ func (h *HTTPHandler) RefreshSummary(c *gin.Context) {
 
 // POST /audit/export
 func (h *HTTPHandler) ExportAuditEvents(c *gin.Context) {
+	if !requirePlatformAdmin(c, "Global audit export dispatch is restricted to platform administrators") {
+		return
+	}
 	// Stub/triggering audit export payload via gateway-export simulation
 	c.JSON(http.StatusAccepted, gin.H{
 		"success": true,
@@ -558,6 +612,9 @@ func (h *HTTPHandler) GetAuditArchives(c *gin.Context) {
 
 // GET /api/v1/audit/alerts/config
 func (h *HTTPHandler) GetAlertConfig(c *gin.Context) {
+	if !requirePlatformAdmin(c, "Platform incident alert configuration is restricted to platform administrators") {
+		return
+	}
 	if h.dispatcher == nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
@@ -575,6 +632,9 @@ func (h *HTTPHandler) GetAlertConfig(c *gin.Context) {
 
 // PUT /api/v1/audit/alerts/config
 func (h *HTTPHandler) UpdateAlertConfig(c *gin.Context) {
+	if !requirePlatformAdmin(c, "Updating platform incident alert configuration is restricted to platform administrators") {
+		return
+	}
 	if h.dispatcher == nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
@@ -624,6 +684,9 @@ func (h *HTTPHandler) UpdateAlertConfig(c *gin.Context) {
 
 // POST /api/v1/audit/alerts/test
 func (h *HTTPHandler) TestAlert(c *gin.Context) {
+	if !requirePlatformAdmin(c, "Testing platform incident alerts is restricted to platform administrators") {
+		return
+	}
 	if h.dispatcher == nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,

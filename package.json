@@ -49,5 +49,12 @@
     "knip": "^6.43.0",
     "turbo": "^2.0.0"
   },
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": ">=7.1.0",
+      "follow-redirects": ">=1.16.2",
+      "dompurify": ">=3.4.17"
+    }
+  },
   "packageManager": "pnpm@9.15.9"
 }

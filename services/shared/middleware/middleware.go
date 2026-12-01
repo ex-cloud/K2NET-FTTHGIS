@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"net/http"
 	"os"
@@ -53,11 +54,11 @@ func CorrelationIDMiddleware() gin.HandlerFunc {
 	}
 }
 
-// InternalAuthMiddleware verifies the static X-Gateway-Token
+// InternalAuthMiddleware verifies the static X-Gateway-Token using constant-time comparison
 func InternalAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := c.GetHeader("X-Gateway-Token")
-		if token == "" || token != expectedToken {
+		if token == "" || expectedToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) != 1 {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"error": "Unauthorized internal gateway communication",
 			})

@@ -1,6 +1,6 @@
 module gateways/notification-gateway
 
-go 1.25.0
+go 1.25.7
 
 require (
 	github.com/gin-gonic/gin v1.12.0

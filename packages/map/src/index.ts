@@ -5,7 +5,7 @@ export * from "./basemap";
 export * from "./constants/layers";
 export * from "./utils/attenuation";
 export * from "./utils/tiles";
-export { default as maplibregl } from "maplibre-gl";
+export * as maplibregl from "maplibre-gl";
 export type {
   MapLayerMouseEvent,
   MapLayerTouchEvent,

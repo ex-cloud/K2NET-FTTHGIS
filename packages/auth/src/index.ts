@@ -1,13 +1,10 @@
 /**
  * @k2net/auth — Public API
  *
- * Re-exports everything needed by studio-admin and studio-tenant portals.
+ * Shared Keycloak OIDC SPA client and auth utilities for studio-admin and studio-tenant portals.
+ * Legacy NextAuth server configuration was removed in Fase 1 Security Hardening (BUG-SEC-F1-02).
  */
 
-// Type augmentations (must be imported in each app's auth.ts)
-export type {} from "./types";
-
-// Utilities
 export {
   logInfo,
   getCookieDomain,
@@ -16,9 +13,4 @@ export {
   getRealmFromHost,
 } from "./utils";
 
-// Auth config factory and instances
-export {
-  baseAuthConfig,
-  getDynamicAuthConfig,
-  createAuth,
-} from "./auth-config";
+export * from "./client";

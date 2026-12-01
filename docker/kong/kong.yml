@@ -486,9 +486,23 @@ services:
           uri_param_names: []
           run_on_preflight: false
     routes:
+      # Defense-in-depth (BUG-SEC-F1-01): Block external edge POST ingestion to /api/v1/audit/events*
+      # Internal services (apps/api, Go gateways, Kong http-log) call http://ftth-audit-gateway:5009 directly.
+      - name: audit-ingest-block-route
+        paths:
+          - "~/api/v1/audit/events(/kong)?$"
+        methods: [POST, PUT, PATCH, DELETE]
+        regex_priority: 150
+        strip_path: false
+        plugins:
+          - name: request-termination
+            config:
+              status_code: 403
+              message: "Audit event ingestion is restricted to internal service mesh"
       - name: audit-route
         paths:
           - /api/v1/audit
+        methods: [GET, POST, PUT, OPTIONS]
         strip_path: false
 
   # ─── 10. Poller Gateway (Port 5010) ─────────────────────────────────────────
