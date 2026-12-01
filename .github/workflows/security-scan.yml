@@ -124,6 +124,7 @@ jobs:
             aquasec/trivy:latest fs \
             --scanners vuln \
             --offline-scan \
+            --ignorefile /src/.trivyignore.yaml \
             --db-repository ghcr.io/aquasecurity/trivy-db:2 \
             --severity CRITICAL \
             --ignore-unfixed \

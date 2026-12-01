@@ -5,7 +5,7 @@ go 1.25.7
 require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gosnmp/gosnmp v1.43.2
-	github.com/jackc/pgx/v5 v5.8.0
+	github.com/jackc/pgx/v5 v5.9.2
 	go.uber.org/zap v1.28.0
 )
 

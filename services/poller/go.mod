@@ -4,7 +4,7 @@ go 1.25.7
 
 require (
 	github.com/gosnmp/gosnmp v1.43.2
-	github.com/jackc/pgx/v5 v5.8.0
+	github.com/jackc/pgx/v5 v5.9.2
 	github.com/joho/godotenv v1.5.1
 	github.com/redis/go-redis/v9 v9.20.0
 )
