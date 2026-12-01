@@ -120,9 +120,10 @@ jobs:
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/src:ro" \
-            -v "${{ env.HOME }}/.m2:/root/.m2:ro" \
+            -v "$HOME/.m2:/root/.m2:ro" \
             aquasec/trivy:latest fs \
             --scanners vuln \
+            --offline-scan \
             --db-repository ghcr.io/aquasecurity/trivy-db:2 \
             --severity CRITICAL \
             --ignore-unfixed \
