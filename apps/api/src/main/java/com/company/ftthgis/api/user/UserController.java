@@ -24,11 +24,14 @@ import java.util.HashMap;
 @RequiredArgsConstructor
 public class UserController {
 
+    private static final String INTERACTIVE_JWT_ONLY =
+            "isAuthenticated() and !hasAuthority('ROLE_API_CLIENT') and !hasAuthority('ROLE_PAT_CLIENT') and !hasAuthority('ROLE_SCOPED_CLIENT')";
+
     private final ConfigurableUserService userService;
     private final SystemSettingService settingService;
 
     @GetMapping("/password-policy")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public Map<String, Object> getPasswordPolicy() {
         int minLength = 8;
         try {
@@ -56,8 +59,11 @@ public class UserController {
     }
 
     @GetMapping("/me")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public UserDto me(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
         return userService.getCurrentUser(jwt.getSubject());
     }
 
@@ -118,45 +124,36 @@ public class UserController {
         }
     }
 
-    @PutMapping("/profile")
-    @PreAuthorize("isAuthenticated()")
+    @PutMapping({"/profile", "/me/profile"})
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public UserDto updateProfile(
             @RequestBody UpdateProfileRequest request,
             @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         return userService.updateProfile(userId, request.fullName(), request.email(), request.avatarUrl(), request.phone());
     }
 
     @GetMapping("/me/social-identities")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public List<Map<String, String>> getSocialIdentities(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         return userService.getUserSocialIdentitiesDetailed(userId);
     }
 
-    @DeleteMapping("/me/social-identities/{provider}")
-    @PreAuthorize("isAuthenticated()")
-    public Map<String, Object> disconnectSocial(@PathVariable String provider, @AuthenticationPrincipal Jwt jwt) {
-        UUID userId = UUID.fromString(jwt.getSubject());
-        userService.disconnectSocialIdentity(userId, provider);
-        return Map.of("success", true, "message", "Disconnected " + provider + " identity provider");
-    }
-
-    @PostMapping("/me/social-identities/link")
-    @PreAuthorize("isAuthenticated()")
-    public Map<String, Object> linkSocial(
-            @RequestBody LinkSocialRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        UUID userId = UUID.fromString(jwt.getSubject());
-        userService.linkSocialIdentity(userId, request.provider(), request.code(), request.redirectUri());
-        return Map.of("success", true, "message", "Linked " + request.provider() + " identity provider");
-    }
-
     @PostMapping("/me/change-password")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public org.springframework.http.ResponseEntity<?> changePassword(
             @RequestBody ChangePasswordRequest request,
             @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return org.springframework.http.ResponseEntity.status(403).build();
+        }
         try {
             userService.changePassword(
                 UUID.fromString(jwt.getSubject()), 
@@ -167,9 +164,6 @@ public class UserController {
         } catch (Exception e) {
             return org.springframework.http.ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
         }
-    }
-
-    public record LinkSocialRequest(String provider, String code, String redirectUri) {
     }
 
     public record UpdateProfileRequest(String fullName, String email, String avatarUrl, String phone) {

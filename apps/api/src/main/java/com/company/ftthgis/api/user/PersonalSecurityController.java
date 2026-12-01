@@ -111,16 +111,26 @@ public class PersonalSecurityController {
                 redisTemplate, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
-    // Fallback challenge in-memory cache if Redis is not bound
+    private static final String INTERACTIVE_JWT_ONLY =
+            "isAuthenticated() and !hasAuthority('ROLE_API_CLIENT') and !hasAuthority('ROLE_PAT_CLIENT') and !hasAuthority('ROLE_SCOPED_CLIENT')";
+    private static final int EMAIL_OTP_MAX_PER_WINDOW = 3;
+    private static final Duration EMAIL_OTP_RATE_WINDOW = Duration.ofMinutes(10);
+
+    // Fallback challenge & rate-limit in-memory cache if Redis is not bound
     private static final Map<String, Long> challengeExpiryMap = new ConcurrentHashMap<>();
     private static final Map<String, String> challengeStore = new ConcurrentHashMap<>();
+    private static final Map<String, Long> emailOtpRateWindowExpiry = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> emailOtpRateCounts = new ConcurrentHashMap<>();
 
     @GetMapping("/devices")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<List<UserDeviceDto>> getDevices(
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         User user = userRepository.findById(userId).orElse(null);
         String targetRealm = resolveRealmFromJwt(jwt);
@@ -261,11 +271,14 @@ public class PersonalSecurityController {
     }
 
     @DeleteMapping("/devices/{deviceId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> revokeDevice(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable Long deviceId) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         UUID userId = UUID.fromString(jwt.getSubject());
         String targetRealm = resolveRealmFromJwt(jwt);
@@ -293,11 +306,14 @@ public class PersonalSecurityController {
     }
 
     @DeleteMapping("/devices/others")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> revokeOtherDevices(
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         UUID userId = UUID.fromString(jwt.getSubject());
         String targetRealm = resolveRealmFromJwt(jwt);
@@ -362,20 +378,8 @@ public class PersonalSecurityController {
 
     private static String extractClientIp(HttpServletRequest request) {
         if (request == null) return "127.0.0.1";
-        String cfIp = request.getHeader("CF-Connecting-IP");
-        if (cfIp != null && !cfIp.isBlank()) {
-            return cfIp.trim();
-        }
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp.trim();
-        }
-        String remote = request.getRemoteAddr();
-        return (remote != null && !remote.isBlank()) ? remote : "127.0.0.1";
+        String resolved = com.company.ftthgis.config.security.ClientIpResolver.resolveClientIp(request);
+        return (resolved != null && !resolved.isBlank()) ? resolved : "127.0.0.1";
     }
 
     private static String parseBrowserFromUserAgent(String userAgent) {
@@ -432,11 +436,14 @@ public class PersonalSecurityController {
     }
 
     @PostMapping("/devices/trust-current")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<?> trustCurrentDevice(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody TrustDevicePayload payload,
             HttpServletRequest request) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         if (payload.deviceFingerprint() == null || payload.deviceFingerprint().trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(
@@ -446,7 +453,7 @@ public class PersonalSecurityController {
         }
 
         UUID userId = UUID.fromString(jwt.getSubject());
-        String ipAddress = request.getRemoteAddr();
+        String ipAddress = extractClientIp(request);
 
         boolean verified = deviceVerificationService.trustDeviceDirectly(
                 userId,
@@ -480,9 +487,12 @@ public class PersonalSecurityController {
     }
 
     @GetMapping("/security")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<PersonalSecuritySummaryDto> getSecuritySummary(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         User user = userRepository.findById(userId).orElse(null);
 
@@ -567,9 +577,12 @@ public class PersonalSecurityController {
     }
 
     @GetMapping("/mfa/backup-codes")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getBackupCodesStatus(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         if (userBackupCodeRepository == null) {
             return ResponseEntity.ok(Map.of(
@@ -604,10 +617,13 @@ public class PersonalSecurityController {
     }
 
     @PostMapping("/mfa/backup-codes/generate")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @RequireSudoMode(action = "account.backup_codes.generate")
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<Map<String, Object>> generateBackupCodes(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         User user = userRepository.findById(userId).orElse(null);
         if (user == null) {
@@ -675,8 +691,11 @@ public class PersonalSecurityController {
     public record TotpVerifyPayload(String secret, String code) {}
 
     @PostMapping("/mfa/totp/setup")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<Map<String, String>> generateTotpSetup(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         String email = jwt.getClaimAsString("email");
         String username = jwt.getClaimAsString("preferred_username");
         String accountLabel = (email != null && !email.isBlank()) ? email : (username != null ? username : jwt.getSubject());
@@ -706,11 +725,14 @@ public class PersonalSecurityController {
     }
 
     @PostMapping("/mfa/totp/verify")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> verifyAndActivateTotp(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody TotpVerifyPayload payload) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         if (payload == null || payload.secret() == null || payload.secret().isBlank()
                 || payload.code() == null || !payload.code().trim().matches("^[0-9]{6}$")) {
@@ -753,10 +775,13 @@ public class PersonalSecurityController {
     }
 
     @DeleteMapping("/mfa/totp")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @RequireSudoMode(action = "account.mfa.totp.disable")
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> disableTotp(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         User user = userRepository.findById(userId).orElse(null);
         String orgSlug = (user != null && user.getOrganization() != null) ? user.getOrganization().getSlug() : "system";
@@ -810,13 +835,47 @@ public class PersonalSecurityController {
         return local.substring(0, 2) + "***@" + domain;
     }
 
+    private boolean isEmailOtpRateLimited(UUID userId) {
+        String rateKey = "auth:me-email-otp-rate:" + userId;
+        if (redisTemplate.isPresent()) {
+            try {
+                Long count = redisTemplate.get().opsForValue().increment(rateKey);
+                if (count != null && count == 1L) {
+                    redisTemplate.get().expire(rateKey, EMAIL_OTP_RATE_WINDOW);
+                }
+                return count != null && count > EMAIL_OTP_MAX_PER_WINDOW;
+            } catch (Exception e) {
+                log.warn("Redis rate-limit fallback for email OTP setup: {}", e.getMessage());
+            }
+        }
+        long now = System.currentTimeMillis();
+        Long expiry = emailOtpRateWindowExpiry.get(rateKey);
+        if (expiry == null || now > expiry) {
+            emailOtpRateWindowExpiry.put(rateKey, now + EMAIL_OTP_RATE_WINDOW.toMillis());
+            emailOtpRateCounts.put(rateKey, 1);
+            return false;
+        }
+        int next = emailOtpRateCounts.merge(rateKey, 1, Integer::sum);
+        return next > EMAIL_OTP_MAX_PER_WINDOW;
+    }
+
     @PostMapping("/mfa/email/setup")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ResponseEntity<?> initiateEmailOtpSetup(
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
+        if (isEmailOtpRateLimited(userId)) {
+            return ResponseEntity.status(429).body(Map.of(
+                    "success", false,
+                    "error", "TOO_MANY_REQUESTS",
+                    "message", "Terlalu banyak permintaan kode verifikasi email. Harap tunggu beberapa menit sebelum mencoba lagi."
+            ));
+        }
         User user = userRepository.findById(userId).orElse(null);
         String email = jwt.getClaimAsString("email");
         if ((email == null || email.isBlank()) && user != null) {
@@ -859,12 +918,7 @@ public class PersonalSecurityController {
                 recipientName = (username != null && !username.isBlank()) ? username : email;
             }
 
-            String clientIp = request != null ? request.getHeader("X-Forwarded-For") : null;
-            if (clientIp == null || clientIp.isBlank()) {
-                clientIp = request != null ? request.getRemoteAddr() : "127.0.0.1";
-            } else if (clientIp.contains(",")) {
-                clientIp = clientIp.split(",")[0].trim();
-            }
+            String clientIp = extractClientIp(request);
 
             emailService.sendMfaOtpEmail(email, recipientName, otpCode, clientIp);
         }
@@ -881,11 +935,14 @@ public class PersonalSecurityController {
     }
 
     @PostMapping("/mfa/email/verify")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> verifyAndActivateEmailOtp(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody EmailOtpVerifyPayload payload) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         if (payload == null || payload.code() == null || !payload.code().trim().matches("^[0-9]{6}$")) {
             return ResponseEntity.badRequest().body(Map.of(
@@ -942,10 +999,13 @@ public class PersonalSecurityController {
     }
 
     @DeleteMapping("/mfa/email")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @RequireSudoMode(action = "account.mfa.email.disable")
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> disableEmailOtp(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         User user = userRepository.findById(userId).orElse(null);
         String orgSlug = (user != null && user.getOrganization() != null) ? user.getOrganization().getSlug() : "system";
@@ -997,9 +1057,12 @@ public class PersonalSecurityController {
     ) {}
 
     @GetMapping("/webauthn/credentials")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ResponseEntity<List<WebauthnCredentialDto>> getWebauthnCredentials(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
         UUID userId = UUID.fromString(jwt.getSubject());
         List<UserWebauthnCredential> creds = userWebauthnCredentialRepository.findAllByUserId(userId);
         List<WebauthnCredentialDto> dtos = creds.stream()
@@ -1017,10 +1080,13 @@ public class PersonalSecurityController {
     }
 
     @PostMapping("/webauthn/register/challenge")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<Map<String, Object>> getWebauthnRegisterChallenge(
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         UUID userId = UUID.fromString(jwt.getSubject());
         byte[] challengeBytes = new byte[32];
@@ -1066,11 +1132,14 @@ public class PersonalSecurityController {
     ) {}
 
     @PostMapping("/webauthn/register/verify")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> verifyWebauthnRegister(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody WebauthnRegisterVerifyPayload payload) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         if (payload == null || payload.credentialId() == null || payload.credentialId().isBlank()
                 || payload.clientDataJSON() == null || payload.clientDataJSON().isBlank()) {
@@ -1132,6 +1201,13 @@ public class PersonalSecurityController {
         var existingOpt = userWebauthnCredentialRepository.findByCredentialId(rawCredId);
         if (existingOpt.isPresent()) {
             UserWebauthnCredential existing = existingOpt.get();
+            if (existing.getUser() == null || !existing.getUser().getId().equals(userId)) {
+                return ResponseEntity.status(409).body(Map.of(
+                        "success", false,
+                        "error", "CREDENTIAL_ALREADY_OWNED",
+                        "message", "Kredensial Passkey ini sudah terdaftar pada akun lain."
+                ));
+            }
             existing.setDeviceName(deviceName);
             existing.setLastUsedAt(OffsetDateTime.now());
             if (existing.getTransports() == null || existing.getTransports().isBlank()) {
@@ -1167,12 +1243,15 @@ public class PersonalSecurityController {
     }
 
     @DeleteMapping("/webauthn/credentials/{credentialId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @RequireSudoMode(action = "account.webauthn.delete")
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> deleteWebauthnCredential(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String credentialId) {
+        if (jwt == null) {
+            return ResponseEntity.status(403).build();
+        }
 
         UUID userId = UUID.fromString(jwt.getSubject());
         var opt = userWebauthnCredentialRepository.findByCredentialId(credentialId);
@@ -1183,19 +1262,33 @@ public class PersonalSecurityController {
             ));
         }
 
-        userWebauthnCredentialRepository.delete(opt.get());
+        User user = userRepository.findById(userId).orElse(null);
+        String orgSlug = (user != null && user.getOrganization() != null) ? user.getOrganization().getSlug() : "system";
+        EffectiveSecurityPolicyDto effectivePolicy = securityPolicyService.resolveEffectivePolicy(orgSlug);
 
-        // Check if any MFA remains
-        List<UserWebauthnCredential> remaining = userWebauthnCredentialRepository.findAllByUserId(userId);
         String targetRealm = resolveRealmFromJwt(jwt);
         String email = jwt.getClaimAsString("email");
         String username = jwt.getClaimAsString("preferred_username");
-        String lookupEmail = email != null ? email : username;
+        String lookupEmail = (email != null && !email.isBlank()) ? email : (username != null && !username.isBlank() ? username : userId.toString());
         boolean hasKeycloakMfa = keycloakAdminService.hasMfaConfigured(targetRealm, lookupEmail);
         boolean hasEmailOtp = keycloakAdminService.isEmailOtpEnabled(targetRealm, lookupEmail);
 
-        User user = userRepository.findById(userId).orElse(null);
-        if (remaining.isEmpty() && !hasKeycloakMfa && !hasEmailOtp && user != null) {
+        List<UserWebauthnCredential> existingAll = userWebauthnCredentialRepository.findAllByUserId(userId);
+        long remainingPasskeyCount = existingAll.stream()
+                .filter(c -> !credentialId.equals(c.getCredentialId()))
+                .count();
+
+        if (effectivePolicy != null && effectivePolicy.isMfaRequired()
+                && remainingPasskeyCount == 0 && !hasKeycloakMfa && !hasEmailOtp) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Tidak dapat menghapus Passkey terakhir karena organisasi atau platform mewajibkan MFA."
+            ));
+        }
+
+        userWebauthnCredentialRepository.delete(opt.get());
+
+        if (remainingPasskeyCount == 0 && !hasKeycloakMfa && !hasEmailOtp && user != null) {
             user.setMfaEnabled(false);
             userRepository.save(user);
         }

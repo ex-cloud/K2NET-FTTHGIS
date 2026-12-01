@@ -189,22 +189,6 @@ export default function AdminAccountPreferencesPage() {
     }
   };
 
-  const handleDisconnectProvider = async (provider: string) => {
-    if (!session?.accessToken) return;
-    const baseUrl = getBackendBaseUrl();
-    const res = await httpClient(`${baseUrl}/users/me/social-identities/${encodeURIComponent(provider)}`, {
-      method: "DELETE",
-      token: session.accessToken ?? undefined,
-    });
-
-    if (res.ok) {
-      toast.success(labels.disconnectSuccess || "Disconnected identity provider successfully.");
-      fetchData();
-    } else {
-      toast.error(labels.disconnectFailed || "Failed to disconnect identity provider.");
-    }
-  };
-
   const [isTotpModalOpen, setIsTotpModalOpen] = React.useState(false);
   const [isEmailOtpModalOpen, setIsEmailOtpModalOpen] = React.useState(false);
   const {
@@ -324,7 +308,6 @@ export default function AdminAccountPreferencesPage() {
         onDisableEmailOtp={handleDisableEmailOtp}
         onRevokeDevice={handleRevokeDevice}
         onRevokeAllSessions={handleRevokeAllSessions}
-        onDisconnectProvider={handleDisconnectProvider}
         isLoading={isLoading}
       />
       <TotpSetupModal

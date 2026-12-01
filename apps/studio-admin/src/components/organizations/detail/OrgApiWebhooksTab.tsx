@@ -3,6 +3,7 @@ import type { EnrichedOrganization } from "../types";
 import { useOrgWebhooksState } from "./webhooks/useOrgWebhooksState";
 import { ApiKeyCard } from "./webhooks/ApiKeyCard";
 import { ScopedTokensCard } from "./webhooks/ScopedTokensCard";
+import { TenantApiKeysInventoryCard } from "./webhooks/TenantApiKeysInventoryCard";
 import { WebhookConfigCard } from "./webhooks/WebhookConfigCard";
 import { MultiEndpointCard } from "./webhooks/MultiEndpointCard";
 import { PayloadSimulatorCard } from "./webhooks/PayloadSimulatorCard";
@@ -86,7 +87,9 @@ export function OrgApiWebhooksTab({ organization: org }: OrgApiWebhooksTabProps)
           <Key className="h-3.5 w-3.5 text-primary" />
           <span>API Keys & Scoped Tokens</span>
           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-muted text-muted-foreground">
-            {state.scopedTokens.filter((t) => !t.isRevoked && !t.revoked).length + (state.apiKeyOverview?.hasActiveKey ? 1 : 0)}
+            {state.tenantApiKeys.filter((k) => k.isActive && !k.revokedAt && (!k.expiresAt || new Date(k.expiresAt).getTime() >= Date.now())).length +
+              state.scopedTokens.filter((t) => !t.isRevoked && !t.revoked).length +
+              (state.apiKeyOverview?.hasActiveKey ? 1 : 0)}
           </span>
         </button>
 
@@ -138,7 +141,17 @@ export function OrgApiWebhooksTab({ organization: org }: OrgApiWebhooksTabProps)
         />
       )}
 
-      {/* 2. Kong Consumer API Key Card */}
+      {/* 2. Unified Tenant Service Account Keys & User PATs Inventory (ADR-0033 Read-Only + Emergency Revoke) */}
+      {showApiKeys && (
+        <TenantApiKeysInventoryCard
+          items={state.tenantApiKeys}
+          isLoading={state.loadingTenantApiKeys}
+          onRefresh={() => void state.refreshTenantApiKeys()}
+          onEmergencyRevoke={state.handleEmergencyRevokeTenantKey}
+        />
+      )}
+
+      {/* 3. Kong Consumer API Key Card */}
       {showApiKeys && (
         <ApiKeyCard
           apiKeyOverview={state.apiKeyOverview}
@@ -151,12 +164,11 @@ export function OrgApiWebhooksTab({ organization: org }: OrgApiWebhooksTabProps)
         />
       )}
 
-      {/* 3. Granular Scoped Personal Access Tokens Card */}
-      {showApiKeys && (
+      {/* 4. Legacy Granular Scoped API Tokens Card (tenant_api_tokens — Opsi A: tampil hanya jika ada data legacy) */}
+      {showApiKeys && state.scopedTokens.length > 0 && (
         <ScopedTokensCard
           tokens={state.scopedTokens}
           loadingTokens={state.loadingTokens}
-          onCreateToken={state.handleCreateScopedToken}
           onRevokeToken={state.handleRevokeScopedToken}
         />
       )}

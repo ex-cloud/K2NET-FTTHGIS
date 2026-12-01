@@ -882,6 +882,50 @@ func TestSsoExchange_InviteFirstAndGovernanceMatrix(t *testing.T) {
 	if w4.Code != http.StatusOK {
 		t.Fatalf("expected 200 for valid member, got %d: %s", w4.Code, w4.Body.String())
 	}
+
+	// 5. (BUG-AUDIT-03 Gate 1) Unknown tenant slug -> Fail-Close 404 TENANT_NOT_FOUND
+	w5 := httptest.NewRecorder()
+	b5, _ := json.Marshal(SsoExchangeRequest{
+		RefreshToken: "member-refresh",
+		TenantSlug:   "unknown-ghost-org",
+		Plane:        "TENANT",
+	})
+	r.ServeHTTP(w5, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/sso-exchange", bytes.NewReader(b5)))
+	if w5.Code != http.StatusNotFound || !strings.Contains(w5.Body.String(), "TENANT_NOT_FOUND") {
+		t.Fatalf("expected 404 TENANT_NOT_FOUND for unknown tenant, got %d: %s", w5.Code, w5.Body.String())
+	}
+
+	// 6. (BUG-AUDIT-03 Gate 1) Suspended tenant -> Fail-Close 403 ORGANIZATION_SUSPENDED
+	repo.tenants["suspended-isp"] = &TenantContextResponse{
+		ID:               "cccccccc-cccc-cccc-cccc-cccccccccccc",
+		Name:             "Suspended ISP",
+		Slug:             "suspended-isp",
+		RealmKey:         config.TenantSharedRealm,
+		AllowSocialLogin: true,
+		Status:           "SUSPENDED",
+	}
+	w6 := httptest.NewRecorder()
+	b6, _ := json.Marshal(SsoExchangeRequest{
+		RefreshToken: "member-refresh",
+		TenantSlug:   "suspended-isp",
+		Plane:        "TENANT",
+	})
+	r.ServeHTTP(w6, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/sso-exchange", bytes.NewReader(b6)))
+	if w6.Code != http.StatusForbidden || !strings.Contains(w6.Body.String(), "ORGANIZATION_SUSPENDED") {
+		t.Fatalf("expected 403 ORGANIZATION_SUSPENDED, got %d: %s", w6.Code, w6.Body.String())
+	}
+
+	// 7. (BUG-AUDIT-03 Kondisi E) Corporate SSO (sso-ops) when HasSSO = false -> 403 SSO_NOT_AVAILABLE
+	w7 := httptest.NewRecorder()
+	b7, _ := json.Marshal(SsoExchangeRequest{
+		RefreshToken: "sso-ops-refresh",
+		TenantSlug:   "fibernet",
+		Plane:        "TENANT",
+	})
+	r.ServeHTTP(w7, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/sso-exchange", bytes.NewReader(b7)))
+	if w7.Code != http.StatusForbidden || !strings.Contains(w7.Body.String(), "SSO_NOT_AVAILABLE") {
+		t.Fatalf("expected 403 SSO_NOT_AVAILABLE on corporate SSO downgrade, got %d: %s", w7.Code, w7.Body.String())
+	}
 }
 
 func TestSsoExchange_GoogleHostedDomainRestriction(t *testing.T) {

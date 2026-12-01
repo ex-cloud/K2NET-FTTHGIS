@@ -1967,12 +1967,36 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 			slug = parts[0]
 		}
 	}
-	if plane == "TENANT" && slug != "" && slug != "system" && validSlugRegex.MatchString(slug) {
-		if ctxResp, err := h.repo.ResolveTenantContext(c.Request.Context(), slug); err == nil && ctxResp != nil {
-			tenantCtx = ctxResp
-			if ctxResp.RealmKey != "" {
-				targetRealm = ctxResp.RealmKey
-			}
+	if plane == "TENANT" {
+		if slug == "" || slug == "system" || !validSlugRegex.MatchString(slug) {
+			h.revokeKeycloakSession(c.Request.Context(), targetRealm, strings.TrimSpace(body.RefreshToken))
+			c.JSON(http.StatusNotFound, gin.H{
+				"error":   "TENANT_NOT_FOUND",
+				"message": "Workspace organisasi tidak ditemukan.",
+			})
+			return
+		}
+		ctxResp, err := h.repo.ResolveTenantContext(c.Request.Context(), slug)
+		if err != nil || ctxResp == nil {
+			h.revokeKeycloakSession(c.Request.Context(), targetRealm, strings.TrimSpace(body.RefreshToken))
+			c.JSON(http.StatusNotFound, gin.H{
+				"error":   "TENANT_NOT_FOUND",
+				"message": "Workspace organisasi tidak ditemukan.",
+			})
+			return
+		}
+		tenantCtx = ctxResp
+		if ctxResp.RealmKey != "" {
+			targetRealm = ctxResp.RealmKey
+		}
+		// Gate 1 (Fase 6.7 / BUG-AUDIT-03): Reject SUSPENDED or DELETED tenant fail-close
+		if strings.EqualFold(tenantCtx.Status, "SUSPENDED") || strings.EqualFold(tenantCtx.Status, "DELETED") {
+			h.revokeKeycloakSession(c.Request.Context(), targetRealm, strings.TrimSpace(body.RefreshToken))
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":   "ORGANIZATION_SUSPENDED",
+				"message": "Workspace organisasi ini sedang ditangguhkan. Silakan hubungi administrator platform.",
+			})
+			return
 		}
 	}
 
@@ -2015,8 +2039,11 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 		}
 	}
 
-	// Gate 2 (R8): Email must be verified by IdP (anti-takeover defense)
-	if claims.EmailVerified != nil && !*claims.EmailVerified {
+	idp := strings.ToLower(strings.TrimSpace(claims.IdentityProvider))
+	isSocialIdp := idp == "google" || idp == "github"
+
+	// Gate 2 (R8 / BUG-AUDIT-03): Email must be verified by IdP (fail-close on nil for social IdPs)
+	if (claims.EmailVerified != nil && !*claims.EmailVerified) || (isSocialIdp && claims.EmailVerified == nil) {
 		h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
 		c.JSON(http.StatusForbidden, gin.H{
 			"error":   "EMAIL_NOT_VERIFIED",
@@ -2033,9 +2060,6 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 		}
 	}
 
-	idp := strings.ToLower(strings.TrimSpace(claims.IdentityProvider))
-	isSocialIdp := idp == "google" || idp == "github"
-
 	// Gate 3 (R7): Social Login Tenant Policy Check
 	if plane == "TENANT" && tenantCtx != nil && isSocialIdp && !tenantCtx.AllowSocialLogin {
 		h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
@@ -2046,6 +2070,20 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error":   "SSO_NOT_AVAILABLE",
 			"message": "Metode login sosial (Google/GitHub) dinonaktifkan untuk organisasi ini.",
+		})
+		return
+	}
+
+	// Gate 3c (Fase 6.6.3 Kondisi E / BUG-AUDIT-03): Corporate SSO entitlement check (plan downgrade fail-close)
+	if plane == "TENANT" && tenantCtx != nil && strings.HasPrefix(idp, "sso-") && !tenantCtx.HasSSO {
+		h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
+		h.emitAudit(c.Request.Context(), tenantCtx.Slug, "auth", claims.Sub, clientIP, "AUTH_SSO_LOGIN_DENIED", map[string]any{
+			"provider": idp,
+			"reason":   "SSO_ENTITLEMENT_UNAVAILABLE",
+		})
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "SSO_NOT_AVAILABLE",
+			"message": "Enterprise SSO tidak tersedia pada paket langganan aktif organisasi ini.",
 		})
 		return
 	}

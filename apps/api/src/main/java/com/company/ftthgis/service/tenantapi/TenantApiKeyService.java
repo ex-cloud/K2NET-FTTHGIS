@@ -16,6 +16,7 @@ import com.company.ftthgis.domain.user.entity.Permission;
 import com.company.ftthgis.domain.user.entity.User;
 import com.company.ftthgis.domain.user.repository.UserRepository;
 import com.company.ftthgis.service.AuditLoggingService;
+import com.company.ftthgis.service.EmailService;
 import com.company.ftthgis.util.SecretEncryptionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +50,9 @@ public class TenantApiKeyService {
 
     @Autowired(required = false)
     private AuditLoggingService auditLoggingService;
+
+    @Autowired(required = false)
+    private EmailService emailService;
 
     @Transactional(readOnly = true)
     public List<ApiKeyResponseDto> listApiKeys(String idOrSlug) {
@@ -394,6 +398,154 @@ public class TenantApiKeyService {
                 })
                 .sorted(Comparator.comparing(SystemApiTokenOverviewDto::organizationSlug))
                 .toList();
+    }
+
+    /**
+     * Control Plane read-only inventory of all Service Account API Keys & User PATs for a specific tenant (ADR-0033).
+     * Never exposes plaintext keys or SHA-256 hashes.
+     */
+    @Transactional(readOnly = true)
+    public List<ApiKeyResponseDto> listOrganizationTokensForSystem(String idOrSlug) {
+        Organization org = resolveOrganization(idOrSlug);
+        List<TenantApiKey> keys = apiKeyRepository.findByOrganizationIdNative(org.getId());
+        Map<UUID, String> ownerEmails = resolveOwnerEmailsBatch(keys);
+        return keys.stream()
+                .map(k -> mapToDto(k, k.getOwnerUserId() != null ? ownerEmails.get(k.getOwnerUserId()) : null))
+                .toList();
+    }
+
+    /**
+     * Control Plane Platform Security Emergency Revoke (Kill-Switch) for a compromised tenant token (ADR-0033).
+     * Persists via save() for Hibernate Envers (_aud), emits CRITICAL SIEM audit event, and sends security email alert.
+     */
+    @Transactional
+    public ApiKeyResponseDto emergencyRevokeTokenForSystem(String idOrSlug, UUID tokenId, String reason, String actorEmail) {
+        String cleanReason = reason != null ? reason.trim() : "";
+        if (cleanReason.length() < 5 || cleanReason.length() > 250) {
+            throw new IllegalArgumentException("Alasan emergency revoke wajib diisi antara 5 hingga 250 karakter.");
+        }
+        Organization org = resolveOrganization(idOrSlug);
+        TenantApiKey token = apiKeyRepository.findByIdAndOrganizationIdNative(org.getId(), tokenId)
+                .orElseThrow(() -> new IllegalArgumentException("Token/API Key tidak ditemukan pada organisasi ini."));
+        if (!token.isActive() || token.getRevokedAt() != null) {
+            throw new IllegalStateException("Token/API Key ini sudah dalam status tidak aktif atau telah dicabut.");
+        }
+
+        String actor = (actorEmail != null && !actorEmail.isBlank()) ? actorEmail.trim() : "platform-security";
+        String ownerEmail = token.getOwnerUserId() != null ? resolveUserEmail(token.getOwnerUserId()) : null;
+
+        token.setActive(false);
+        token.setRevokedAt(LocalDateTime.now());
+        token.setRevokedBy(actor);
+        token.setRevokeReason("PLATFORM_EMERGENCY_REVOKE: " + cleanReason);
+        TenantApiKey saved = apiKeyRepository.save(token);
+
+        Map<String, Object> auditExtra = new LinkedHashMap<>();
+        auditExtra.put("severity", "CRITICAL");
+        auditExtra.put("plane", "SYSTEM");
+        auditExtra.put("tokenType", saved.getTokenType() != null ? saved.getTokenType() : TYPE_SERVICE_ACCOUNT);
+        auditExtra.put("tokenLast4", saved.getTokenLast4() != null ? saved.getTokenLast4() : "");
+        auditExtra.put("reason", cleanReason);
+        if (ownerEmail != null && !ownerEmail.isBlank()) {
+            auditExtra.put("ownerEmail", ownerEmail);
+        }
+        emitAudit(org.getSlug(), "API_TOKEN_EMERGENCY_REVOKED", saved, actor, auditExtra);
+
+        log.warn("🚨 [EMERGENCY REVOKE] Platform actor '{}' revoked {} token '{}' (id={}, last4={}) in org '{}': {}",
+                actor, saved.getTokenType(), saved.getName(), saved.getId(), saved.getTokenLast4(), org.getSlug(), cleanReason);
+
+        dispatchEmergencyRevokeNotification(org, saved, ownerEmail, actor, cleanReason);
+        return mapToDto(saved, ownerEmail);
+    }
+
+    private Map<UUID, String> resolveOwnerEmailsBatch(List<TenantApiKey> keys) {
+        if (userRepository == null || keys == null || keys.isEmpty()) {
+            return Map.of();
+        }
+        Set<UUID> ownerIds = new HashSet<>();
+        for (TenantApiKey k : keys) {
+            if (k.getOwnerUserId() != null) {
+                ownerIds.add(k.getOwnerUserId());
+            }
+        }
+        if (ownerIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> map = new HashMap<>();
+        for (User u : userRepository.findAllById(ownerIds)) {
+            if (u.getId() != null && u.getEmail() != null) {
+                map.put(u.getId(), u.getEmail());
+            }
+        }
+        return map;
+    }
+
+    private void dispatchEmergencyRevokeNotification(
+            Organization org, TenantApiKey token, String ownerEmail, String actor, String reason) {
+        if (emailService == null) {
+            return;
+        }
+        Set<String> recipients = new LinkedHashSet<>();
+        if (ownerEmail != null && !ownerEmail.isBlank()) {
+            recipients.add(ownerEmail.trim());
+        } else if (organizationMemberRepository != null && org.getId() != null) {
+            try {
+                List<OrganizationMember> members = organizationMemberRepository.findAllMembersByOrganizationId(org.getId());
+                if (members != null) {
+                    for (OrganizationMember m : members) {
+                        if (!"ACTIVE".equalsIgnoreCase(m.getStatus()) || m.getUser() == null || m.getUser().getEmail() == null) {
+                            continue;
+                        }
+                        String roleName = m.getRole() != null ? m.getRole().getName() : null;
+                        if (roleName != null && (roleName.equalsIgnoreCase("admin") || roleName.equalsIgnoreCase("owner"))) {
+                            recipients.add(m.getUser().getEmail().trim());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("⚠️ Non-fatal: Failed to resolve org admin recipients for {}: {}", org.getSlug(), e.getMessage());
+            }
+        }
+        if (recipients.isEmpty()) {
+            return;
+        }
+        try {
+            String safeOrg = escapeHtml(org.getName() != null ? org.getName() : org.getSlug());
+            String safeTokenName = escapeHtml(token.getName() != null ? token.getName() : "API Token");
+            String safePrefix = escapeHtml((token.getKeyPrefix() != null ? token.getKeyPrefix() : "k2")
+                    + "_••••••••" + (token.getTokenLast4() != null ? token.getTokenLast4() : ""));
+            String safeReason = escapeHtml(reason);
+            String safeActor = escapeHtml(actor);
+
+            String subject = "[K2NET Security Alert] Emergency Revocation of API Token: " + token.getName();
+            String body = "<div style=\"font-family: Inter, -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #09090b; color: #fafafa; border: 1px solid #27272a; border-radius: 12px;\">"
+                    + "<h2 style=\"margin: 0 0 12px; font-size: 18px; font-weight: 600; color: #fca5a5;\">Pemberitahuan Pencabutan Darurat API Token</h2>"
+                    + "<p style=\"font-size: 13px; color: #d4d4d8; line-height: 1.6;\">Tim Keamanan Platform K2NET telah melakukan <strong>Emergency Revoke</strong> terhadap kredensial API pada organisasi <strong>" + safeOrg + "</strong>:</p>"
+                    + "<div style=\"margin: 16px 0; padding: 14px; background: #18181b; border: 1px solid #3f3f46; border-radius: 8px; font-size: 12px; color: #e4e4e7;\">"
+                    + "<div><strong>Nama Token:</strong> " + safeTokenName + "</div>"
+                    + "<div style=\"margin-top: 6px; font-family: monospace;\"><strong>Identifier:</strong> " + safePrefix + "</div>"
+                    + "<div style=\"margin-top: 6px;\"><strong>Dicabut Oleh:</strong> " + safeActor + "</div>"
+                    + "<div style=\"margin-top: 6px;\"><strong>Alasan:</strong> " + safeReason + "</div>"
+                    + "</div>"
+                    + "<p style=\"font-size: 12px; color: #a1a1aa; line-height: 1.5;\">Token ini langsung tidak berlaku di seluruh API Gateway. Bila integrasi Anda masih memerlukan akses, silakan terbitkan kunci baru di Portal Tenant setelah memastikan tidak ada kebocoran kredensial.</p>"
+                    + "</div>";
+            for (String recipient : recipients) {
+                emailService.sendEmail(recipient, subject, body);
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ Non-fatal: Failed to send emergency revoke alert email for org {}: {}", org.getSlug(), e.getMessage());
+        }
+    }
+
+    private static String escapeHtml(String input) {
+        if (input == null) {
+            return "";
+        }
+        return input.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     private void validateCreateInputs(CreateApiKeyRequest request) {

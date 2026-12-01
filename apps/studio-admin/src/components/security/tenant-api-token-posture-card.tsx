@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   Badge,
   Button,
@@ -13,6 +13,7 @@ import {
   type ColumnDef,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
+import { useRouter } from "@/lib/navigation-compat";
 import type { TenantApiTokenOverviewItem } from "@/hooks/useTenantApiTokenOverview";
 
 export interface TenantApiTokenPostureCardProps {
@@ -27,6 +28,7 @@ export function TenantApiTokenPostureCard({
   onRefresh,
 }: TenantApiTokenPostureCardProps) {
   const { t } = useTranslation();
+  const router = useRouter();
 
   const columns = React.useMemo<ColumnDef<TenantApiTokenOverviewItem>[]>(
     () => [
@@ -138,8 +140,28 @@ export function TenantApiTokenPostureCard({
           </span>
         ),
       },
+      {
+        id: "action",
+        header: t("security.api_token_posture.col_action"),
+        cell: ({ row }) => (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="gap-1 cursor-pointer"
+              onClick={() =>
+                router.push(`/organizations/${encodeURIComponent(row.original.organizationSlug)}?tab=api`)
+              }
+            >
+              <span>{t("security.api_token_posture.inspect_btn")}</span>
+              <ExternalLink className="size-3" />
+            </Button>
+          </div>
+        ),
+      },
     ],
-    [t],
+    [router, t],
   );
 
   return (

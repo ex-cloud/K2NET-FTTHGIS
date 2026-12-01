@@ -80,8 +80,6 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "UserController.changePassword",
             "UserController.getPasswordPolicy",
             "UserController.getSocialIdentities",
-            "UserController.disconnectSocial",
-            "UserController.linkSocial",
             "AuthController.verifyPassword",
             "AuthController.createStreamTicket",
             "DeviceVerificationController.getDeviceStatus",

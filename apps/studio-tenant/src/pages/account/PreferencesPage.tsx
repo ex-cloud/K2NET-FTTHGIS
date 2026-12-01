@@ -137,11 +137,14 @@ function useAccountLabels(): AccountLabels {
       noDevicesFound: t("settings.account.no_devices_found"),
       socialTitle: t("settings.account.social_title"),
       socialDesc: t("settings.account.social_desc"),
-      connectBtn: t("settings.account.connect_btn"),
-      disconnectBtn: t("settings.account.disconnect_btn"),
       connectedBadge: t("settings.account.connected_badge"),
-      disconnectSuccess: t("settings.account.disconnect_success"),
-      disconnectFailed: t("settings.account.disconnect_failed"),
+      socialNotLinkedBadge: t("settings.account.social_not_linked_badge"),
+      socialBridgeNoticeTitle: t("settings.account.social_bridge_notice_title"),
+      socialBridgeNoticeDesc: t("settings.account.social_bridge_notice_desc"),
+      socialCorpSsoTitle: t("settings.account.social_corp_sso_title"),
+      socialCorpSsoDesc: t("settings.account.social_corp_sso_desc"),
+      socialGoogleDesc: t("settings.account.social_google_desc"),
+      socialGithubDesc: t("settings.account.social_github_desc"),
       idleLockTitle: t("settings.account.idle_lock_title"),
       idleLockDesc: t("settings.account.idle_lock_desc"),
       unlockSessionBtn: t("settings.account.unlock_session_btn"),
@@ -461,20 +464,6 @@ export function PreferencesPage() {
     }
   };
 
-  const handleDisconnectProvider = async (provider: string) => {
-    try {
-      await apiClient(`/api/v1/users/me/social-identities/${encodeURIComponent(provider)}`, {
-        method: "DELETE",
-      });
-      toast.success(labels.disconnectSuccess || "Disconnected identity provider successfully.");
-      fetchData();
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : labels.disconnectFailed || "Failed to disconnect identity provider."
-      );
-    }
-  };
-
   const handleFetchBackupCodesStatus = React.useCallback(async () => {
     return apiClient<BackupCodesStatusData>("/api/v1/me/mfa/backup-codes");
   }, []);
@@ -538,7 +527,6 @@ export function PreferencesPage() {
         onDisableEmailOtp={handleDisableEmailOtp}
         onRevokeDevice={handleRevokeDevice}
         onRevokeAllSessions={handleRevokeAllSessions}
-        onDisconnectProvider={handleDisconnectProvider}
         personalTokensSlot={<PersonalAccessTokensCard />}
         isLoading={isLoading}
       />

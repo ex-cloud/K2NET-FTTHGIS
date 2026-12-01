@@ -4,6 +4,7 @@ import type { EnrichedOrganization } from "../../types";
 import { useOrgApiKey } from "./useOrgApiKey";
 import { useOrgPrimaryWebhook } from "./useOrgPrimaryWebhook";
 import { useOrgScopedTokens } from "./useOrgScopedTokens";
+import { useOrgTenantApiKeys } from "./useOrgTenantApiKeys";
 import { useOrgEndpoints } from "./useOrgEndpoints";
 import { useOrgSimulatorAndDlq } from "./useOrgSimulatorAndDlq";
 
@@ -16,8 +17,11 @@ export function useOrgWebhooksState(org: EnrichedOrganization) {
   // 2. Primary Webhook Config & Logs State
   const webhookState = useOrgPrimaryWebhook(orgIdentifier);
 
-  // 3. Scoped API Tokens State
+  // 3. Legacy Scoped API Tokens State (tenant_api_tokens)
   const tokensState = useOrgScopedTokens(orgIdentifier);
+
+  // 3b. Unified Tenant API Keys & PAT Inventory (tenant_api_keys — ADR-0033)
+  const tenantApiKeysState = useOrgTenantApiKeys(orgIdentifier);
 
   // 4. Multi-Endpoint Router State
   const endpointsState = useOrgEndpoints(orgIdentifier, (secret) => {
@@ -42,9 +46,10 @@ export function useOrgWebhooksState(org: EnrichedOrganization) {
       keyState.fetchApiKey(),
       webhookState.fetchConfigAndLogs(),
       tokensState.fetchScopedTokens(),
+      tenantApiKeysState.fetchTenantApiKeys(),
       endpointsState.fetchEndpoints(),
     ]);
-  }, [keyState, webhookState, tokensState, endpointsState]);
+  }, [keyState, webhookState, tokensState, tenantApiKeysState, endpointsState]);
 
   return {
     loading,
@@ -87,6 +92,12 @@ export function useOrgWebhooksState(org: EnrichedOrganization) {
     setIsTokenModalOpen: tokensState.setIsTokenModalOpen,
     handleCreateScopedToken: tokensState.handleCreateScopedToken,
     handleRevokeScopedToken: tokensState.handleRevokeScopedToken,
+
+    // Unified Tenant API Keys & PATs (Read-Only Inventory + Emergency Revoke)
+    tenantApiKeys: tenantApiKeysState.tenantApiKeys,
+    loadingTenantApiKeys: tenantApiKeysState.loadingTenantApiKeys,
+    refreshTenantApiKeys: tenantApiKeysState.fetchTenantApiKeys,
+    handleEmergencyRevokeTenantKey: tenantApiKeysState.handleEmergencyRevoke,
 
     webhookEndpoints: endpointsState.webhookEndpoints,
     loadingEndpoints: endpointsState.loadingEndpoints,

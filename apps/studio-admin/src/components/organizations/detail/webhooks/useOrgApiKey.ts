@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { toast } from "sonner";
-import { getAuthHeaders } from "@/lib/actions/gateways/common";
+import { httpClient } from "@/lib/httpClient";
 import type { ApiKeyOverview } from "./types";
 
 export function useOrgApiKey(orgIdentifier: string) {
@@ -14,9 +14,7 @@ export function useOrgApiKey(orgIdentifier: string) {
   const fetchApiKey = useCallback(async () => {
     try {
       setLoadingKey(true);
-      const res = await fetch(`/api/v1/organizations/${orgIdentifier}/api-key`, {
-        headers: getAuthHeaders(),
-      });
+      const res = await httpClient(`/api/v1/organizations/${encodeURIComponent(orgIdentifier)}/api-key`);
       if (res.ok) {
         const keyData: ApiKeyOverview = await res.json();
         setApiKeyOverview(keyData);
@@ -35,10 +33,12 @@ export function useOrgApiKey(orgIdentifier: string) {
   const handleRegenerateKey = useCallback(async () => {
     try {
       setIsRegenerating(true);
-      const res = await fetch(`/api/v1/organizations/${orgIdentifier}/api-key/regenerate`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-      });
+      const res = await httpClient(
+        `/api/v1/organizations/${encodeURIComponent(orgIdentifier)}/api-key/regenerate`,
+        {
+          method: "POST",
+        }
+      );
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));

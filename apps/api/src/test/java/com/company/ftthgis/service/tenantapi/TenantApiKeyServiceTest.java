@@ -240,4 +240,91 @@ class TenantApiKeyServiceTest {
         assertEquals("SCIM_OFFBOARDED", pat1.getRevokeReason());
         verify(apiKeyRepository, times(2)).save(any(TenantApiKey.class));
     }
+
+    @Test
+    void testListOrganizationTokensForSystemResolvesOwnerEmailsAndNeverLeaksSecrets() {
+        UUID ownerId = UUID.randomUUID();
+        User owner = new User();
+        owner.setId(ownerId);
+        owner.setEmail("noc@acme.net");
+
+        TenantApiKey pat = TenantApiKey.builder()
+                .id(UUID.randomUUID())
+                .organization(testOrg)
+                .name("NOC Script PAT")
+                .tokenType("PAT")
+                .ownerUserId(ownerId)
+                .keyPrefix("k2net_pat_acme")
+                .tokenLast4("abcd")
+                .keyHash("secret-sha256-hash")
+                .scopes("projects:read,network:read")
+                .isActive(true)
+                .expiresAt(LocalDateTime.now().plusDays(30))
+                .build();
+
+        TenantApiKey svc = TenantApiKey.builder()
+                .id(UUID.randomUUID())
+                .organization(testOrg)
+                .name("Billing Service")
+                .tokenType("SERVICE_ACCOUNT")
+                .keyPrefix("k2_live_acme")
+                .tokenLast4("9999")
+                .keyHash("another-secret-hash")
+                .scopes("customer:read")
+                .isActive(true)
+                .expiresAt(LocalDateTime.now().plusDays(90))
+                .build();
+
+        when(organizationRepository.findBySlug("acme-fiber")).thenReturn(Optional.of(testOrg));
+        when(apiKeyRepository.findByOrganizationIdNative(testOrgId)).thenReturn(List.of(pat, svc));
+        when(userRepository.findAllById(Set.of(ownerId))).thenReturn(List.of(owner));
+
+        List<ApiKeyResponseDto> results = service.listOrganizationTokensForSystem("acme-fiber");
+        assertEquals(2, results.size());
+        assertEquals("noc@acme.net", results.get(0).getOwnerEmail());
+        assertNull(results.get(0).getPlainTextKey());
+        assertNull(results.get(1).getOwnerEmail());
+        assertNull(results.get(1).getPlainTextKey());
+    }
+
+    @Test
+    void testEmergencyRevokeTokenForSystemValidatesReasonPersistsEnversAndNotifies() {
+        UUID ownerId = UUID.randomUUID();
+        UUID tokenId = UUID.randomUUID();
+        User owner = new User();
+        owner.setId(ownerId);
+        owner.setEmail("dev@acme.net");
+
+        com.company.ftthgis.service.EmailService emailService = mock(com.company.ftthgis.service.EmailService.class);
+        ReflectionTestUtils.setField(service, "emailService", emailService);
+
+        TenantApiKey pat = TenantApiKey.builder()
+                .id(tokenId)
+                .organization(testOrg)
+                .name("Leaked <script>PAT")
+                .tokenType("PAT")
+                .ownerUserId(ownerId)
+                .keyPrefix("k2net_pat_acme")
+                .tokenLast4("54c4")
+                .isActive(true)
+                .expiresAt(LocalDateTime.now().plusDays(30))
+                .build();
+
+        when(organizationRepository.findBySlug("acme-fiber")).thenReturn(Optional.of(testOrg));
+        when(apiKeyRepository.findByIdAndOrganizationIdNative(testOrgId, tokenId)).thenReturn(Optional.of(pat));
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner));
+        when(apiKeyRepository.save(any(TenantApiKey.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.emergencyRevokeTokenForSystem("acme-fiber", tokenId, "abc", "secops@kdua.net"));
+
+        ApiKeyResponseDto revoked = service.emergencyRevokeTokenForSystem(
+                "acme-fiber", tokenId, "Token leaked in public GitHub repository", "secops@kdua.net");
+
+        assertFalse(revoked.isActive());
+        assertEquals("secops@kdua.net", revoked.getRevokedBy());
+        assertEquals("PLATFORM_EMERGENCY_REVOKE: Token leaked in public GitHub repository", revoked.getRevokeReason());
+        verify(apiKeyRepository).save(pat);
+        verify(emailService).sendEmail(eq("dev@acme.net"), contains("Emergency Revocation"), argThat(html -> !html.contains("<script>")));
+    }
 }

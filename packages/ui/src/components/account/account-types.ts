@@ -188,6 +188,13 @@ export interface AccountLabels {
   connectBtn?: string;
   disconnectBtn?: string;
   connectedBadge?: string;
+  socialNotLinkedBadge?: string;
+  socialBridgeNoticeTitle?: string;
+  socialBridgeNoticeDesc?: string;
+  socialCorpSsoTitle?: string;
+  socialCorpSsoDesc?: string;
+  socialGoogleDesc?: string;
+  socialGithubDesc?: string;
   disconnectSuccess?: string;
   disconnectFailed?: string;
   idleLockTitle?: string;

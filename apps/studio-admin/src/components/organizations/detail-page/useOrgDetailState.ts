@@ -10,6 +10,28 @@ import {
 } from "../types";
 import type { DetailTab } from "./types";
 
+const VALID_DETAIL_TABS: ReadonlySet<DetailTab> = new Set<DetailTab>([
+  "overview",
+  "hardware",
+  "network",
+  "team",
+  "documents",
+  "api",
+  "backups",
+  "billing",
+  "audit",
+  "danger",
+]);
+
+function resolveInitialTab(): DetailTab {
+  if (typeof window === "undefined") return "overview";
+  const raw = new URLSearchParams(window.location.search).get("tab")?.trim().toLowerCase();
+  if (raw && VALID_DETAIL_TABS.has(raw as DetailTab)) {
+    return raw as DetailTab;
+  }
+  return "overview";
+}
+
 export function useOrgDetailState() {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
@@ -23,7 +45,7 @@ export function useOrgDetailState() {
     deleteOrg,
   } = useOrganizations();
 
-  const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const [activeTab, setActiveTab] = useState<DetailTab>(resolveInitialTab);
 
   // Modals state
   const [domainModalOpen, setDomainModalOpen] = useState(false);

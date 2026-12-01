@@ -51,8 +51,6 @@ export interface AccountPreferencesShellProps {
   onBackupCodesSuccess?: () => void;
   onRevokeDevice?: (deviceId: number) => Promise<void> | void;
   onRevokeAllSessions?: () => Promise<void> | void;
-  onConnectProvider?: (provider: "google" | "github" | string) => Promise<void> | void;
-  onDisconnectProvider?: (provider: "google" | "github" | string) => Promise<void> | void;
   sudoStatus?: SudoStatusViewData | null;
   onLockSudo?: () => Promise<void> | void;
   onElevateSudo?: () => Promise<void> | void;
@@ -83,8 +81,6 @@ export function AccountPreferencesShell({
   onBackupCodesSuccess,
   onRevokeDevice,
   onRevokeAllSessions,
-  onConnectProvider,
-  onDisconnectProvider,
   sudoStatus,
   onLockSudo,
   onElevateSudo,
@@ -188,8 +184,6 @@ export function AccountPreferencesShell({
             linkedProviders={summary?.linkedProviders}
             socialIdentities={socialIdentities || summary?.linkedIdentities}
             labels={labels}
-            onConnectProvider={onConnectProvider}
-            onDisconnectProvider={onDisconnectProvider}
             isLoading={isLoading}
           />
         </TabsContent>

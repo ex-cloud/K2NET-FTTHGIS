@@ -334,4 +334,74 @@ public class PersonalSecurityControllerTest {
             return list.size() == 1 && list.get(0).getId().equals(20L);
         }));
     }
+
+    @Test
+    @DisplayName("P11 (BUG-AUDIT-01): Null JWT principal (machine API token) must fail-close with 403 instead of NPE")
+    void testNullJwtFailsCloseWith403() {
+        assertEquals(HttpStatus.FORBIDDEN, controller.getSecuritySummary(null).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.getDevices(null).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.getWebauthnCredentials(null).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.initiateEmailOtpSetup(null).getStatusCode());
+    }
+
+    @Test
+    @DisplayName("P12 (BUG-AUDIT-02): verifyWebauthnRegister must reject 409 when credentialId belongs to another user")
+    void testVerifyWebauthnRegisterRejectsCrossUserCredentialOverwrite() {
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        when(req.getHeader("Host")).thenReturn("ops.kdua.net");
+        ResponseEntity<Map<String, Object>> chResp = controller.getWebauthnRegisterChallenge(jwt, req);
+        String challenge = (String) chResp.getBody().get("challenge");
+
+        User otherUser = User.builder().id(UUID.randomUUID()).email("victim@k2net.id").build();
+        com.company.ftthgis.domain.user.entity.UserWebauthnCredential existing =
+                com.company.ftthgis.domain.user.entity.UserWebauthnCredential.builder()
+                        .id(UUID.randomUUID())
+                        .user(otherUser)
+                        .credentialId("cred-owned-by-other")
+                        .deviceName("Victim Key")
+                        .build();
+        when(userWebauthnCredentialRepository.findByCredentialId("cred-owned-by-other")).thenReturn(Optional.of(existing));
+
+        String clientDataB64 = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("{\"challenge\":\"" + challenge + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        ResponseEntity<?> verifyResp = controller.verifyWebauthnRegister(
+                jwt,
+                new PersonalSecurityController.WebauthnRegisterVerifyPayload("cred-owned-by-other", clientDataB64, "att", "Attacker Key")
+        );
+
+        assertEquals(HttpStatus.CONFLICT, verifyResp.getStatusCode());
+        verify(userWebauthnCredentialRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("P13 (BUG-AUDIT-02): deleteWebauthnCredential must block deleting last MFA factor when mfaRequired=true")
+    void testDeleteLastPasskeyBlockedWhenMfaEnforced() {
+        com.company.ftthgis.domain.user.entity.UserWebauthnCredential onlyPasskey =
+                com.company.ftthgis.domain.user.entity.UserWebauthnCredential.builder()
+                        .id(UUID.randomUUID())
+                        .user(testUser)
+                        .credentialId("only-cred-1")
+                        .deviceName("Windows Hello")
+                        .build();
+        when(userWebauthnCredentialRepository.findByCredentialId("only-cred-1")).thenReturn(Optional.of(onlyPasskey));
+        when(userWebauthnCredentialRepository.findAllByUserId(userId)).thenReturn(List.of(onlyPasskey));
+        when(securityPolicyService.resolveEffectivePolicy("acme-isp"))
+                .thenReturn(EffectiveSecurityPolicyDto.builder().mfaRequired(true).build());
+        when(keycloakAdminService.hasMfaConfigured(anyString(), anyString())).thenReturn(false);
+        when(keycloakAdminService.isEmailOtpEnabled(anyString(), anyString())).thenReturn(false);
+
+        ResponseEntity<?> resp = controller.deleteWebauthnCredential(jwt, "only-cred-1");
+        assertEquals(HttpStatus.BAD_REQUEST, resp.getStatusCode());
+        verify(userWebauthnCredentialRepository, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("P14 (BUG-AUDIT-02): initiateEmailOtpSetup must enforce 3 sends per 10 minutes rate limit")
+    void testEmailOtpSetupRateLimitEnforced() {
+        when(jwt.getClaimAsBoolean("email_verified")).thenReturn(true);
+        assertEquals(HttpStatus.OK, controller.initiateEmailOtpSetup(jwt).getStatusCode());
+        assertEquals(HttpStatus.OK, controller.initiateEmailOtpSetup(jwt).getStatusCode());
+        assertEquals(HttpStatus.OK, controller.initiateEmailOtpSetup(jwt).getStatusCode());
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, controller.initiateEmailOtpSetup(jwt).getStatusCode());
+    }
 }

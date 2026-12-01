@@ -9,51 +9,44 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-  ActionTooltip,
 } from "@k2net/ui";
 import {
   KeyRound,
-  Plus,
   Shield,
   AlertTriangle,
   Trash2,
-  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { ScopedToken } from "./types";
-import { CreateScopedTokenModal } from "./CreateScopedTokenModal";
 import { ScopedTokenRowItem } from "./ScopedTokenRowItem";
 import { useTranslation } from "@k2net/i18n";
 
 interface ScopedTokensCardProps {
   tokens: ScopedToken[];
   loadingTokens: boolean;
-  onCreateToken: (data: { name: string; scopes: string[]; expiresInDays: number | null }) => Promise<void>;
   onRevokeToken: (tokenId: string) => Promise<void>;
 }
 
 export function ScopedTokensCard({
   tokens,
   loadingTokens,
-  onCreateToken,
   onRevokeToken,
 }: ScopedTokensCardProps) {
   const { t } = useTranslation();
   const { canAccess } = usePermissions();
   const canManage = canAccess("system.organizations.webhooks.manage");
 
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [tokenToRevoke, setTokenToRevoke] = useState<ScopedToken | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
   const [filterMode, setFilterMode] = useState<"active" | "all">("active");
 
-  const isTokenRevoked = (t: ScopedToken) => Boolean(t.isRevoked || t.revoked);
-  const activeTokens = tokens.filter((t) => !isTokenRevoked(t));
+  const isTokenRevoked = (item: ScopedToken) => Boolean(item.isRevoked || item.revoked);
+  const activeTokens = tokens.filter((item) => !isTokenRevoked(item));
   const displayedTokens = filterMode === "active" ? activeTokens : tokens;
 
   const handleOpenRevoke = (id: string) => {
-    const target = tokens.find((t) => t.id === id);
+    const target = tokens.find((item) => item.id === id);
     if (target) {
       setTokenToRevoke(target);
     }
@@ -74,31 +67,31 @@ export function ScopedTokensCard({
     <Card className="p-5 space-y-4 bg-card border-border shadow-xs">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 shadow-xs">
+          <div className="h-9 w-9 rounded-xl bg-muted/60 border border-border flex items-center justify-center text-muted-foreground shrink-0 shadow-xs">
             <KeyRound className="h-4.5 w-4.5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xs font-bold text-foreground">Granular Scoped API Tokens</h3>
+              <Badge variant="outline" className="border-border bg-muted text-muted-foreground text-[9px] font-mono">
+                {t("security.tenant_api_inventory.legacy_badge")}
+              </Badge>
               <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary text-[9px] font-mono">
                 {activeTokens.length} ACTIVE
               </Badge>
               <Badge variant="outline" className="border-border text-muted-foreground text-[9px] font-mono gap-1">
                 <Shield className="h-2.5 w-2.5 text-primary" />
-                LEAST PRIVILEGE
-              </Badge>
-              <Badge variant="outline" className="border-border text-muted-foreground text-[9px] font-mono">
                 SHA-256 HASHED
               </Badge>
             </div>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Create tokens with limited access permissions (scopes) and expiration dates for secure third-party integrations.
+              {t("security.tenant_api_inventory.legacy_notice")}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {tokens.some((t) => t.isRevoked) && (
+          {tokens.some((item) => item.isRevoked || item.revoked) && (
             <div className="flex items-center p-0.5 rounded-lg bg-background border border-border text-[11px]">
               <button
                 type="button"
@@ -126,30 +119,6 @@ export function ScopedTokensCard({
               </button>
             </div>
           )}
-
-          {canManage ? (
-            <Button
-              size="sm"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="h-7 px-2.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Plus className="h-3 w-3" />
-              <span>Generate Scoped Token</span>
-            </Button>
-          ) : (
-            <ActionTooltip label={t("organizations.readonly_no_manage_perm")}>
-              <span className="inline-block">
-                <Button
-                  size="sm"
-                  disabled
-                  className="h-7 px-2.5 text-xs bg-muted text-muted-foreground opacity-50 cursor-not-allowed gap-1.5"
-                >
-                  <ShieldAlert className="h-3 w-3" />
-                  <span>Generate Token</span>
-                </Button>
-              </span>
-            </ActionTooltip>
-          )}
         </div>
       </div>
 
@@ -173,11 +142,8 @@ export function ScopedTokensCard({
           <div className="p-6 rounded-lg border border-dashed border-border bg-background/50 text-center space-y-2">
             <KeyRound className="h-6 w-6 text-muted-foreground mx-auto" />
             <div className="text-xs font-medium text-foreground">
-              {filterMode === "active" ? "No active Scoped API Tokens" : "No Scoped API Tokens"}
+              {filterMode === "active" ? "No active Legacy Scoped Tokens" : "No Legacy Scoped Tokens"}
             </div>
-            <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-              Use scoped tokens to grant restricted access to developers or external bots.
-            </p>
           </div>
         ) : (
           <div
@@ -199,14 +165,7 @@ export function ScopedTokensCard({
         )}
       </div>
 
-      {/* Create Token Modal */}
-      <CreateScopedTokenModal
-        isOpen={isCreateModalOpen}
-        onOpenChange={setIsCreateModalOpen}
-        onCreate={onCreateToken}
-      />
-
-      {/* Modern Confirmation Dialog for Revoking Token */}
+      {/* Confirmation Dialog for Revoking Legacy Token */}
       <Dialog open={Boolean(tokenToRevoke)} onOpenChange={(open) => !open && setTokenToRevoke(null)}>
         <DialogContent className="max-w-md bg-card border-border shadow-xl p-5 space-y-4">
           <DialogHeader className="space-y-2">
@@ -216,7 +175,7 @@ export function ScopedTokensCard({
               </div>
               <div>
                 <DialogTitle className="text-sm font-bold text-foreground">
-                  Revoke Scoped API Token?
+                  Revoke Legacy Scoped API Token?
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
                   {t("organizations.webhook_permanent_warning")}
@@ -244,10 +203,6 @@ export function ScopedTokensCard({
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Applications, bots, or third-party systems using this token will immediately lose API access upon revocation.
-          </p>
-
           <DialogFooter className="pt-2 flex items-center justify-end gap-2">
             <Button
               type="button"
@@ -255,7 +210,7 @@ export function ScopedTokensCard({
               size="sm"
               onClick={() => setTokenToRevoke(null)}
               disabled={isRevoking}
-              className="h-8 text-xs border-border cursor-pointer"
+              className="cursor-pointer"
             >
               {t("common.cancel")}
             </Button>
@@ -265,10 +220,10 @@ export function ScopedTokensCard({
               size="sm"
               onClick={handleConfirmRevoke}
               disabled={isRevoking}
-              className="h-8 text-xs bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-1.5 cursor-pointer shadow-xs"
+              className="gap-1.5 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>{isRevoking ? "Revoking..." : "Yes, Revoke Token"}</span>
+              <span>{isRevoking ? t("security.tenant_api_inventory.modal_revoking") : "Revoke"}</span>
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -276,4 +231,3 @@ export function ScopedTokensCard({
     </Card>
   );
 }
-
