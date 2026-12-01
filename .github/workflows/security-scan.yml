@@ -87,7 +87,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: pnpm
 
       - name: Audit Production Dependencies (Hard-Fail on CRITICAL)
         run: pnpm audit --prod --audit-level=critical
@@ -106,26 +105,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Trivy Filesystem CRITICAL Vulnerability Gate (Fixable Only)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          format: table
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-          skip-dirs: node_modules,apps/api/target
+      - name: Trivy Filesystem CRITICAL Vulnerability Gate (Java/Go/Python — Fixable Only)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src:ro" aquasec/trivy:latest fs \
+            --db-repository ghcr.io/aquasecurity/trivy-db:2 \
+            --severity CRITICAL \
+            --ignore-unfixed \
+            --skip-dirs node_modules \
+            --skip-dirs apps/api/target \
+            --skip-files pnpm-lock.yaml \
+            --exit-code 1 \
+            /src
 
-      - name: Trivy IaC & HIGH/MEDIUM Advisory Scan
+      - name: Trivy IaC & Misconfiguration Advisory Scan
         continue-on-error: true
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: config
-          scan-ref: .
-          format: table
-          severity: CRITICAL,HIGH
-          exit-code: '0'
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src:ro" aquasec/trivy:latest config \
+            --severity CRITICAL,HIGH \
+            --skip-dirs node_modules \
+            --exit-code 0 \
+            /src
 
   # ───────────────────────────────────────────────────────────────────────────
   # 5. Go Microservices Vulnerability & Security Test Gate
@@ -164,7 +163,6 @@ jobs:
   python-sca-advisory:
     name: 🐍 Python AI Gateway pip-audit (Advisory)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -174,7 +172,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run pip-audit on gateway-ai requirements
+      - name: Run pip-audit on gateway-ai requirements (Advisory)
+        continue-on-error: true
         run: |
           pip install --quiet pip-audit
           pip-audit -r services/gateway-ai/requirements.txt
