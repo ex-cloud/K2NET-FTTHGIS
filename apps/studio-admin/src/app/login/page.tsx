@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "@/lib/navigation-compat";
 import { useAuth, resolveAuthErrorMessage } from "@k2net/auth/client";
 import { useTranslation } from "@k2net/i18n";
@@ -151,8 +151,11 @@ export default function AdminLoginPage() {
     (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() ||
     "0x4AAAAAAFqzoRy-yUZNkjii";
 
+  const hasRedirectedRef = useRef(false);
+
   useEffect(() => {
-    if (initialized && authenticated) {
+    if (initialized && authenticated && !hasRedirectedRef.current) {
+      hasRedirectedRef.current = true;
       router.replace(callbackUrl);
     }
   }, [authenticated, callbackUrl, initialized, router]);

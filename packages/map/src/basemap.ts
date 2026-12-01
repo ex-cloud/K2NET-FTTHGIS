@@ -1,6 +1,16 @@
 import * as maplibregl from "maplibre-gl";
 import type { StyleSpecification } from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
+
+if (
+  typeof window !== "undefined" &&
+  typeof maplibregl.setWorkerUrl === "function" &&
+  typeof maplibreWorkerUrl === "string" &&
+  maplibreWorkerUrl.length > 0
+) {
+  maplibregl.setWorkerUrl(maplibreWorkerUrl);
+}
 
 let pmtilesProtocolInstance: Protocol | null = null;
 

@@ -65,51 +65,54 @@ Link.displayName = "Link";
 
 export function useRouter() {
   const navigate = useNavigate();
-  return {
-    push: (url: string, _options?: Record<string, unknown>) => {
-      if (url.includes("?")) {
-        const [path, queryString] = url.split("?");
-        const sp = new URLSearchParams(queryString);
-        const search: Record<string, string | string[]> = {};
-        sp.forEach((value, key) => {
-          if (search[key]) {
-            if (Array.isArray(search[key])) {
-              (search[key] as string[]).push(value);
+  return React.useMemo(
+    () => ({
+      push: (url: string, _options?: Record<string, unknown>) => {
+        if (url.includes("?")) {
+          const [path, queryString] = url.split("?");
+          const sp = new URLSearchParams(queryString);
+          const search: Record<string, string | string[]> = {};
+          sp.forEach((value, key) => {
+            if (search[key]) {
+              if (Array.isArray(search[key])) {
+                (search[key] as string[]).push(value);
+              } else {
+                search[key] = [search[key] as string, value];
+              }
             } else {
-              search[key] = [search[key] as string, value];
+              search[key] = value;
             }
-          } else {
-            search[key] = value;
-          }
-        });
-        return navigate({ to: path, search });
-      }
-      return navigate({ to: url });
-    },
-    replace: (url: string, _options?: Record<string, unknown>) => {
-      if (url.includes("?")) {
-        const [path, queryString] = url.split("?");
-        const sp = new URLSearchParams(queryString);
-        const search: Record<string, string | string[]> = {};
-        sp.forEach((value, key) => {
-          if (search[key]) {
-            if (Array.isArray(search[key])) {
-              (search[key] as string[]).push(value);
+          });
+          return navigate({ to: path, search });
+        }
+        return navigate({ to: url });
+      },
+      replace: (url: string, _options?: Record<string, unknown>) => {
+        if (url.includes("?")) {
+          const [path, queryString] = url.split("?");
+          const sp = new URLSearchParams(queryString);
+          const search: Record<string, string | string[]> = {};
+          sp.forEach((value, key) => {
+            if (search[key]) {
+              if (Array.isArray(search[key])) {
+                (search[key] as string[]).push(value);
+              } else {
+                search[key] = [search[key] as string, value];
+              }
             } else {
-              search[key] = [search[key] as string, value];
+              search[key] = value;
             }
-          } else {
-            search[key] = value;
-          }
-        });
-        return navigate({ to: path, search, replace: true });
-      }
-      return navigate({ to: url, replace: true });
-    },
-    back: () => window.history.back(),
-    refresh: () => window.location.reload(),
-    prefetch: () => {},
-  };
+          });
+          return navigate({ to: path, search, replace: true });
+        }
+        return navigate({ to: url, replace: true });
+      },
+      back: () => window.history.back(),
+      refresh: () => window.location.reload(),
+      prefetch: () => {},
+    }),
+    [navigate]
+  );
 }
 
 export function usePathname(): string {

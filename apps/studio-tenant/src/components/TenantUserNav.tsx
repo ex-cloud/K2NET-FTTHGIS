@@ -175,7 +175,7 @@ function TenantNavDropdownItems({
 
 export function TenantUserNav() {
   const { t, locale, setLocale } = useTranslation();
-  const { user, logout, initialized } = useAuth();
+  const { user, logout, initialized, token } = useAuth();
   const { setTheme, resolvedTheme } = useTheme();
   const { organizationName, planTier } = useTenantInfo();
   const { isImpersonating, exitSession, isExiting } = useImpersonationSession();
@@ -222,8 +222,10 @@ export function TenantUserNav() {
   const [loadingOrgId, setLoadingOrgId] = React.useState<string | undefined>();
 
   React.useEffect(() => {
-    if (!mounted || !initialized || !user) return;
-    fetch("/api/v1/users/me/workspaces")
+    if (!mounted || !initialized || !user || !token) return;
+    fetch("/api/v1/users/me/workspaces", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (Array.isArray(data)) {
@@ -231,7 +233,7 @@ export function TenantUserNav() {
         }
       })
       .catch(() => {});
-  }, [mounted, initialized, user]);
+  }, [mounted, initialized, user, token]);
 
   const handleSelectWorkspace = async (ws: UserWorkspaceItem) => {
     if (ws.isActiveContext) {
@@ -242,7 +244,10 @@ export function TenantUserNav() {
     try {
       const res = await fetch("/api/v1/users/me/workspaces/switch-context", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ targetOrganizationId: ws.organizationId }),
       });
       if (res.ok) {
