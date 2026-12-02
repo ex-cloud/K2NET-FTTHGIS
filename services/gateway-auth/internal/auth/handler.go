@@ -518,7 +518,7 @@ func (h *Handler) Login(c *gin.Context) {
 	}
 
 	webauthnCreds, _ := h.repo.GetUserWebauthnCredentials(c.Request.Context(), claims.Sub)
-	if len(webauthnCreds) > 0 {
+	if len(filterVerifiableWebauthnCredentials(webauthnCreds)) > 0 {
 		availableMethods = append(availableMethods, "webauthn")
 	}
 
@@ -1011,8 +1011,9 @@ func (h *Handler) GetWebauthnLoginChallenge(c *gin.Context) {
 	var session PreAuthSession
 	_ = json.Unmarshal([]byte(rawSession), &session)
 
-	// Fetch registered passkeys for user
+	// Fetch verifiable registered passkeys (with stored SPKI PublicKeyPEM) for user
 	creds, _ := h.repo.GetUserWebauthnCredentials(ctx, session.UserID)
+	creds = filterVerifiableWebauthnCredentials(creds)
 	type allowCred struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
@@ -2264,7 +2265,7 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 
 	var availableMethods []string
 	webauthnCreds, _ := h.repo.GetUserWebauthnCredentials(c.Request.Context(), claims.Sub)
-	if len(webauthnCreds) > 0 {
+	if len(filterVerifiableWebauthnCredentials(webauthnCreds)) > 0 {
 		availableMethods = append(availableMethods, "webauthn")
 	}
 	if totpEnabled {

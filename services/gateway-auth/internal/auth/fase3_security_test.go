@@ -111,6 +111,17 @@ func TestFase3_WebauthnStrictFailClose(t *testing.T) {
 			t.Fatalf("expected valid zero-counter synced passkey, got %d %s cnt=%d", code0, errCode0, cnt0)
 		}
 	})
+
+	t.Run("filterVerifiableWebauthnCredentials excludes legacy empty-PEM rows so Step-Up MFA never traps users", func(t *testing.T) {
+		filtered := filterVerifiableWebauthnCredentials([]WebauthnCredentialModel{
+			{CredentialID: "legacy-empty", PublicKeyPEM: ""},
+			{CredentialID: "legacy-ws", PublicKeyPEM: "   "},
+			{CredentialID: "valid-spki", PublicKeyPEM: pubPEM},
+		})
+		if len(filtered) != 1 || filtered[0].CredentialID != "valid-spki" {
+			t.Fatalf("expected only valid-spki credential, got %+v", filtered)
+		}
+	})
 }
 
 func TestFase3_MfaHardeningAndLockoutAndTurnstile(t *testing.T) {

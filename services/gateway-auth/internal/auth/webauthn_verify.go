@@ -17,6 +17,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// filterVerifiableWebauthnCredentials returns only credentials that have a valid non-empty PKIX PublicKeyPEM
+// so legacy credentials without stored public keys never trap users in Step-Up MFA or Sudo Mode prompts.
+func filterVerifiableWebauthnCredentials(creds []WebauthnCredentialModel) []WebauthnCredentialModel {
+	out := make([]WebauthnCredentialModel, 0, len(creds))
+	for _, cr := range creds {
+		if strings.TrimSpace(cr.PublicKeyPEM) != "" {
+			out = append(out, cr)
+		}
+	}
+	return out
+}
+
 // resolveExpectedWebauthnRpID determines the canonical Relying Party ID from the request host.
 func resolveExpectedWebauthnRpID(c *gin.Context) string {
 	rawHost := ""

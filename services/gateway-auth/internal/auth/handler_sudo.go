@@ -255,7 +255,7 @@ func (h *Handler) resolveAvailableSudoMethods(ctx context.Context, caller *sudoC
 	var mfaMethods []string
 
 	if h.repo != nil {
-		if creds, err := h.repo.GetUserWebauthnCredentials(ctx, caller.UserID); err == nil && len(creds) > 0 {
+		if creds, err := h.repo.GetUserWebauthnCredentials(ctx, caller.UserID); err == nil && len(filterVerifiableWebauthnCredentials(creds)) > 0 {
 			mfaMethods = append(mfaMethods, "webauthn")
 		}
 	}
@@ -385,6 +385,7 @@ func (h *Handler) GetSudoWebauthnChallenge(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	creds, err := h.repo.GetUserWebauthnCredentials(ctx, caller.UserID)
+	creds = filterVerifiableWebauthnCredentials(creds)
 	if err != nil || len(creds) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":   "NO_PASSKEY_REGISTERED",
