@@ -54,11 +54,18 @@ func CorrelationIDMiddleware() gin.HandlerFunc {
 	}
 }
 
+// IsValidGatewayToken checks whether token matches the configured GATEWAY_TOKEN using constant-time comparison.
+func IsValidGatewayToken(token string) bool {
+	if token == "" || expectedToken == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) == 1
+}
+
 // InternalAuthMiddleware verifies the static X-Gateway-Token using constant-time comparison
 func InternalAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token := c.GetHeader("X-Gateway-Token")
-		if token == "" || expectedToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) != 1 {
+		if !IsValidGatewayToken(c.GetHeader("X-Gateway-Token")) {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"error": "Unauthorized internal gateway communication",
 			})

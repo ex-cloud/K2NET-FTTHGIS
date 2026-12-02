@@ -21,8 +21,13 @@ COPY gateway-audit/ ./gateway-audit/
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/service ./gateway-audit/cmd/main.go
 
 FROM alpine:3.20
-RUN apk --no-cache add ca-certificates curl
+RUN apk --no-cache add ca-certificates curl && \
+    addgroup -S -g 10001 appuser && \
+    adduser -S -u 10001 -G appuser appuser && \
+    mkdir -p /opt/project5/backups/config /opt/project5/backups/dlq/audit_events
 WORKDIR /app
 COPY --from=builder /app/bin/service /app/service
+RUN chown -R appuser:appuser /app /opt/project5/backups
+USER appuser
 EXPOSE 5009
 ENTRYPOINT ["/app/service"]

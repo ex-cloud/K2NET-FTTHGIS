@@ -25,9 +25,11 @@ type jwtClaims struct {
 // RequireRole enforces role-based authorization and extracts multi-tenant context from verified JWT
 func RequireRole(allowedRoles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Allow internal service mesh requests with valid X-Gateway-Token
+		// Allow internal service mesh requests ONLY when X-Gateway-Token matches GATEWAY_TOKEN
+		// in constant time AND no external Kong user/realm context is attached.
+		// Requests proxied via Kong always stamp X-Tenant-Realm / X-User-Id and MUST pass role validation.
 		gatewayToken := c.GetHeader("X-Gateway-Token")
-		if gatewayToken != "" {
+		if middleware.IsInternalMeshCall(c) && middleware.IsValidGatewayToken(gatewayToken) {
 			c.Next()
 			return
 		}

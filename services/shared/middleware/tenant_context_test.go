@@ -78,3 +78,41 @@ func TestTenantContextMiddleware_TenantRealm_CrossTenantBlocked(t *testing.T) {
 	r.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }
+
+func TestRequirePlatformOrInternalMesh(t *testing.T) {
+	r := setupTestRouter()
+	r.Use(RequirePlatformOrInternalMesh())
+	r.GET("/api/v1/platform-only", func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	// 1. Internal service mesh caller (no X-Tenant-Realm, no X-User-Id) -> 200 OK
+	reqMesh, _ := http.NewRequest(http.MethodGet, "/api/v1/platform-only", nil)
+	wMesh := httptest.NewRecorder()
+	r.ServeHTTP(wMesh, reqMesh)
+	assert.Equal(t, http.StatusOK, wMesh.Code)
+
+	// 2. Platform Control Plane caller (ftth-realm) -> 200 OK
+	reqPlatform, _ := http.NewRequest(http.MethodGet, "/api/v1/platform-only", nil)
+	reqPlatform.Header.Set(HeaderTenantRealm, PlatformRealmName)
+	reqPlatform.Header.Set("X-User-Id", "super-admin-uuid")
+	wPlatform := httptest.NewRecorder()
+	r.ServeHTTP(wPlatform, reqPlatform)
+	assert.Equal(t, http.StatusOK, wPlatform.Code)
+
+	// 3. External tenant caller (k2net-tenants) -> 403 Forbidden
+	reqTenant, _ := http.NewRequest(http.MethodGet, "/api/v1/platform-only", nil)
+	reqTenant.Header.Set(HeaderTenantRealm, "k2net-tenants")
+	reqTenant.Header.Set(HeaderTenantID, "tenant-ops")
+	reqTenant.Header.Set("X-User-Id", "tenant-viewer-uuid")
+	wTenant := httptest.NewRecorder()
+	r.ServeHTTP(wTenant, reqTenant)
+	assert.Equal(t, http.StatusForbidden, wTenant.Code)
+
+	// 4. External caller with X-User-Id only (no realm) -> 403 Forbidden
+	reqUserOnly, _ := http.NewRequest(http.MethodGet, "/api/v1/platform-only", nil)
+	reqUserOnly.Header.Set("X-User-Id", "some-user")
+	wUserOnly := httptest.NewRecorder()
+	r.ServeHTTP(wUserOnly, reqUserOnly)
+	assert.Equal(t, http.StatusForbidden, wUserOnly.Code)
+}

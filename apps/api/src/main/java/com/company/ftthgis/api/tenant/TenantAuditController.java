@@ -26,7 +26,6 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/tenants")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
 @Slf4j
 public class TenantAuditController {
 

@@ -26,7 +26,6 @@ import java.util.UUID;
 @RestController
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class TenantBrandingController {
 
     private final TenantBrandingService tenantBrandingService;

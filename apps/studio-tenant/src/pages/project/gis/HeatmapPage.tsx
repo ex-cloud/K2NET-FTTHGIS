@@ -13,6 +13,7 @@ import {
   FTTH_HEATMAP_LAYERS,
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
+import { getApiAuthToken } from "../../../lib/api-client";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
 import { useTranslation } from "@k2net/i18n";
 
@@ -43,6 +44,21 @@ export function HeatmapPage() {
       style: basemapStyle,
       center: [mapCenter.lng, mapCenter.lat],
       zoom: mapCenter.zoom,
+      transformRequest: (url) => {
+        const isSameOrigin =
+          url.startsWith("/") ||
+          (typeof window !== "undefined" && url.startsWith(window.location.origin));
+        if (isSameOrigin && (url.includes("/get_mvt_data") || url.includes("/tiles/"))) {
+          const token = getApiAuthToken();
+          if (token) {
+            return {
+              url,
+              headers: { Authorization: `Bearer ${token}` },
+            };
+          }
+        }
+        return { url };
+      },
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");

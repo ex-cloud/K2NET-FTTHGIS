@@ -120,6 +120,40 @@ func EnforceTenantAccess(c *gin.Context, targetTenantID string) bool {
 	return true
 }
 
+// IsInternalMeshCall returns true when the request carries no external Kong edge user/realm context
+// (i.e. direct service-to-service communication inside the Docker mesh).
+func IsInternalMeshCall(c *gin.Context) bool {
+	return GetTenantRealm(c) == "" && strings.TrimSpace(c.GetHeader("X-User-Id")) == ""
+}
+
+// RequirePlatformOrInternalMesh restricts gateway endpoints so that external Kong callers
+// MUST originate from the Control Plane realm (ftth-realm). Internal service-mesh callers
+// (which authenticate via X-Gateway-Token and carry no X-Tenant-Realm / X-User-Id) remain permitted.
+// External tenant-realm callers (k2net-tenants) are blocked with HTTP 403 Forbidden.
+func RequirePlatformOrInternalMesh() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if IsInternalMeshCall(c) || IsPlatformScope(c) {
+			c.Next()
+			return
+		}
+		if logger.Log != nil {
+			logger.Log.Warn("Blocked non-platform external access to platform/internal gateway endpoint",
+				zap.String("realm", GetTenantRealm(c)),
+				zap.String("tenant_id", GetTenantID(c)),
+				zap.String("path", c.Request.URL.Path),
+				zap.String("client_ip", c.ClientIP()),
+			)
+		}
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "PLATFORM_SCOPE_REQUIRED",
+				"message": "This gateway endpoint is restricted to Platform Control Plane or internal service mesh callers",
+			},
+		})
+	}
+}
+
 // RequireTenantID ensures that a tenant ID is present on the request.
 // If absent and caller is not platform scope, aborts with HTTP 400 Bad Request.
 func RequireTenantID() gin.HandlerFunc {

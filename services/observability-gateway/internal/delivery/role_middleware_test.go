@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
+	"gateways/shared/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -20,21 +22,50 @@ func createTestJWT(claims jwtClaims) string {
 
 func TestRequireRoleMiddleware(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	t.Setenv("GATEWAY_TOKEN", "test-internal-mesh-secret")
+	middleware.InitAuthToken()
+	defer os.Unsetenv("GATEWAY_TOKEN")
 
 	r := gin.New()
+	r.Use(middleware.TenantContextMiddleware())
 	r.Use(RequireRole("admin", "noc"))
 	r.GET("/api/v1/metrics", func(c *gin.Context) {
 		tenantID := c.GetString("tenant_id")
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "tenant_id": tenantID})
 	})
 
-	// Case 1: Internal Gateway Token Bypass -> 200 OK
+	// Case 1: Valid Internal Service Mesh Token (no external realm/user headers) -> 200 OK
 	req1 := httptest.NewRequest(http.MethodGet, "/api/v1/metrics", nil)
-	req1.Header.Set("X-Gateway-Token", "some-token")
+	req1.Header.Set("X-Gateway-Token", "test-internal-mesh-secret")
 	w1 := httptest.NewRecorder()
 	r.ServeHTTP(w1, req1)
 	if w1.Code != http.StatusOK {
-		t.Errorf("expected 200 for internal gateway token, got %d", w1.Code)
+		t.Errorf("expected 200 for valid internal mesh token, got %d", w1.Code)
+	}
+
+	// Case 1b: Invalid X-Gateway-Token without JWT -> 401 Unauthorized
+	req1b := httptest.NewRequest(http.MethodGet, "/api/v1/metrics", nil)
+	req1b.Header.Set("X-Gateway-Token", "wrong-token")
+	w1b := httptest.NewRecorder()
+	r.ServeHTTP(w1b, req1b)
+	if w1b.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401 for wrong gateway token, got %d", w1b.Code)
+	}
+
+	// Case 1c: Kong-proxied tenant viewer with valid X-Gateway-Token MUST NOT skip role check -> 403 Forbidden
+	var viewerClaims jwtClaims
+	viewerClaims.TenantId = "tenant-ops"
+	viewerClaims.RealmAccess.Roles = []string{"viewer"}
+	jwtViewer := createTestJWT(viewerClaims)
+	req1c := httptest.NewRequest(http.MethodGet, "/api/v1/metrics", nil)
+	req1c.Header.Set("X-Gateway-Token", "test-internal-mesh-secret")
+	req1c.Header.Set("X-Tenant-Realm", "k2net-tenants")
+	req1c.Header.Set("X-User-Id", "viewer-uuid")
+	req1c.Header.Set("Authorization", "Bearer "+jwtViewer)
+	w1c := httptest.NewRecorder()
+	r.ServeHTTP(w1c, req1c)
+	if w1c.Code != http.StatusForbidden {
+		t.Errorf("expected 403 for Kong-proxied tenant viewer even with X-Gateway-Token, got %d", w1c.Code)
 	}
 
 	// Case 2: Missing Token -> 401 Unauthorized

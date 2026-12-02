@@ -67,6 +67,7 @@ func main() {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(middleware.CorrelationIDMiddleware())
+	router.Use(middleware.TenantContextMiddleware())
 	router.Use(telemetry.TelemetryMiddleware())
 
 	router.GET("/metrics", telemetry.GetMetricsHandler())
@@ -156,6 +157,7 @@ func main() {
 
 	api := router.Group("/api/v1")
 	api.Use(middleware.InternalAuthMiddleware())
+	api.Use(middleware.RequirePlatformOrInternalMesh())
 	{
 		api.GET("/config", cfgHandler.GetConfig)
 		api.POST("/config", cfgHandler.UpdateConfig)

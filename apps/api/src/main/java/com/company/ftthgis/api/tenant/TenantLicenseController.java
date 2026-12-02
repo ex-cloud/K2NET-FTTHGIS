@@ -41,7 +41,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/tenant/license")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class TenantLicenseController {
 
     private final LicenseManagementService licenseManagementService;

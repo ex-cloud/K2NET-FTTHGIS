@@ -38,7 +38,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/tenant/packages")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class TenantPackageMarketplaceController {
 
     private final TenantPackageSubscriptionService subscriptionService;

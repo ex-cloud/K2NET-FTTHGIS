@@ -21,7 +21,6 @@ import java.util.List;
 @RequestMapping("/api/v1/modules")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class PlatformModulePublicController {
 
     private final PlatformModuleService moduleService;

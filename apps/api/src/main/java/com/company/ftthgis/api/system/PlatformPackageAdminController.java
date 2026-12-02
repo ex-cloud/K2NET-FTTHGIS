@@ -36,7 +36,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/system/packages")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class PlatformPackageAdminController {
 
     private final PlatformPackageService packageService;

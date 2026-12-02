@@ -54,7 +54,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/system")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class OrganizationLicenseController {
 
     private final LicenseManagementService licenseManagementService;

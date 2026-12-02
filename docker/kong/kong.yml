@@ -367,7 +367,7 @@ services:
         config:
           claims_to_verify: [exp]
           maximum_expiration: 3600
-          uri_param_names: [access_token, jwt, token]
+          uri_param_names: []
           run_on_preflight: false
     routes:
       - name: storage-route
@@ -450,7 +450,7 @@ services:
         config:
           claims_to_verify: [exp]
           maximum_expiration: 3600
-          uri_param_names: [access_token, jwt, token]
+          uri_param_names: []
           run_on_preflight: false
     routes:
       - name: export-route
@@ -530,7 +530,7 @@ services:
         config:
           claims_to_verify: [exp]
           maximum_expiration: 3600
-          uri_param_names: [access_token, jwt, token]
+          uri_param_names: []
           run_on_preflight: false
     routes:
       - name: task-route
@@ -616,8 +616,7 @@ services:
         config:
           claims_to_verify: [exp]
           maximum_expiration: 3600
-          uri_param_names: [access_token, jwt, token]
-          anonymous: anonymous-stream-consumer
+          uri_param_names: []
           run_on_preflight: false
       - name: rate-limiting
         config:

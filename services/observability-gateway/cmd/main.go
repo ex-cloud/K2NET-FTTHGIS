@@ -45,10 +45,15 @@ func main() {
 	router.GET("/health", handler.HealthCheck)
 	router.GET("/api/v1/health", handler.HealthCheck)
 
-	// Config handler for Kong / devops
+	// Config handler for Kong / devops (Internal mesh or Platform Control Plane only)
 	cfgHandler := confighandler.NewConfigHandler("observability-gateway")
-	router.GET("/api/v1/config", cfgHandler.GetConfig)
-	router.POST("/api/v1/config", cfgHandler.UpdateConfig)
+	cfgGroup := router.Group("/api/v1")
+	cfgGroup.Use(middleware.InternalAuthMiddleware())
+	cfgGroup.Use(middleware.RequirePlatformOrInternalMesh())
+	{
+		cfgGroup.GET("/config", cfgHandler.GetConfig)
+		cfgGroup.POST("/config", cfgHandler.UpdateConfig)
+	}
 
 	// Protected routes (Protected by RequireRole: super-admin, tenant-admin, isp_admin)
 	v1 := router.Group("/api/v1/observability")

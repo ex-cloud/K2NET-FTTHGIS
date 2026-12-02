@@ -87,9 +87,9 @@ func main() {
 	api := router.Group("/api/v1")
 	api.Use(middleware.InternalAuthMiddleware())
 	{
-		api.GET("/config", cfgHandler.GetConfig)
-		api.POST("/config", cfgHandler.UpdateConfig)
-		api.GET("/gateway-status", cfgHandler.GetGatewayStatus)
+		api.GET("/config", middleware.RequirePlatformOrInternalMesh(), cfgHandler.GetConfig)
+		api.POST("/config", middleware.RequirePlatformOrInternalMesh(), cfgHandler.UpdateConfig)
+		api.GET("/gateway-status", middleware.RequirePlatformOrInternalMesh(), cfgHandler.GetGatewayStatus)
 		router.MaxMultipartMemory = 150 << 20 // Max size 150MB untuk database backup
 
 		api.POST("/upload", func(c *gin.Context) {
@@ -136,6 +136,11 @@ func main() {
 				}
 				if isReservedSlug(callerTenant) {
 					c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+					return
+				}
+
+				if !middleware.IsInternalMeshCall(c) && bucket != "" && bucket != "tenant-assets" {
+					c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: bucket restricted to platform administrators"})
 					return
 				}
 
@@ -211,6 +216,11 @@ func main() {
 				}
 				if isReservedSlug(callerTenant) {
 					c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+					return
+				}
+
+				if !middleware.IsInternalMeshCall(c) && bucket != "tenant-assets" {
+					c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: bucket restricted to platform administrators"})
 					return
 				}
 

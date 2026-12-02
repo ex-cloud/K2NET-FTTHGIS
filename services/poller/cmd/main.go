@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"log"
 	"os"
 	"os/signal"
@@ -18,6 +19,28 @@ import (
 	"strconv"
 	"time"
 )
+
+func authorizePollerAdminRequest(w http.ResponseWriter, r *http.Request) bool {
+	gatewayToken := strings.TrimSpace(os.Getenv("GATEWAY_TOKEN"))
+	token := strings.TrimSpace(r.Header.Get("X-Gateway-Token"))
+	if gatewayToken == "" || token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(gatewayToken)) != 1 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":"Unauthorized"}`))
+		return false
+	}
+
+	realm := strings.TrimSpace(r.Header.Get("X-Tenant-Realm"))
+	userID := strings.TrimSpace(r.Header.Get("X-User-Id"))
+	isInternalMesh := realm == "" && userID == ""
+	if !isInternalMesh && realm != "ftth-realm" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"success":false,"error":{"code":"PLATFORM_SCOPE_REQUIRED","message":"Poller API endpoints are restricted to Platform Control Plane or internal service mesh callers"}}`))
+		return false
+	}
+	return true
+}
 
 func splitLines(s string) []string {
 	return strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
@@ -136,12 +159,7 @@ func main() {
 		})
 
 		http.HandleFunc("/api/v1/config", func(w http.ResponseWriter, r *http.Request) {
-			gatewayToken := os.Getenv("GATEWAY_TOKEN")
-			token := r.Header.Get("X-Gateway-Token")
-			if token == "" || token != gatewayToken {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				w.Write([]byte(`{"error":"Unauthorized"}`))
+			if !authorizePollerAdminRequest(w, r) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -236,12 +254,7 @@ func main() {
 		})
 
 		http.HandleFunc("/api/v1/devices/status", func(w http.ResponseWriter, r *http.Request) {
-			gatewayToken := os.Getenv("GATEWAY_TOKEN")
-			token := r.Header.Get("X-Gateway-Token")
-			if token == "" || token != gatewayToken {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				w.Write([]byte(`{"error":"Unauthorized"}`))
+			if !authorizePollerAdminRequest(w, r) {
 				return
 			}
 

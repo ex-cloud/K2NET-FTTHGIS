@@ -11,7 +11,6 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/organizations")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
 public class OrganizationAnalyticsController {
 
     private final OrganizationAnalyticsService analyticsService;

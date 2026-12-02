@@ -14,7 +14,6 @@ import java.util.Map;
 @RequestMapping("/api/v1/organizations/{slug}/subscription")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*")
 public class OrganizationSubscriptionController {
 
     private final OrganizationSubscriptionService subscriptionService;
