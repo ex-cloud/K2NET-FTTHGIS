@@ -23,6 +23,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -229,15 +230,21 @@ public class SecurityConfig {
         return converter;
     }
 
-    @org.springframework.beans.factory.annotation.Value("${app.security.cors.allowed-origins:http://localhost:3001,http://localhost:3002}")
+    @org.springframework.beans.factory.annotation.Value("${app.security.cors.allowed-origins:https://*.kdua.net,https://kdua.net,http://localhost:3001,http://localhost:3002,http://127.0.0.1:3001,http://127.0.0.1:3002}")
     private String allowedOrigins;
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        // Permissive patterns for development to avoid localhost vs 127.0.0.1 issues
-        configuration.setAllowedOriginPatterns(List.of("*"));
+        // Fail-close CORS allowlist: reject wildcard '*' when credentials are enabled (BUG-SEC-F2-03)
+        List<String> patterns = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .toList();
+        configuration.setAllowedOriginPatterns(
+                patterns.isEmpty() ? List.of("https://*.kdua.net", "https://kdua.net") : patterns
+        );
 
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
