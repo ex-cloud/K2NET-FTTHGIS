@@ -235,6 +235,11 @@ public class ScimProvisioningService {
         Optional<User> existingUserOpt = userRepository.findByEmailGlobal(email);
         if (existingUserOpt.isPresent()) {
             User existingUser = existingUserOpt.get();
+            // Scope Air-Gap (BUG-SEC-F3-07): Tenant SCIM MUST NEVER provision, modify, or bind platform SYSTEM operators
+            if (existingUser.getRole() != null && "SYSTEM".equalsIgnoreCase(existingUser.getRole().getScope())) {
+                throw new ScimException(HttpStatus.FORBIDDEN, null,
+                        "Platform SYSTEM operator accounts cannot be managed or linked via Tenant SCIM.");
+            }
             Optional<OrganizationMember> existingMemberOpt =
                     memberRepository.findByUserIdAndOrganizationId(existingUser.getId(), org.getId());
 
@@ -273,16 +278,18 @@ public class ScimProvisioningService {
                 return toScimUser(org.getSlug(), savedMember);
             }
 
-            // Existing global user joining another workspace via SCIM
-            Role defaultRole = resolveDefaultTenantRole(org.getId());
-            applyProfileUpdatesToUser(existingUser, nameParts.fullName(), phone, title, effectiveUsername);
-            if (active && !"ACTIVE".equalsIgnoreCase(existingUser.getStatus())) {
-                existingUser.setStatus("ACTIVE");
+            // Existing global user joining another workspace via SCIM (BUG-SEC-F3-07 cross-tenant isolation):
+            // 1. Never reactivate a globally SUSPENDED/DELETED user via another tenant's SCIM endpoint.
+            if (!"ACTIVE".equalsIgnoreCase(existingUser.getStatus())) {
+                throw new ScimException(HttpStatus.FORBIDDEN, null,
+                        "Cannot provision user '" + email + "' because the global account is suspended or inactive.");
             }
+            // 2. Do NOT overwrite global profile fields (fullName/phone/title/username) of a user who already belongs to another workspace.
+            Role defaultRole = resolveDefaultTenantRole(org.getId());
             if (existingUser.getOrganization() == null) {
                 existingUser.setOrganization(org);
+                userRepository.save(existingUser);
             }
-            userRepository.save(existingUser);
 
             OrganizationMember newMember = OrganizationMember.builder()
                     .user(existingUser)

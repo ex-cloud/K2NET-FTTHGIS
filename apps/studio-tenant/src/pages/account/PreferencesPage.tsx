@@ -439,7 +439,14 @@ export function PreferencesPage() {
   }, []);
 
   const handleVerifyPasskey = React.useCallback(
-    async (payload: { credentialId: string; clientDataJSON: string; attestationObject: string; deviceName: string }) => {
+    async (payload: {
+      credentialId: string;
+      clientDataJSON: string;
+      attestationObject: string;
+      deviceName: string;
+      publicKeySpki: string;
+      publicKeyAlgorithm?: number;
+    }) => {
       try {
         return await apiClient<{ success: boolean; message?: string }>("/api/v1/me/webauthn/register/verify", {
           method: "POST",

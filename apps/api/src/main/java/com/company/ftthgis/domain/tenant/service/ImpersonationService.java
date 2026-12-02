@@ -255,14 +255,12 @@ public class ImpersonationService {
      */
     public ImpersonationExchangeResponse exchangeCode(String code) {
         String exchangeKey = EXCHANGE_CACHE_PREFIX + code;
-        Object cached = redisTemplate.opsForValue().get(exchangeKey);
+        // Atomically fetch & delete single-use exchange code (prevents concurrent TOCTOU replay — BUG-SEC-F3-08)
+        Object cached = redisTemplate.opsForValue().getAndDelete(exchangeKey);
 
         if (cached == null) {
             throw new IllegalArgumentException("Kode penukaran impersonasi tidak valid atau sudah kedaluwarsa.");
         }
-
-        // Hapus kode segera (single-use guarantee)
-        redisTemplate.delete(exchangeKey);
 
         ImpersonationExchangeCache cache = objectMapper.convertValue(cached, ImpersonationExchangeCache.class);
 

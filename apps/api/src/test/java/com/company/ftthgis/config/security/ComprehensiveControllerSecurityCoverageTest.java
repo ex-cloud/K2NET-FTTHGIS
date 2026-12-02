@@ -37,8 +37,6 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "AuthDiscoveryController.discover",
             "AuthDiscoveryController.discoverSso",
             "AuthDiscoveryController.getRealmConfig",
-            "OAuthGateController.exchangeToken",
-            "OAuthGateController.getOAuthConfig",
             "InternalTenantMembershipController.acceptMemberByEmail",
             "InternalSiemIngestController.ingestEvent",
             

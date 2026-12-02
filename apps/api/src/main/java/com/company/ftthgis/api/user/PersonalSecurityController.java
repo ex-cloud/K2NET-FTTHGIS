@@ -1128,8 +1128,76 @@ public class PersonalSecurityController {
             String credentialId,
             String clientDataJSON,
             String attestationObject,
-            String deviceName
+            String deviceName,
+            String publicKeySpki,
+            Integer publicKeyAlgorithm
     ) {}
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper WEBAUTHN_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static byte[] decodeBase64Flexible(String raw) {
+        String trimmed = raw.trim();
+        try {
+            return Base64.getUrlDecoder().decode(trimmed);
+        } catch (IllegalArgumentException ignored) {
+            return Base64.getDecoder().decode(trimmed);
+        }
+    }
+
+    private static boolean isTrustedWebauthnRegistrationOrigin(String rawOrigin) {
+        if (rawOrigin == null || rawOrigin.isBlank()) {
+            return false;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(rawOrigin.trim());
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+            String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+            if (host.isEmpty()) {
+                return false;
+            }
+            if ((uri.getPath() != null && !uri.getPath().isEmpty())
+                    || uri.getQuery() != null
+                    || uri.getFragment() != null
+                    || uri.getUserInfo() != null) {
+                return false;
+            }
+            if ("localhost".equals(host) || "127.0.0.1".equals(host)) {
+                return "http".equals(scheme) || "https".equals(scheme);
+            }
+            return "https".equals(scheme) && ("kdua.net".equals(host) || host.endsWith(".kdua.net"));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static String parseAndFormatSpkiPem(String publicKeySpkiB64, Integer requestedAlgorithm) {
+        if (publicKeySpkiB64 == null || publicKeySpkiB64.isBlank()) {
+            throw new IllegalArgumentException("Kunci publik SPKI Passkey wajib disertakan.");
+        }
+        byte[] spkiBytes = decodeBase64Flexible(publicKeySpkiB64);
+        if (spkiBytes.length < 32 || spkiBytes.length > 4096) {
+            throw new IllegalArgumentException("Ukuran kunci publik SPKI Passkey tidak valid.");
+        }
+        java.security.spec.X509EncodedKeySpec keySpec = new java.security.spec.X509EncodedKeySpec(spkiBytes);
+        String preferredAlg = (requestedAlgorithm != null && requestedAlgorithm == -257) ? "RSA" : "EC";
+        String fallbackAlg = "RSA".equals(preferredAlg) ? "EC" : "RSA";
+        java.security.PublicKey parsed = null;
+        for (String alg : List.of(preferredAlg, fallbackAlg)) {
+            try {
+                parsed = java.security.KeyFactory.getInstance(alg).generatePublic(keySpec);
+                break;
+            } catch (Exception ignored) {
+                // Try fallback key algorithm
+            }
+        }
+        if (parsed == null) {
+            throw new IllegalArgumentException("Kunci publik Passkey bukan kunci EC/RSA SPKI yang valid.");
+        }
+        String base64Body = Base64.getMimeEncoder(64, "\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                .encodeToString(parsed.getEncoded());
+        return "-----BEGIN PUBLIC KEY-----\n" + base64Body + "\n-----END PUBLIC KEY-----";
+    }
 
     @PostMapping("/webauthn/register/verify")
     @PreAuthorize(INTERACTIVE_JWT_ONLY)
@@ -1154,8 +1222,7 @@ public class PersonalSecurityController {
         String expectedChallenge = null;
 
         if (redisTemplate.isPresent()) {
-            expectedChallenge = redisTemplate.get().opsForValue().get(cacheKey);
-            redisTemplate.get().delete(cacheKey);
+            expectedChallenge = redisTemplate.get().opsForValue().getAndDelete(cacheKey);
         } else {
             Long expiry = challengeExpiryMap.get(cacheKey);
             if (expiry != null && System.currentTimeMillis() < expiry) {
@@ -1171,14 +1238,30 @@ public class PersonalSecurityController {
             ));
         }
 
-        // Validate clientDataJSON challenge match
+        // Strict JSON validation of clientDataJSON (type, constant-time challenge, trusted origin)
         try {
-            byte[] clientDataBytes = Base64.getUrlDecoder().decode(payload.clientDataJSON());
-            String clientDataStr = new String(clientDataBytes, java.nio.charset.StandardCharsets.UTF_8);
-            if (!clientDataStr.contains(expectedChallenge)) {
+            byte[] clientDataBytes = decodeBase64Flexible(payload.clientDataJSON());
+            @SuppressWarnings("unchecked")
+            Map<String, Object> clientData = WEBAUTHN_JSON.readValue(clientDataBytes, Map.class);
+            String type = clientData.get("type") instanceof String s ? s : "";
+            String challenge = clientData.get("challenge") instanceof String s ? s : "";
+            String origin = clientData.get("origin") instanceof String s ? s : "";
+
+            boolean challengeOk = java.security.MessageDigest.isEqual(
+                    challenge.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    expectedChallenge.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+            );
+            if (!"webauthn.create".equals(type) || !challengeOk) {
                 return ResponseEntity.badRequest().body(Map.of(
                         "success", false,
                         "message", "Challenge pendaftaran biometrik tidak cocok."
+                ));
+            }
+            if (!isTrustedWebauthnRegistrationOrigin(origin)) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "error", "ORIGIN_MISMATCH",
+                        "message", "Origin pendaftaran Passkey tidak diizinkan."
                 ));
             }
         } catch (Exception e) {
@@ -1187,6 +1270,21 @@ public class PersonalSecurityController {
                     "message", "Format clientDataJSON tidak valid."
             ));
         }
+
+        // Strict fail-close SPKI Public Key validation & canonical PEM persistence (BUG-SEC-F3-02)
+        String publicKeyPem;
+        try {
+            publicKeyPem = parseAndFormatSpkiPem(payload.publicKeySpki(), payload.publicKeyAlgorithm());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "error", "PASSKEY_PUBLIC_KEY_REQUIRED",
+                    "message", e.getMessage()
+            ));
+        }
+        int resolvedAlgorithm = (payload.publicKeyAlgorithm() != null && (payload.publicKeyAlgorithm() == -7 || payload.publicKeyAlgorithm() == -257))
+                ? payload.publicKeyAlgorithm()
+                : -7;
 
         User user = userRepository.findById(userId).orElse(null);
         if (user == null) {
@@ -1209,6 +1307,11 @@ public class PersonalSecurityController {
                 ));
             }
             existing.setDeviceName(deviceName);
+            existing.setPublicKeyPem(publicKeyPem);
+            existing.setAlgorithm(resolvedAlgorithm);
+            if (payload.attestationObject() != null && !payload.attestationObject().isBlank()) {
+                existing.setPublicKeyCose(payload.attestationObject());
+            }
             existing.setLastUsedAt(OffsetDateTime.now());
             if (existing.getTransports() == null || existing.getTransports().isBlank()) {
                 existing.setTransports("[\"internal\",\"hybrid\"]");
@@ -1219,7 +1322,8 @@ public class PersonalSecurityController {
                     .user(user)
                     .credentialId(rawCredId)
                     .publicKeyCose(payload.attestationObject() != null ? payload.attestationObject() : rawCredId)
-                    .algorithm(-7)
+                    .publicKeyPem(publicKeyPem)
+                    .algorithm(resolvedAlgorithm)
                     .signCounter(0L)
                     .deviceName(deviceName)
                     .transports("[\"internal\",\"hybrid\"]")

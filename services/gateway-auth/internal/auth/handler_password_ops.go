@@ -99,12 +99,12 @@ func (h *Handler) ForgotPassword(c *gin.Context) {
 		}
 	}
 
-	// 1. Verify Cloudflare Turnstile if token is provided or secret is present
+	// 1. Verify Cloudflare Turnstile unconditionally whenever a secret is configured (fail-close)
 	secretToUse := h.cfg.TurnstileSecretKey
 	if plane == "TENANT" && h.cfg.TurnstileTenantSecretKey != "" {
 		secretToUse = h.cfg.TurnstileTenantSecretKey
 	}
-	if secretToUse != "" && req.TurnstileToken != "" {
+	if secretToUse != "" {
 		if !h.verifyTurnstile(ctx, secretToUse, req.TurnstileToken, clientIP) {
 			c.JSON(http.StatusForbidden, gin.H{
 				"error":   "TURNSTILE_FAILED",
@@ -307,7 +307,8 @@ func (h *Handler) ResetPassword(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "SERVICE_UNAVAILABLE",
 			"message": "Sistem penyimpanan sementara tidak tersedia.",
@@ -315,8 +316,9 @@ func (h *Handler) ResetPassword(c *gin.Context) {
 		return
 	}
 
+	// Atomically claim & burn single-use reset token (prevents concurrent TOCTOU replay)
 	redisKey := fmt.Sprintf("auth:reset:%s", token)
-	raw, err := h.rdb.Get(ctx, redisKey).Result()
+	raw, err := store.GetDel(ctx, redisKey)
 	if err != nil || raw == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":   "INVALID_OR_EXPIRED_TOKEN",
@@ -351,9 +353,6 @@ func (h *Handler) ResetPassword(c *gin.Context) {
 		// Revoke active user sessions
 		_ = h.kcAdmin.LogoutUserSessions(ctx, realm, data.UserID)
 	}
-
-	// 2. Delete single-use reset token from Redis
-	_ = h.rdb.Del(ctx, redisKey).Err()
 
 	clientIP := resolveClientIP(c)
 	h.emitAudit(ctx, data.TenantSlug, data.UserID, "user", clientIP, "AUTH_PASSWORD_RESET_COMPLETED", map[string]any{
@@ -459,7 +458,8 @@ func (h *Handler) ActivateAccount(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "SERVICE_UNAVAILABLE",
 			"message": "Sistem penyimpanan sementara tidak tersedia.",
@@ -467,8 +467,9 @@ func (h *Handler) ActivateAccount(c *gin.Context) {
 		return
 	}
 
+	// Atomically claim & burn single-use activation token (prevents concurrent TOCTOU replay)
 	redisKey := fmt.Sprintf("auth:activate:%s", token)
-	raw, err := h.rdb.Get(ctx, redisKey).Result()
+	raw, err := store.GetDel(ctx, redisKey)
 	if err != nil || raw == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":   "INVALID_OR_EXPIRED_TOKEN",
@@ -516,10 +517,9 @@ func (h *Handler) ActivateAccount(c *gin.Context) {
 		return
 	}
 
-	// 4. Delete activation token and org active link from Redis
-	_ = h.rdb.Del(ctx, redisKey).Err()
+	// 4. Clean up auxiliary org active link from Redis
 	if data.OrgSlug != "" {
-		_ = h.rdb.Del(ctx, fmt.Sprintf("auth:org-activate-token:%s", data.OrgSlug)).Err()
+		_ = store.Del(ctx, fmt.Sprintf("auth:org-activate-token:%s", data.OrgSlug))
 	}
 
 	clientIP := resolveClientIP(c)

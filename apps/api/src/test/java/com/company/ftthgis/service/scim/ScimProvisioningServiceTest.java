@@ -204,4 +204,39 @@ class ScimProvisioningServiceTest {
         assertThat(user.getRole().getName()).isEqualTo("noc");
         verify(keycloakAdminService).updateUserRoleInRealm(KeycloakService.TENANT_SHARED_REALM, "noc@corp.id", "noc");
     }
+
+    @Test
+    void createUser_blocksSystemScopeOperatorAndCrossTenantProfileMutation() {
+        Role sysRole = Role.builder().id(1L).name("super_admin").displayName("SUPER_ADMIN").scope("SYSTEM").build();
+        User sysOperator = User.builder().id(UUID.randomUUID()).email("root@kdua.net").status("ACTIVE").role(sysRole).build();
+        when(organizationRepository.findBySlug("ops")).thenReturn(Optional.of(orgOps));
+        when(userRepository.findByEmailGlobal("root@kdua.net")).thenReturn(Optional.of(sysOperator));
+
+        Map<String, Object> sysPayload = Map.of("userName", "root@kdua.net", "active", true);
+        assertThatThrownBy(() -> service.createUser("ops", sysPayload, "scim:okta"))
+                .isInstanceOf(ScimException.class)
+                .hasMessageContaining("Platform SYSTEM operator");
+
+        User suspendedOtherUser = User.builder()
+                .id(UUID.randomUUID())
+                .email("suspended@other.id")
+                .fullName("Original Name")
+                .status("SUSPENDED")
+                .organization(orgOther)
+                .role(viewerRole)
+                .build();
+        when(userRepository.findByEmailGlobal("suspended@other.id")).thenReturn(Optional.of(suspendedOtherUser));
+        when(memberRepository.findByUserIdAndOrganizationId(suspendedOtherUser.getId(), orgOps.getId())).thenReturn(Optional.empty());
+
+        Map<String, Object> reactivatePayload = Map.of(
+                "userName", "suspended@other.id",
+                "name", Map.of("formatted", "Overwritten Name"),
+                "active", true
+        );
+        assertThatThrownBy(() -> service.createUser("ops", reactivatePayload, "scim:okta"))
+                .isInstanceOf(ScimException.class)
+                .hasMessageContaining("suspended or inactive");
+        assertThat(suspendedOtherUser.getFullName()).isEqualTo("Original Name");
+        assertThat(suspendedOtherUser.getStatus()).isEqualTo("SUSPENDED");
+    }
 }

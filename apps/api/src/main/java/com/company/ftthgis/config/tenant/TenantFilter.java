@@ -40,7 +40,6 @@ public class TenantFilter extends OncePerRequestFilter {
                     boolean isPublicPath = path.contains("/api/v1/organizations/register") ||
                                            path.contains("/api/v1/organizations/check-slug") ||
                                            path.contains("/api/v1/auth/discovery") ||
-                                           path.contains("/api/v1/auth/oauth-gate") ||
                                            path.contains("/api/github/webhook") ||
                                            path.contains("/actuator/health") ||
                                            path.contains("/actuator/info") ||

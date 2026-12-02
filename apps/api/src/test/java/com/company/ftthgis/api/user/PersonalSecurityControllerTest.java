@@ -346,7 +346,7 @@ public class PersonalSecurityControllerTest {
 
     @Test
     @DisplayName("P12 (BUG-AUDIT-02): verifyWebauthnRegister must reject 409 when credentialId belongs to another user")
-    void testVerifyWebauthnRegisterRejectsCrossUserCredentialOverwrite() {
+    void testVerifyWebauthnRegisterRejectsCrossUserCredentialOverwrite() throws Exception {
         HttpServletRequest req = mock(HttpServletRequest.class);
         when(req.getHeader("Host")).thenReturn("ops.kdua.net");
         ResponseEntity<Map<String, Object>> chResp = controller.getWebauthnRegisterChallenge(jwt, req);
@@ -362,11 +362,16 @@ public class PersonalSecurityControllerTest {
                         .build();
         when(userWebauthnCredentialRepository.findByCredentialId("cred-owned-by-other")).thenReturn(Optional.of(existing));
 
+        java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("EC");
+        kpg.initialize(256);
+        String spkiB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(kpg.generateKeyPair().getPublic().getEncoded());
+
         String clientDataB64 = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(("{\"challenge\":\"" + challenge + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                .encodeToString(("{\"type\":\"webauthn.create\",\"challenge\":\"" + challenge + "\",\"origin\":\"https://ops.kdua.net\"}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         ResponseEntity<?> verifyResp = controller.verifyWebauthnRegister(
                 jwt,
-                new PersonalSecurityController.WebauthnRegisterVerifyPayload("cred-owned-by-other", clientDataB64, "att", "Attacker Key")
+                new PersonalSecurityController.WebauthnRegisterVerifyPayload("cred-owned-by-other", clientDataB64, "att", "Attacker Key", spkiB64, -7)
         );
 
         assertEquals(HttpStatus.CONFLICT, verifyResp.getStatusCode());
@@ -403,5 +408,65 @@ public class PersonalSecurityControllerTest {
         assertEquals(HttpStatus.OK, controller.initiateEmailOtpSetup(jwt).getStatusCode());
         assertEquals(HttpStatus.OK, controller.initiateEmailOtpSetup(jwt).getStatusCode());
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, controller.initiateEmailOtpSetup(jwt).getStatusCode());
+    }
+
+    @Test
+    @DisplayName("P15 (BUG-SEC-F3-02): verifyWebauthnRegister rejects missing SPKI public key and persists PEM on valid ECDSA SPKI")
+    void testVerifyWebauthnRegisterEnforcesSpkiPublicKeyPem() throws Exception {
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        when(req.getHeader("Host")).thenReturn("ops.kdua.net");
+
+        // 1. Missing publicKeySpki -> 400 PASSKEY_PUBLIC_KEY_REQUIRED
+        ResponseEntity<Map<String, Object>> chalRes1 = controller.getWebauthnRegisterChallenge(jwt, req);
+        String challenge1 = (String) Objects.requireNonNull(chalRes1.getBody()).get("challenge");
+        String cd1 = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("{\"type\":\"webauthn.create\",\"challenge\":\"" + challenge1 + "\",\"origin\":\"https://ops.kdua.net\"}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+        ResponseEntity<?> missingRes = controller.verifyWebauthnRegister(
+                jwt,
+                new PersonalSecurityController.WebauthnRegisterVerifyPayload("cred-1", cd1, "att", "Windows Hello", null, -7)
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, missingRes.getStatusCode());
+        verify(userWebauthnCredentialRepository, never()).save(any());
+
+        // 2. Untrusted origin -> 400 ORIGIN_MISMATCH
+        ResponseEntity<Map<String, Object>> chalRes2 = controller.getWebauthnRegisterChallenge(jwt, req);
+        String challenge2 = (String) Objects.requireNonNull(chalRes2.getBody()).get("challenge");
+        String cdEvil = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("{\"type\":\"webauthn.create\",\"challenge\":\"" + challenge2 + "\",\"origin\":\"https://evil.example.com\"}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+        java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("EC");
+        kpg.initialize(256);
+        byte[] spkiBytes = kpg.generateKeyPair().getPublic().getEncoded();
+        String spkiB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(spkiBytes);
+
+        ResponseEntity<?> evilRes = controller.verifyWebauthnRegister(
+                jwt,
+                new PersonalSecurityController.WebauthnRegisterVerifyPayload("cred-2", cdEvil, "att", "Windows Hello", spkiB64, -7)
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, evilRes.getStatusCode());
+
+        // 3. Valid SPKI + trusted origin -> 200 OK and saves non-empty PEM
+        ResponseEntity<Map<String, Object>> chalRes3 = controller.getWebauthnRegisterChallenge(jwt, req);
+        String challenge3 = (String) Objects.requireNonNull(chalRes3.getBody()).get("challenge");
+        String cdOk = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("{\"type\":\"webauthn.create\",\"challenge\":\"" + challenge3 + "\",\"origin\":\"https://ops.kdua.net\"}")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+        when(userWebauthnCredentialRepository.findByCredentialId("cred-valid")).thenReturn(Optional.empty());
+        ResponseEntity<?> okRes = controller.verifyWebauthnRegister(
+                jwt,
+                new PersonalSecurityController.WebauthnRegisterVerifyPayload("cred-valid", cdOk, "att", "Touch ID", spkiB64, -7)
+        );
+        assertEquals(HttpStatus.OK, okRes.getStatusCode());
+        verify(userWebauthnCredentialRepository).save(argThat(c ->
+                "cred-valid".equals(c.getCredentialId())
+                        && c.getPublicKeyPem() != null
+                        && c.getPublicKeyPem().startsWith("-----BEGIN PUBLIC KEY-----")
+                        && c.getPublicKeyPem().endsWith("-----END PUBLIC KEY-----")
+                        && Integer.valueOf(-7).equals(c.getAlgorithm())
+        ));
     }
 }

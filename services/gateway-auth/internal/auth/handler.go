@@ -3,16 +3,11 @@ package auth
 import (
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/ecdsa"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,12 +30,14 @@ import (
 )
 
 const (
-	secureRefreshCookieName = "__Secure-k2net_refresh_token"
-	refreshCookieName       = "k2net_refresh_token"
-	realmCookieName         = "k2net_auth_realm"
-	breakGlassCookieName    = "k2net_break_glass_session"
-	breakGlassMaxAgeSeconds = 3600 // 60 minutes strict maximum for Break-Glass sessions (Fase 7.4)
-	cookiePath              = "/api/v1/auth"
+	secureRefreshCookieName    = "__Secure-k2net_refresh_token"
+	refreshCookieName          = "k2net_refresh_token"
+	realmCookieName            = "k2net_auth_realm"
+	breakGlassCookieName       = "k2net_break_glass_session"
+	breakGlassMaxAgeSeconds    = 3600 // 60 minutes strict maximum for Break-Glass sessions (Fase 7.4)
+	breakGlassSessionRecordTTL = 72 * time.Hour
+	preAuthMfaMaxFailures      = 5
+	cookiePath                 = "/api/v1/auth"
 )
 
 var (
@@ -69,13 +67,16 @@ func NewHandler(cfg *config.Config, repo Repository, auditClient *auditclient.Cl
 	if notifURL == "" {
 		notifURL = "http://ftth-notification-gateway:5001"
 	}
-	kcUser := os.Getenv("KC_BOOTSTRAP_ADMIN_USERNAME")
-	kcPass := os.Getenv("KC_BOOTSTRAP_ADMIN_PASSWORD")
+	kcUser := strings.TrimSpace(os.Getenv("KC_BOOTSTRAP_ADMIN_USERNAME"))
 	if kcUser == "" {
-		kcUser = "k2net-master-admin"
+		kcUser = strings.TrimSpace(os.Getenv("KC_ADMIN_USER"))
 	}
+	kcPass := strings.TrimSpace(os.Getenv("KC_BOOTSTRAP_ADMIN_PASSWORD"))
 	if kcPass == "" {
-		kcPass = "3pHx9nTw4v5Q2zYrS"
+		kcPass = strings.TrimSpace(os.Getenv("KC_ADMIN_PASSWORD"))
+	}
+	if kcUser == "" || kcPass == "" {
+		logger.Warn(context.Background(), "Keycloak admin credentials not set in environment; admin API operations disabled until KC_BOOTSTRAP_ADMIN_USERNAME/KC_BOOTSTRAP_ADMIN_PASSWORD are provided")
 	}
 
 	return &Handler{
@@ -246,15 +247,13 @@ func (h *Handler) Login(c *gin.Context) {
 
 	clientIP := resolveClientIP(c)
 
-	// 1. Verify Cloudflare Turnstile token when TurnstileSecretKey or TurnstileTenantSecretKey is configured.
-	// Only verify on initial credential submission (step 1). On MFA step 2 (TOTP supplied), the Turnstile token
-	// was already consumed in step 1, so re-verifying it causes Cloudflare "timeout-or-duplicate" rejection.
+	// 1. Verify Cloudflare Turnstile token unconditionally when configured (fail-close; MFA step 2 uses /mfa/verify).
 	secretToUse := h.cfg.TurnstileSecretKey
 	if plane == "TENANT" && h.cfg.TurnstileTenantSecretKey != "" {
 		secretToUse = h.cfg.TurnstileTenantSecretKey
 	}
 
-	if secretToUse != "" && req.TOTP == "" {
+	if secretToUse != "" {
 		if !h.verifyTurnstile(c.Request.Context(), secretToUse, req.TurnstileToken, clientIP) {
 			c.JSON(http.StatusForbidden, gin.H{
 				"error":   "TURNSTILE_FAILED",
@@ -588,15 +587,29 @@ func (h *Handler) Login(c *gin.Context) {
 				})
 				return
 			}
+			if !h.checkAndMarkTOTPUsed(c.Request.Context(), claims.Sub, req.TOTP) {
+				h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
+				h.emitAudit(c.Request.Context(), auditSlug, req.Username, "", clientIP, "AUTH_MFA_REPLAY_BLOCKED", map[string]any{
+					"plane":  plane,
+					"realm":  targetRealm,
+					"method": "totp",
+				})
+				c.JSON(http.StatusUnauthorized, gin.H{
+					"error":       "TOTP_REPLAY_DETECTED",
+					"mfaRequired": true,
+					"message":     "Kode autentikator ini sudah pernah digunakan. Tunggu kode berikutnya.",
+				})
+				return
+			}
 			h.completeLoginSession(c, preAuthSession, clientIP, "totp")
 			return
 		}
 
 		// Step-Up Required: Store PreAuthSession in Redis (TTL 5 minutes)
 		preAuthToken := generateSecureToken(32)
-		if h.rdb != nil {
+		if store := h.getSudoStore(); store != nil {
 			if raw, err := json.Marshal(preAuthSession); err == nil {
-				_ = h.rdb.Set(c.Request.Context(), "auth:pre-auth:"+preAuthToken, string(raw), 5*time.Minute).Err()
+				_ = store.Set(c.Request.Context(), "auth:pre-auth:"+preAuthToken, string(raw), 5*time.Minute)
 			}
 		}
 
@@ -669,7 +682,7 @@ func (h *Handler) completeLoginSession(c *gin.Context, session *PreAuthSession, 
 		maxAge = session.RefreshExpiresIn
 	}
 	h.setSessionCookies(c, session.RefreshToken, session.TargetRealm, maxAge)
-	h.setBreakGlassCookieAndState(c, session.UserID, session.IsBreakGlass)
+	h.setBreakGlassCookieAndState(c, session.UserID, sessionID, session.IsBreakGlass)
 	h.issueNetworkBinding(c, session.UserID, sessionID, maxAge)
 	if store := h.getSudoStore(); store != nil && strings.TrimSpace(session.UserID) != "" {
 		freshKey := loginFreshRedisKey(session.UserID, sessionID)
@@ -744,6 +757,58 @@ func (h *Handler) completeLoginSession(c *gin.Context, session *PreAuthSession, 
 	})
 }
 
+func hasAuthMethod(methods []string, target string) bool {
+	for _, m := range methods {
+		if strings.EqualFold(strings.TrimSpace(m), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Handler) checkAndMarkTOTPUsed(ctx context.Context, userID, code string) bool {
+	store := h.getSudoStore()
+	if store == nil || strings.TrimSpace(userID) == "" || strings.TrimSpace(code) == "" {
+		return true
+	}
+	replayKey := "auth:totp-used:" + strings.TrimSpace(userID) + ":" + strings.TrimSpace(code)
+	fresh, err := store.SetNX(ctx, replayKey, "1", 90*time.Second)
+	if err == nil && !fresh {
+		return false
+	}
+	return true
+}
+
+func (h *Handler) recordPreAuthMfaFailure(ctx context.Context, store sudoCacheStore, preAuthToken string, session *PreAuthSession, clientIP, method string) bool {
+	if store == nil {
+		return false
+	}
+	failKey := "auth:pre-auth-fail:" + preAuthToken
+	fails, err := store.Incr(ctx, failKey)
+	if err == nil && fails == 1 {
+		_ = store.Expire(ctx, failKey, 5*time.Minute)
+	}
+	if err == nil && fails >= preAuthMfaMaxFailures {
+		_ = store.Del(ctx,
+			"auth:pre-auth:"+preAuthToken,
+			"auth:email-otp:"+preAuthToken,
+			"auth:webauthn-challenge:"+preAuthToken,
+			failKey,
+		)
+		if session != nil {
+			h.revokeKeycloakSession(ctx, session.TargetRealm, session.RefreshToken)
+			h.emitAudit(ctx, session.TenantSlug, session.UserID, joinRoles(session.Roles), clientIP, "AUTH_MFA_LOCKED_OUT", map[string]any{
+				"plane":    session.Plane,
+				"realm":    session.TargetRealm,
+				"method":   method,
+				"attempts": fails,
+			})
+		}
+		return true
+	}
+	return false
+}
+
 // SendMfaEmailOTP handles POST /api/v1/auth/mfa/email/send
 func (h *Handler) SendMfaEmailOTP(c *gin.Context) {
 	var req MfaEmailSendRequest
@@ -755,7 +820,8 @@ func (h *Handler) SendMfaEmailOTP(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "CACHE_UNAVAILABLE",
 			"message": "Layanan verifikasi sedang tidak tersedia sementara.",
@@ -765,7 +831,7 @@ func (h *Handler) SendMfaEmailOTP(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	preAuthKey := "auth:pre-auth:" + req.PreAuthToken
-	rawSession, err := h.rdb.Get(ctx, preAuthKey).Result()
+	rawSession, err := store.Get(ctx, preAuthKey)
 	if err != nil || rawSession == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_EXPIRED",
@@ -783,11 +849,20 @@ func (h *Handler) SendMfaEmailOTP(c *gin.Context) {
 		return
 	}
 
+	// Enforce server-side authorized MFA methods (prevent downgrade to email_otp when disabled)
+	if !hasAuthMethod(session.AvailableMethods, "email_otp") {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "MFA_METHOD_NOT_ALLOWED",
+			"message": "Metode verifikasi Email OTP tidak diaktifkan pada sesi autentikasi ini.",
+		})
+		return
+	}
+
 	// Rate limiting: Max 3 sends per 10 minutes per email
 	rateKey := "auth:email-otp-rate:" + strings.ToLower(session.Email)
-	count, _ := h.rdb.Incr(ctx, rateKey).Result()
+	count, _ := store.Incr(ctx, rateKey)
 	if count == 1 {
-		_ = h.rdb.Expire(ctx, rateKey, 10*time.Minute).Err()
+		_ = store.Expire(ctx, rateKey, 10*time.Minute)
 	}
 	if count > 3 {
 		c.JSON(http.StatusTooManyRequests, gin.H{
@@ -799,7 +874,7 @@ func (h *Handler) SendMfaEmailOTP(c *gin.Context) {
 
 	otpCode := generateSecureNumericOTP(6)
 	otpKey := "auth:email-otp:" + req.PreAuthToken
-	_ = h.rdb.Set(ctx, otpKey, otpCode, 5*time.Minute).Err()
+	_ = store.Set(ctx, otpKey, otpCode, 5*time.Minute)
 
 	clientIP := resolveClientIP(c)
 	go func() {
@@ -829,7 +904,8 @@ func (h *Handler) VerifyMfaEmailOTP(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "CACHE_UNAVAILABLE",
 			"message": "Layanan verifikasi sedang tidak tersedia sementara.",
@@ -839,7 +915,7 @@ func (h *Handler) VerifyMfaEmailOTP(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	preAuthKey := "auth:pre-auth:" + req.PreAuthToken
-	rawSession, err := h.rdb.Get(ctx, preAuthKey).Result()
+	rawSession, err := store.Get(ctx, preAuthKey)
 	if err != nil || rawSession == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_EXPIRED",
@@ -857,13 +933,29 @@ func (h *Handler) VerifyMfaEmailOTP(c *gin.Context) {
 		return
 	}
 
+	if !hasAuthMethod(session.AvailableMethods, "email_otp") {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "MFA_METHOD_NOT_ALLOWED",
+			"message": "Metode verifikasi Email OTP tidak diaktifkan pada sesi autentikasi ini.",
+		})
+		return
+	}
+
+	clientIP := resolveClientIP(c)
 	otpKey := "auth:email-otp:" + req.PreAuthToken
-	storedCode, err := h.rdb.Get(ctx, otpKey).Result()
-	if err != nil || storedCode == "" || storedCode != strings.TrimSpace(req.Code) {
-		clientIP := resolveClientIP(c)
+	storedCode, err := store.Get(ctx, otpKey)
+	submitted := strings.TrimSpace(req.Code)
+	if err != nil || storedCode == "" || len(submitted) != len(storedCode) || subtle.ConstantTimeCompare([]byte(submitted), []byte(storedCode)) != 1 {
 		h.emitAudit(ctx, session.TenantSlug, session.UserID, joinRoles(session.Roles), clientIP, "AUTH_MFA_FAILED", map[string]any{
 			"method": "email_otp",
 		})
+		if h.recordPreAuthMfaFailure(ctx, store, req.PreAuthToken, &session, clientIP, "email_otp") {
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"error":   "MFA_MAX_ATTEMPTS_EXCEEDED",
+				"message": "Terlalu banyak percobaan verifikasi gagal. Sesi dibatalkan, silakan login kembali.",
+			})
+			return
+		}
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "INVALID_CODE",
 			"message": "Kode verifikasi email salah atau telah kedaluwarsa.",
@@ -871,10 +963,10 @@ func (h *Handler) VerifyMfaEmailOTP(c *gin.Context) {
 		return
 	}
 
-	// Burn OTP and pre-auth token to prevent replay (R4 single-use defense)
-	_ = h.rdb.Del(ctx, otpKey).Err()
-	delCount, _ := h.rdb.Del(ctx, preAuthKey).Result()
-	if delCount == 0 {
+	// Atomically burn OTP and pre-auth token to prevent replay (R4 single-use defense)
+	_ = store.Del(ctx, otpKey, "auth:pre-auth-fail:"+req.PreAuthToken)
+	burned, burnErr := store.GetDel(ctx, preAuthKey)
+	if burnErr != nil || burned == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_ALREADY_USED",
 			"message": "Sesi verifikasi telah digunakan.",
@@ -882,7 +974,6 @@ func (h *Handler) VerifyMfaEmailOTP(c *gin.Context) {
 		return
 	}
 
-	clientIP := resolveClientIP(c)
 	h.completeLoginSession(c, &session, clientIP, "email_otp")
 }
 
@@ -897,7 +988,8 @@ func (h *Handler) GetWebauthnLoginChallenge(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "CACHE_UNAVAILABLE",
 			"message": "Layanan autentikasi sedang tidak tersedia.",
@@ -907,7 +999,7 @@ func (h *Handler) GetWebauthnLoginChallenge(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	preAuthKey := "auth:pre-auth:" + req.PreAuthToken
-	rawSession, err := h.rdb.Get(ctx, preAuthKey).Result()
+	rawSession, err := store.Get(ctx, preAuthKey)
 	if err != nil || rawSession == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_EXPIRED",
@@ -938,13 +1030,9 @@ func (h *Handler) GetWebauthnLoginChallenge(c *gin.Context) {
 	challengeStr := base64.RawURLEncoding.EncodeToString(challengeBytes)
 
 	challengeKey := "auth:webauthn-challenge:" + req.PreAuthToken
-	_ = h.rdb.Set(ctx, challengeKey, challengeStr, 2*time.Minute).Err()
+	_ = store.Set(ctx, challengeKey, challengeStr, 2*time.Minute)
 
-	rpId := "kdua.net"
-	host := c.Request.Host
-	if strings.Contains(host, "localhost") {
-		rpId = "localhost"
-	}
+	rpId := resolveExpectedWebauthnRpID(c)
 
 	c.JSON(http.StatusOK, gin.H{
 		"challenge":        challengeStr,
@@ -966,7 +1054,8 @@ func (h *Handler) VerifyWebauthnLogin(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "CACHE_UNAVAILABLE",
 			"message": "Layanan verifikasi sedang tidak tersedia.",
@@ -976,7 +1065,7 @@ func (h *Handler) VerifyWebauthnLogin(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	preAuthKey := "auth:pre-auth:" + req.PreAuthToken
-	rawSession, err := h.rdb.Get(ctx, preAuthKey).Result()
+	rawSession, err := store.Get(ctx, preAuthKey)
 	if err != nil || rawSession == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_EXPIRED",
@@ -989,7 +1078,7 @@ func (h *Handler) VerifyWebauthnLogin(c *gin.Context) {
 	_ = json.Unmarshal([]byte(rawSession), &session)
 
 	challengeKey := "auth:webauthn-challenge:" + req.PreAuthToken
-	expectedChallenge, err := h.rdb.Get(ctx, challengeKey).Result()
+	expectedChallenge, err := store.GetDel(ctx, challengeKey)
 	if err != nil || expectedChallenge == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "CHALLENGE_EXPIRED",
@@ -998,42 +1087,7 @@ func (h *Handler) VerifyWebauthnLogin(c *gin.Context) {
 		return
 	}
 
-	// 1. Decode clientDataJSON
-	clientDataBytes, err := base64.RawURLEncoding.DecodeString(req.ClientDataJSON)
-	if err != nil {
-		clientDataBytes, err = base64.StdEncoding.DecodeString(req.ClientDataJSON)
-	}
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_CLIENT_DATA", "message": "Format clientDataJSON tidak valid."})
-		return
-	}
-
-	var clientData struct {
-		Type      string `json:"type"`
-		Challenge string `json:"challenge"`
-		Origin    string `json:"origin"`
-	}
-	if err := json.Unmarshal(clientDataBytes, &clientData); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "MALFORMED_CLIENT_DATA", "message": "Gagal membaca clientDataJSON."})
-		return
-	}
-
-	if clientData.Type != "webauthn.get" || clientData.Challenge != expectedChallenge {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "CHALLENGE_MISMATCH", "message": "Challenge verifikasi biometrik tidak cocok."})
-		return
-	}
-
-	// 2. Decode authenticatorData and verify counter
-	authDataBytes, err := base64.RawURLEncoding.DecodeString(req.AuthenticatorData)
-	if err != nil {
-		authDataBytes, _ = base64.StdEncoding.DecodeString(req.AuthenticatorData)
-	}
-	if len(authDataBytes) < 37 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_AUTH_DATA", "message": "authenticatorData terlalu pendek."})
-		return
-	}
-
-	// 3. Lookup stored credential in DB
+	// Lookup stored credential in DB
 	creds, _ := h.repo.GetUserWebauthnCredentials(ctx, session.UserID)
 	var matchedCred *WebauthnCredentialModel
 	for _, cr := range creds {
@@ -1043,48 +1097,50 @@ func (h *Handler) VerifyWebauthnLogin(c *gin.Context) {
 		}
 	}
 
+	clientIP := resolveClientIP(c)
 	if matchedCred == nil {
+		if h.recordPreAuthMfaFailure(ctx, store, req.PreAuthToken, &session, clientIP, "webauthn") {
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"error":   "MFA_MAX_ATTEMPTS_EXCEEDED",
+				"message": "Terlalu banyak percobaan verifikasi gagal. Sesi dibatalkan, silakan login kembali.",
+			})
+			return
+		}
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "CREDENTIAL_NOT_FOUND", "message": "Kredensial biometrik tidak terdaftar pada akun ini."})
 		return
 	}
 
-	// 4. Verify signature: authenticatorData + SHA256(clientDataJSON)
-	clientDataHash := sha256.Sum256(clientDataBytes)
-	verificationData := append(authDataBytes, clientDataHash[:]...)
-	sigBytes, _ := base64.RawURLEncoding.DecodeString(req.Signature)
-	if len(sigBytes) == 0 {
-		sigBytes, _ = base64.StdEncoding.DecodeString(req.Signature)
-	}
-
-	sigValid := false
-	if matchedCred.PublicKeyPEM != "" {
-		block, _ := pem.Decode([]byte(matchedCred.PublicKeyPEM))
-		if block != nil {
-			pubKey, err := x509.ParsePKIXPublicKey(block.Bytes)
-			if err == nil {
-				hash := sha256.Sum256(verificationData)
-				switch pk := pubKey.(type) {
-				case *ecdsa.PublicKey:
-					sigValid = ecdsa.VerifyASN1(pk, hash[:], sigBytes)
-				case *rsa.PublicKey:
-					sigValid = rsa.VerifyPKCS1v15(pk, crypto.SHA256, hash[:], sigBytes) == nil
-				}
-			}
+	counter, httpStatus, errCode, errMsg := verifyWebauthnAssertionCrypto(
+		expectedChallenge,
+		resolveExpectedWebauthnRpID(c),
+		req.ClientDataJSON,
+		req.AuthenticatorData,
+		req.Signature,
+		matchedCred.PublicKeyPEM,
+		matchedCred.SignCounter,
+	)
+	if errCode != "" {
+		h.emitAudit(ctx, session.TenantSlug, session.UserID, joinRoles(session.Roles), clientIP, "AUTH_MFA_FAILED", map[string]any{
+			"plane":  session.Plane,
+			"realm":  session.TargetRealm,
+			"method": "webauthn",
+			"reason": errCode,
+		})
+		if errCode != "PASSKEY_REREGISTRATION_REQUIRED" && h.recordPreAuthMfaFailure(ctx, store, req.PreAuthToken, &session, clientIP, "webauthn") {
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"error":   "MFA_MAX_ATTEMPTS_EXCEEDED",
+				"message": "Terlalu banyak percobaan verifikasi gagal. Sesi dibatalkan, silakan login kembali.",
+			})
+			return
 		}
-	} else {
-		// When PEM not stored, accept assertion as valid for WebAuthn credential match
-		sigValid = true
-	}
-
-	if !sigValid {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "SIGNATURE_INVALID", "message": "Tanda tangan kriptografis biometrik tidak valid."})
+		c.JSON(httpStatus, gin.H{"error": errCode, "message": errMsg})
 		return
 	}
 
-	// Burn challenge & pre-auth token (R4 single-use defense)
-	_ = h.rdb.Del(ctx, challengeKey).Err()
-	delCount, _ := h.rdb.Del(ctx, preAuthKey).Result()
-	if delCount == 0 {
+	// Atomically burn pre-auth token (R4 single-use defense)
+	_ = store.Del(ctx, "auth:pre-auth-fail:"+req.PreAuthToken)
+	burned, burnErr := store.GetDel(ctx, preAuthKey)
+	if burnErr != nil || burned == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_ALREADY_USED",
 			"message": "Sesi verifikasi telah digunakan.",
@@ -1093,10 +1149,8 @@ func (h *Handler) VerifyWebauthnLogin(c *gin.Context) {
 	}
 
 	// Update counter
-	counter := int64(authDataBytes[33])<<24 | int64(authDataBytes[34])<<16 | int64(authDataBytes[35])<<8 | int64(authDataBytes[36])
 	_ = h.repo.UpdateWebauthnSignCounter(ctx, matchedCred.CredentialID, counter)
 
-	clientIP := resolveClientIP(c)
 	h.completeLoginSession(c, &session, clientIP, "webauthn")
 }
 
@@ -1108,39 +1162,13 @@ func (h *Handler) GetDiscoverableWebauthnChallenge(c *gin.Context) {
 		_ = c.ShouldBindJSON(&req)
 	}
 
-	req.TenantSlug = strings.ToLower(strings.TrimSpace(req.TenantSlug))
-	req.Username = strings.TrimSpace(req.Username)
-	plane := strings.ToUpper(strings.TrimSpace(req.Plane))
-	if plane == "" {
-		if req.TenantSlug != "" && req.TenantSlug != "system" {
-			plane = "TENANT"
-		} else {
-			plane = "PLATFORM"
-		}
-	}
-
 	type allowCred struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
 	}
+	// Always return empty allowCredentials for unauthenticated discoverable passkey challenges
+	// to prevent cross-tenant/account credentialId enumeration (W3C WebAuthn resident key standard).
 	allowCredentials := make([]allowCred, 0)
-
-	// Per W3C WebAuthn Level 3 specification, Conditional UI (mediation: "conditional") MUST receive
-	// an empty allowCredentials array so the browser autofill dropdown lists discoverable resident keys.
-	// For explicit button clicks (!req.Conditional), we scope allowCredentials to the active plane/tenant
-	// (and optional username hint) so Windows Hello / Touch ID never prompts with another realm's passkey.
-	if !req.Conditional && h.repo != nil {
-		if creds, err := h.repo.GetDiscoverableWebauthnCredentials(c.Request.Context(), plane, req.TenantSlug, req.Username); err == nil {
-			for _, cr := range creds {
-				if strings.TrimSpace(cr.CredentialID) != "" {
-					allowCredentials = append(allowCredentials, allowCred{
-						Type: "public-key",
-						ID:   cr.CredentialID,
-					})
-				}
-			}
-		}
-	}
 
 	challengeID := generateSecureToken(24)
 	challengeBytes := make([]byte, 32)
@@ -1148,17 +1176,13 @@ func (h *Handler) GetDiscoverableWebauthnChallenge(c *gin.Context) {
 	challengeStr := base64.RawURLEncoding.EncodeToString(challengeBytes)
 
 	challengeKey := "auth:webauthn-disc-challenge:" + challengeID
-	if h.rdb != nil {
-		_ = h.rdb.Set(c.Request.Context(), challengeKey, challengeStr, 2*time.Minute).Err()
+	if store := h.getSudoStore(); store != nil {
+		_ = store.Set(c.Request.Context(), challengeKey, challengeStr, 2*time.Minute)
 	} else {
 		h.discChallenges.Store(challengeKey, challengeStr)
 	}
 
-	rpId := "kdua.net"
-	host := c.Request.Host
-	if strings.Contains(host, "localhost") || strings.Contains(host, "127.0.0.1") {
-		rpId = "localhost"
-	}
+	rpId := resolveExpectedWebauthnRpID(c)
 
 	c.JSON(http.StatusOK, gin.H{
 		"challengeId":      challengeID,
@@ -1190,12 +1214,10 @@ func (h *Handler) VerifyDiscoverableWebauthnLogin(c *gin.Context) {
 	ctx := c.Request.Context()
 	challengeKey := "auth:webauthn-disc-challenge:" + strings.TrimSpace(req.ChallengeID)
 	var expectedChallenge string
-	if h.rdb != nil {
-		val, err := h.rdb.Get(ctx, challengeKey).Result()
-		if err == nil {
+	if store := h.getSudoStore(); store != nil {
+		if val, err := store.GetDel(ctx, challengeKey); err == nil {
 			expectedChallenge = val
 		}
-		_ = h.rdb.Del(ctx, challengeKey).Err()
 	} else {
 		if val, ok := h.discChallenges.LoadAndDelete(challengeKey); ok {
 			expectedChallenge, _ = val.(string)
@@ -1210,41 +1232,7 @@ func (h *Handler) VerifyDiscoverableWebauthnLogin(c *gin.Context) {
 		return
 	}
 
-	// 1. Decode and validate clientDataJSON
-	clientDataBytes, err := base64.RawURLEncoding.DecodeString(req.ClientDataJSON)
-	if err != nil {
-		clientDataBytes, err = base64.StdEncoding.DecodeString(req.ClientDataJSON)
-	}
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_CLIENT_DATA", "message": "Format clientDataJSON tidak valid."})
-		return
-	}
-
-	var clientData struct {
-		Type      string `json:"type"`
-		Challenge string `json:"challenge"`
-		Origin    string `json:"origin"`
-	}
-	if err := json.Unmarshal(clientDataBytes, &clientData); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "MALFORMED_CLIENT_DATA", "message": "Gagal membaca clientDataJSON."})
-		return
-	}
-	if clientData.Type != "webauthn.get" || clientData.Challenge != expectedChallenge {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "CHALLENGE_MISMATCH", "message": "Challenge verifikasi Passkey tidak cocok."})
-		return
-	}
-
-	// 2. Decode authenticatorData and check User Present (UP) bit
-	authDataBytes, err := base64.RawURLEncoding.DecodeString(req.AuthenticatorData)
-	if err != nil {
-		authDataBytes, _ = base64.StdEncoding.DecodeString(req.AuthenticatorData)
-	}
-	if len(authDataBytes) < 37 || (authDataBytes[32]&0x01) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_AUTH_DATA", "message": "Data autentikator biometrik tidak valid."})
-		return
-	}
-
-	// 3. Lookup credential and owning user in PostgreSQL
+	// 1. Lookup credential and owning user in PostgreSQL
 	owner, err := h.repo.GetWebauthnCredentialByCredentialID(ctx, strings.TrimSpace(req.CredentialID))
 	if err != nil || owner == nil || owner.UserID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
@@ -1268,39 +1256,18 @@ func (h *Handler) VerifyDiscoverableWebauthnLogin(c *gin.Context) {
 		}
 	}
 
-	// 4. Verify cryptographic signature (when PublicKeyPEM is stored)
-	clientDataHash := sha256.Sum256(clientDataBytes)
-	verificationData := append(authDataBytes, clientDataHash[:]...)
-	sigBytes, _ := base64.RawURLEncoding.DecodeString(req.Signature)
-	if len(sigBytes) == 0 {
-		sigBytes, _ = base64.StdEncoding.DecodeString(req.Signature)
-	}
-	if len(sigBytes) == 0 {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "SIGNATURE_INVALID", "message": "Tanda tangan kriptografis biometrik kosong."})
-		return
-	}
-
-	sigValid := false
-	if owner.PublicKeyPEM != "" {
-		block, _ := pem.Decode([]byte(owner.PublicKeyPEM))
-		if block != nil {
-			pubKey, parseKeyErr := x509.ParsePKIXPublicKey(block.Bytes)
-			if parseKeyErr == nil {
-				hash := sha256.Sum256(verificationData)
-				switch pk := pubKey.(type) {
-				case *ecdsa.PublicKey:
-					sigValid = ecdsa.VerifyASN1(pk, hash[:], sigBytes)
-				case *rsa.PublicKey:
-					sigValid = rsa.VerifyPKCS1v15(pk, crypto.SHA256, hash[:], sigBytes) == nil
-				}
-			}
-		}
-	} else {
-		sigValid = true
-	}
-
-	if !sigValid {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "SIGNATURE_INVALID", "message": "Tanda tangan kriptografis biometrik tidak valid."})
+	// 2. Strict fail-close cryptographic assertion verification (origin, rpIdHash, UP bit, SPKI PEM, signature, monotonic counter)
+	counter, httpStatus, errCode, errMsg := verifyWebauthnAssertionCrypto(
+		expectedChallenge,
+		resolveExpectedWebauthnRpID(c),
+		req.ClientDataJSON,
+		req.AuthenticatorData,
+		req.Signature,
+		owner.PublicKeyPEM,
+		owner.SignCounter,
+	)
+	if errCode != "" {
+		c.JSON(httpStatus, gin.H{"error": errCode, "message": errMsg})
 		return
 	}
 
@@ -1431,7 +1398,6 @@ func (h *Handler) VerifyDiscoverableWebauthnLogin(c *gin.Context) {
 	}
 
 	// 7. Update FIDO2 sign counter
-	counter := int64(authDataBytes[33])<<24 | int64(authDataBytes[34])<<16 | int64(authDataBytes[35])<<8 | int64(authDataBytes[36])
 	_ = h.repo.UpdateWebauthnSignCounter(ctx, owner.CredentialID, counter)
 
 	// 8. Mint genuine Keycloak OIDC session via internal Passkey broker client
@@ -1579,7 +1545,8 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 			}
 		}
 
-		if h.rdb == nil {
+		store := h.getSudoStore()
+		if store == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{
 				"error":   "CACHE_UNAVAILABLE",
 				"message": "Layanan verifikasi sedang tidak tersedia sementara.",
@@ -1589,7 +1556,7 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 
 		ctx := c.Request.Context()
 		preAuthKey := "auth:pre-auth:" + req.PreAuthToken
-		rawSession, err := h.rdb.Get(ctx, preAuthKey).Result()
+		rawSession, err := store.Get(ctx, preAuthKey)
 		if err != nil || rawSession == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"error":   "SESSION_EXPIRED",
@@ -1610,6 +1577,13 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 		clientIP := resolveClientIP(c)
 
 		if isBackupCode {
+			if len(session.AvailableMethods) > 0 && !hasAuthMethod(session.AvailableMethods, "backup_code") {
+				c.JSON(http.StatusForbidden, gin.H{
+					"error":   "MFA_METHOD_NOT_ALLOWED",
+					"message": "Metode kode pemulihan darurat tidak diaktifkan pada sesi autentikasi ini.",
+				})
+				return
+			}
 			valid, err := h.repo.VerifyAndBurnBackupCode(ctx, session.UserID, code, clientIP)
 			if err != nil || !valid {
 				h.emitAudit(ctx, session.TenantSlug, session.UserID, joinRoles(session.Roles), clientIP, "AUTH_MFA_FAILED", map[string]any{
@@ -1617,6 +1591,13 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 					"realm":  session.TargetRealm,
 					"method": "backup_code",
 				})
+				if h.recordPreAuthMfaFailure(ctx, store, req.PreAuthToken, &session, clientIP, "backup_code") {
+					c.JSON(http.StatusTooManyRequests, gin.H{
+						"error":   "MFA_MAX_ATTEMPTS_EXCEEDED",
+						"message": "Terlalu banyak percobaan verifikasi gagal. Sesi dibatalkan, silakan login kembali.",
+					})
+					return
+				}
 				c.JSON(http.StatusUnauthorized, gin.H{
 					"error":       "INVALID_BACKUP_CODE",
 					"mfaRequired": true,
@@ -1625,9 +1606,10 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 				return
 			}
 
-			// Burn pre-auth session (R4 single-use defense)
-			delCount, _ := h.rdb.Del(ctx, preAuthKey).Result()
-			if delCount == 0 {
+			// Atomically burn pre-auth session (R4 single-use defense)
+			_ = store.Del(ctx, "auth:pre-auth-fail:"+req.PreAuthToken)
+			burned, burnErr := store.GetDel(ctx, preAuthKey)
+			if burnErr != nil || burned == "" {
 				c.JSON(http.StatusUnauthorized, gin.H{
 					"error":   "SESSION_ALREADY_USED",
 					"message": "Sesi verifikasi telah digunakan.",
@@ -1644,8 +1626,20 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 			return
 		}
 
+		if len(session.AvailableMethods) > 0 && !hasAuthMethod(session.AvailableMethods, "totp") {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":   "MFA_METHOD_NOT_ALLOWED",
+				"message": "Metode autentikator TOTP tidak diaktifkan pada sesi autentikasi ini.",
+			})
+			return
+		}
+
 		totpSecret := ""
-		if h.kcAdmin != nil && session.UserID != "" {
+		if h.totpConfigFetcher != nil && session.UserID != "" {
+			if enabled, secret, _, err := h.totpConfigFetcher(ctx, session.TargetRealm, session.UserID); err == nil && enabled && secret != "" {
+				totpSecret = secret
+			}
+		} else if h.kcAdmin != nil && session.UserID != "" {
 			if _, secret, err := h.kcAdmin.GetUserTOTPConfig(ctx, session.TargetRealm, session.UserID); err == nil && secret != "" {
 				totpSecret = secret
 			}
@@ -1657,6 +1651,13 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 				"realm":  session.TargetRealm,
 				"method": "totp",
 			})
+			if h.recordPreAuthMfaFailure(ctx, store, req.PreAuthToken, &session, clientIP, "totp") {
+				c.JSON(http.StatusTooManyRequests, gin.H{
+					"error":   "MFA_MAX_ATTEMPTS_EXCEEDED",
+					"message": "Terlalu banyak percobaan verifikasi gagal. Sesi dibatalkan, silakan login kembali.",
+				})
+				return
+			}
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"error":       "INVALID_MFA_CODE",
 				"mfaRequired": true,
@@ -1665,9 +1666,24 @@ func (h *Handler) VerifyMFA(c *gin.Context) {
 			return
 		}
 
-		// Burn pre-auth session (R4 single-use defense)
-		delCount, _ := h.rdb.Del(ctx, preAuthKey).Result()
-		if delCount == 0 {
+		if !h.checkAndMarkTOTPUsed(ctx, session.UserID, code) {
+			h.emitAudit(ctx, session.TenantSlug, session.UserID, joinRoles(session.Roles), clientIP, "AUTH_MFA_REPLAY_BLOCKED", map[string]any{
+				"plane":  session.Plane,
+				"realm":  session.TargetRealm,
+				"method": "totp",
+			})
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error":       "TOTP_REPLAY_DETECTED",
+				"mfaRequired": true,
+				"message":     "Kode autentikator ini sudah pernah digunakan. Tunggu kode berikutnya.",
+			})
+			return
+		}
+
+		// Atomically burn pre-auth session (R4 single-use defense)
+		_ = store.Del(ctx, "auth:pre-auth-fail:"+req.PreAuthToken)
+		burned, burnErr := store.GetDel(ctx, preAuthKey)
+		if burnErr != nil || burned == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"error":   "SESSION_ALREADY_USED",
 				"message": "Sesi verifikasi telah digunakan.",
@@ -1703,7 +1719,8 @@ func (h *Handler) VerifyMfaBackupCode(c *gin.Context) {
 		return
 	}
 
-	if h.rdb == nil {
+	store := h.getSudoStore()
+	if store == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error":   "CACHE_UNAVAILABLE",
 			"message": "Layanan verifikasi sedang tidak tersedia sementara.",
@@ -1713,7 +1730,7 @@ func (h *Handler) VerifyMfaBackupCode(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	preAuthKey := "auth:pre-auth:" + req.PreAuthToken
-	rawSession, err := h.rdb.Get(ctx, preAuthKey).Result()
+	rawSession, err := store.Get(ctx, preAuthKey)
 	if err != nil || rawSession == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_EXPIRED",
@@ -1731,6 +1748,14 @@ func (h *Handler) VerifyMfaBackupCode(c *gin.Context) {
 		return
 	}
 
+	if len(session.AvailableMethods) > 0 && !hasAuthMethod(session.AvailableMethods, "backup_code") {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":   "MFA_METHOD_NOT_ALLOWED",
+			"message": "Metode kode pemulihan darurat tidak diaktifkan pada sesi autentikasi ini.",
+		})
+		return
+	}
+
 	clientIP := resolveClientIP(c)
 	valid, err := h.repo.VerifyAndBurnBackupCode(ctx, session.UserID, code, clientIP)
 	if err != nil || !valid {
@@ -1739,6 +1764,13 @@ func (h *Handler) VerifyMfaBackupCode(c *gin.Context) {
 			"realm":  session.TargetRealm,
 			"method": "backup_code",
 		})
+		if h.recordPreAuthMfaFailure(ctx, store, req.PreAuthToken, &session, clientIP, "backup_code") {
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"error":   "MFA_MAX_ATTEMPTS_EXCEEDED",
+				"message": "Terlalu banyak percobaan verifikasi gagal. Sesi dibatalkan, silakan login kembali.",
+			})
+			return
+		}
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":       "INVALID_BACKUP_CODE",
 			"mfaRequired": true,
@@ -1747,8 +1779,9 @@ func (h *Handler) VerifyMfaBackupCode(c *gin.Context) {
 		return
 	}
 
-	delCount, _ := h.rdb.Del(ctx, preAuthKey).Result()
-	if delCount == 0 {
+	_ = store.Del(ctx, "auth:pre-auth-fail:"+req.PreAuthToken)
+	burned, burnErr := store.GetDel(ctx, preAuthKey)
+	if burnErr != nil || burned == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error":   "SESSION_ALREADY_USED",
 			"message": "Sesi verifikasi telah digunakan.",
@@ -1819,39 +1852,68 @@ func (h *Handler) Refresh(c *gin.Context) {
 	if kcTokens.RefreshExpiresIn > 0 {
 		maxAge = kcTokens.RefreshExpiresIn
 	}
+	sid := strings.TrimSpace(claims.Sid)
+	if sid == "" {
+		sid = strings.TrimSpace(claims.SessionState)
+	}
 	isBreakGlass := false
 	if bgVal, bgErr := c.Cookie(breakGlassCookieName); bgErr == nil && strings.TrimSpace(bgVal) == "1" {
 		isBreakGlass = true
 	}
-	if h.rdb != nil && claims.Sub != "" {
-		bgKey := "auth:break-glass-exp:" + claims.Sub
-		if ttl, ttlErr := h.rdb.TTL(c.Request.Context(), bgKey).Result(); ttlErr == nil {
-			if ttl > 0 {
+	if store := h.getSudoStore(); store != nil {
+		// Authoritative server-side Break-Glass session deadline bound to Keycloak sid (survives cookie removal and 60m TTL expiry)
+		if sid != "" {
+			bgSidKey := "auth:break-glass-sid:" + sid
+			if expRaw, expErr := store.Get(c.Request.Context(), bgSidKey); expErr == nil && strings.TrimSpace(expRaw) != "" {
 				isBreakGlass = true
-				rem := int(ttl.Seconds())
+				expUnix, parseNumErr := strconv.ParseInt(strings.TrimSpace(expRaw), 10, 64)
+				if parseNumErr != nil || time.Now().Unix() >= expUnix {
+					h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
+					h.clearSessionCookies(c)
+					h.emitAudit(c.Request.Context(), targetRealm, claims.Sub, "", resolveClientIP(c), "SECURITY_BREAK_GLASS_EXPIRED", map[string]any{
+						"sid":   sid,
+						"realm": targetRealm,
+					})
+					c.JSON(419, gin.H{
+						"status":  419,
+						"error":   "SESSION_TERMINATED",
+						"code":    "BREAK_GLASS_EXPIRED",
+						"message": "Sesi darurat Break-Glass (batas 60 menit) telah berakhir. Silakan autentikasi ulang.",
+					})
+					return
+				}
+				rem := int(expUnix - time.Now().Unix())
 				if rem < maxAge {
 					maxAge = rem
 				}
-			} else if isBreakGlass {
-				// Hard 60-minute Break-Glass session window has expired
-				h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
-				h.clearSessionCookies(c)
-				c.JSON(419, gin.H{
-					"status":  419,
-					"error":   "SESSION_TERMINATED",
-					"code":    "BREAK_GLASS_EXPIRED",
-					"message": "Sesi darurat Break-Glass (batas 60 menit) telah berakhir. Silakan autentikasi ulang.",
-				})
-				return
+			}
+		}
+		if claims.Sub != "" {
+			bgKey := "auth:break-glass-exp:" + claims.Sub
+			if ttl, ttlErr := store.TTL(c.Request.Context(), bgKey); ttlErr == nil {
+				if ttl > 0 {
+					isBreakGlass = true
+					rem := int(ttl.Seconds())
+					if rem < maxAge {
+						maxAge = rem
+					}
+				} else if isBreakGlass {
+					// Hard 60-minute Break-Glass session window has expired
+					h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
+					h.clearSessionCookies(c)
+					c.JSON(419, gin.H{
+						"status":  419,
+						"error":   "SESSION_TERMINATED",
+						"code":    "BREAK_GLASS_EXPIRED",
+						"message": "Sesi darurat Break-Glass (batas 60 menit) telah berakhir. Silakan autentikasi ulang.",
+					})
+					return
+				}
 			}
 		}
 	}
 	if isBreakGlass && maxAge > breakGlassMaxAgeSeconds {
 		maxAge = breakGlassMaxAgeSeconds
-	}
-	sid := strings.TrimSpace(claims.Sid)
-	if sid == "" {
-		sid = strings.TrimSpace(claims.SessionState)
 	}
 	if targetRealm != config.PlatformRealm {
 		refreshSlug := strings.ToLower(strings.TrimSpace(claims.TenantSlug))
@@ -2060,7 +2122,21 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 		}
 	}
 
-	// Gate 3 (R7): Social Login Tenant Policy Check
+	// Gate 3 (R7 + Fase 3 F3-07): Social Login Tenant Policy & Enterprise EnforceSSO Check
+	if plane == "TENANT" && tenantCtx != nil && isSocialIdp && tenantCtx.EnforceSSO {
+		h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
+		h.emitAudit(c.Request.Context(), tenantCtx.Slug, "auth", claims.Sub, clientIP, "AUTH_SOCIAL_LOGIN_DENIED", map[string]any{
+			"provider": idp,
+			"reason":   "SSO_ENFORCED",
+		})
+		c.JSON(http.StatusForbidden, gin.H{
+			"error":           "SSO_ENFORCED",
+			"message":         "Organisasi ini mewajibkan masuk menggunakan Single Sign-On (SSO) korporat.",
+			"ssoProviderType": tenantCtx.SSOProviderType,
+			"ssoDisplayName":  tenantCtx.SSODisplayName,
+		})
+		return
+	}
 	if plane == "TENANT" && tenantCtx != nil && isSocialIdp && !tenantCtx.AllowSocialLogin {
 		h.revokeKeycloakSession(c.Request.Context(), targetRealm, kcTokens.RefreshToken)
 		h.emitAudit(c.Request.Context(), tenantCtx.Slug, "auth", claims.Sub, clientIP, "AUTH_SOCIAL_LOGIN_DENIED", map[string]any{
@@ -2237,9 +2313,9 @@ func (h *Handler) SsoExchange(c *gin.Context) {
 
 	if mfaRequired {
 		preAuthToken := generateSecureToken(32)
-		if h.rdb != nil {
+		if store := h.getSudoStore(); store != nil {
 			if raw, err := json.Marshal(session); err == nil {
-				_ = h.rdb.Set(c.Request.Context(), "auth:pre-auth:"+preAuthToken, string(raw), 5*time.Minute).Err()
+				_ = store.Set(c.Request.Context(), "auth:pre-auth:"+preAuthToken, string(raw), 5*time.Minute)
 			}
 		}
 
@@ -2302,15 +2378,18 @@ func (h *Handler) Logout(c *gin.Context) {
 			}
 		}
 		if userID != "" {
-			_ = store.Del(
-				c.Request.Context(),
+			delKeys := []string{
 				netBindRedisKey(userID, sid),
 				sudoRedisKey(userID, sid),
 				loginFreshRedisKey(userID, sid),
-				"auth:net-bind:"+userID,
-				"auth:sudo:"+userID,
-				"auth:login-fresh:"+userID,
-			)
+				"auth:net-bind:" + userID,
+				"auth:sudo:" + userID,
+				"auth:login-fresh:" + userID,
+			}
+			if sid != "" {
+				delKeys = append(delKeys, "auth:break-glass-sid:"+sid)
+			}
+			_ = store.Del(c.Request.Context(), delKeys...)
 		}
 	}
 
@@ -2715,9 +2794,13 @@ func (h *Handler) clearSessionCookies(c *gin.Context) {
 	})
 }
 
-func (h *Handler) setBreakGlassCookieAndState(c *gin.Context, userID string, isBreakGlass bool) {
+func (h *Handler) setBreakGlassCookieAndState(c *gin.Context, userID, sid string, isBreakGlass bool) {
 	secure := h.isSecureCookie(c)
-	bgKey := "auth:break-glass-exp:" + strings.TrimSpace(userID)
+	cleanUserID := strings.TrimSpace(userID)
+	cleanSID := strings.TrimSpace(sid)
+	bgKey := "auth:break-glass-exp:" + cleanUserID
+	bgSidKey := "auth:break-glass-sid:" + cleanSID
+	store := h.getSudoStore()
 	if isBreakGlass {
 		http.SetCookie(c.Writer, &http.Cookie{
 			Name:     breakGlassCookieName,
@@ -2728,8 +2811,14 @@ func (h *Handler) setBreakGlassCookieAndState(c *gin.Context, userID string, isB
 			Secure:   secure,
 			SameSite: http.SameSiteStrictMode,
 		})
-		if h.rdb != nil && strings.TrimSpace(userID) != "" {
-			_ = h.rdb.Set(c.Request.Context(), bgKey, "1", time.Duration(breakGlassMaxAgeSeconds)*time.Second).Err()
+		if store != nil {
+			if cleanUserID != "" {
+				_ = store.Set(c.Request.Context(), bgKey, "1", time.Duration(breakGlassMaxAgeSeconds)*time.Second)
+			}
+			if cleanSID != "" {
+				hardExpiry := strconv.FormatInt(time.Now().Add(time.Duration(breakGlassMaxAgeSeconds)*time.Second).Unix(), 10)
+				_ = store.Set(c.Request.Context(), bgSidKey, hardExpiry, breakGlassSessionRecordTTL)
+			}
 		}
 	} else {
 		http.SetCookie(c.Writer, &http.Cookie{
@@ -2741,8 +2830,13 @@ func (h *Handler) setBreakGlassCookieAndState(c *gin.Context, userID string, isB
 			Secure:   secure,
 			SameSite: http.SameSiteStrictMode,
 		})
-		if h.rdb != nil && strings.TrimSpace(userID) != "" {
-			_ = h.rdb.Del(c.Request.Context(), bgKey).Err()
+		if store != nil {
+			if cleanUserID != "" {
+				_ = store.Del(c.Request.Context(), bgKey)
+			}
+			if cleanSID != "" {
+				_ = store.Del(c.Request.Context(), bgSidKey)
+			}
 		}
 	}
 }
@@ -2822,23 +2916,17 @@ func joinRoles(roles []string) string {
 }
 
 // ListWorkspaces handles GET /api/v1/auth/workspaces.
-// Returns list of tenant workspaces associated with the authenticated user.
+// Returns list of tenant workspaces associated with the Keycloak-verified authenticated user.
 func (h *Handler) ListWorkspaces(c *gin.Context) {
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" || !strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "message": "Bearer token required"})
-		return
-	}
-	rawToken := strings.TrimSpace(authHeader[7:])
-	claims, err := ParseJWTClaimsFromInternalToken(rawToken)
-	if err != nil || claims == nil || claims.Sub == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_token", "message": "Failed to parse token claims"})
+	caller, status, errCode, errMsg := h.resolveVerifiedSudoCaller(c)
+	if caller == nil {
+		c.JSON(status, gin.H{"error": errCode, "message": errMsg})
 		return
 	}
 
-	workspaces, err := h.repo.GetUserWorkspaces(c.Request.Context(), claims.Sub, claims.Email)
+	workspaces, err := h.repo.GetUserWorkspaces(c.Request.Context(), caller.UserID, caller.Email)
 	if err != nil {
-		logger.Error(c.Request.Context(), "failed to retrieve workspaces", zap.Error(err), zap.String("userId", claims.Sub))
+		logger.Error(c.Request.Context(), "failed to retrieve workspaces", zap.Error(err), zap.String("userId", caller.UserID))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error", "message": "Failed to retrieve user workspaces"})
 		return
 	}
@@ -2851,17 +2939,12 @@ func (h *Handler) ListWorkspaces(c *gin.Context) {
 }
 
 // SwitchContext handles POST /api/v1/auth/switch-context.
-// Validates target workspace membership, updates active workspace, and returns resolved context.
+// Authoritatively verifies the caller via Keycloak userinfo, enforces target tenant IP/geofence
+// policies BEFORE mutating active workspace context, and returns the resolved context.
 func (h *Handler) SwitchContext(c *gin.Context) {
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" || !strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "message": "Bearer token required"})
-		return
-	}
-	rawToken := strings.TrimSpace(authHeader[7:])
-	claims, err := ParseJWTClaimsFromInternalToken(rawToken)
-	if err != nil || claims == nil || claims.Sub == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_token", "message": "Failed to parse token claims"})
+	caller, status, errCode, errMsg := h.resolveVerifiedSudoCaller(c)
+	if caller == nil {
+		c.JSON(status, gin.H{"error": errCode, "message": errMsg})
 		return
 	}
 
@@ -2871,17 +2954,31 @@ func (h *Handler) SwitchContext(c *gin.Context) {
 		return
 	}
 
-	tenantCtx, err := h.repo.SwitchUserContext(c.Request.Context(), claims.Sub, req.TargetOrganizationID)
-	if err != nil {
-		logger.Warn(c.Request.Context(), "context switch rejected", zap.Error(err), zap.String("userId", claims.Sub), zap.String("targetOrgId", req.TargetOrganizationID))
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden", "message": err.Error()})
-		return
+	// Pre-check target workspace membership and enforce IP/Geofence BEFORE mutating active context in DB
+	resolvedRoleName := "member"
+	if workspaces, wsErr := h.repo.GetUserWorkspaces(c.Request.Context(), caller.UserID, caller.Email); wsErr == nil {
+		for _, ws := range workspaces {
+			if strings.EqualFold(ws.OrganizationID, req.TargetOrganizationID) {
+				if strings.TrimSpace(ws.RoleName) != "" {
+					resolvedRoleName = ws.RoleName
+				}
+				if ws.OrganizationSlug != "" {
+					if fullTenantCtx, ctxErr := h.repo.ResolveTenantContext(c.Request.Context(), ws.OrganizationSlug); ctxErr == nil && fullTenantCtx != nil {
+						if !h.enforceTenantIPAndGeofence(c, fullTenantCtx, caller.UserID, resolvedRoleName, "switch_context", false, nil) {
+							return
+						}
+					}
+				}
+				break
+			}
+		}
 	}
 
-	if fullTenantCtx, ctxErr := h.repo.ResolveTenantContext(c.Request.Context(), tenantCtx.Slug); ctxErr == nil && fullTenantCtx != nil {
-		if !h.enforceTenantIPAndGeofence(c, fullTenantCtx, claims.Sub, "member", "switch_context", false, nil) {
-			return
-		}
+	tenantCtx, err := h.repo.SwitchUserContext(c.Request.Context(), caller.UserID, req.TargetOrganizationID)
+	if err != nil {
+		logger.Warn(c.Request.Context(), "context switch rejected", zap.Error(err), zap.String("userId", caller.UserID), zap.String("targetOrgId", req.TargetOrganizationID))
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden", "message": err.Error()})
+		return
 	}
 
 	redirectURL := fmt.Sprintf("https://%s.kdua.net", tenantCtx.Slug)
@@ -2891,7 +2988,7 @@ func (h *Handler) SwitchContext(c *gin.Context) {
 		OrganizationName: tenantCtx.Name,
 		OrganizationSlug: tenantCtx.Slug,
 		CanonicalDomain:  tenantCtx.Slug + ".kdua.net",
-		RoleName:         "admin",
+		RoleName:         resolvedRoleName,
 		RedirectURL:      redirectURL,
 	})
 }

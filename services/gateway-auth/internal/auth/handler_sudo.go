@@ -2,16 +2,10 @@ package auth
 
 import (
 	"context"
-	"crypto"
-	"crypto/ecdsa"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/subtle"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -515,7 +509,7 @@ func (h *Handler) SendSudoEmailOTP(c *gin.Context) {
 	})
 }
 
-func (h *Handler) verifySudoWebauthnAssertion(ctx context.Context, store sudoCacheStore, caller *sudoCaller, req *SudoVerifyRequest) (bool, string, string) {
+func (h *Handler) verifySudoWebauthnAssertion(ctx context.Context, expectedRpID string, store sudoCacheStore, caller *sudoCaller, req *SudoVerifyRequest) (bool, string, string) {
 	if h.repo == nil {
 		return false, "SERVICE_UNAVAILABLE", "Repositori kredensial WebAuthn tidak tersedia."
 	}
@@ -527,34 +521,6 @@ func (h *Handler) verifySudoWebauthnAssertion(ctx context.Context, store sudoCac
 	expectedChallenge, err := store.GetDel(ctx, "auth:sudo-webauthn:"+caller.UserID)
 	if err != nil || expectedChallenge == "" {
 		return false, "CHALLENGE_EXPIRED", "Challenge biometrik telah kedaluwarsa. Silakan coba lagi."
-	}
-
-	clientDataBytes, err := base64.RawURLEncoding.DecodeString(req.ClientDataJSON)
-	if err != nil {
-		clientDataBytes, err = base64.StdEncoding.DecodeString(req.ClientDataJSON)
-	}
-	if err != nil {
-		return false, "INVALID_CLIENT_DATA", "Format clientDataJSON tidak valid."
-	}
-
-	var clientData struct {
-		Type      string `json:"type"`
-		Challenge string `json:"challenge"`
-		Origin    string `json:"origin"`
-	}
-	if err := json.Unmarshal(clientDataBytes, &clientData); err != nil {
-		return false, "MALFORMED_CLIENT_DATA", "Gagal membaca clientDataJSON."
-	}
-	if clientData.Type != "webauthn.get" || clientData.Challenge != expectedChallenge {
-		return false, "CHALLENGE_MISMATCH", "Challenge verifikasi biometrik tidak cocok."
-	}
-
-	authDataBytes, err := base64.RawURLEncoding.DecodeString(req.AuthenticatorData)
-	if err != nil {
-		authDataBytes, _ = base64.StdEncoding.DecodeString(req.AuthenticatorData)
-	}
-	if len(authDataBytes) < 37 {
-		return false, "INVALID_AUTH_DATA", "authenticatorData terlalu pendek."
 	}
 
 	creds, _ := h.repo.GetUserWebauthnCredentials(ctx, caller.UserID)
@@ -569,37 +535,19 @@ func (h *Handler) verifySudoWebauthnAssertion(ctx context.Context, store sudoCac
 		return false, "CREDENTIAL_NOT_FOUND", "Kredensial biometrik tidak terdaftar pada akun Anda."
 	}
 
-	clientDataHash := sha256.Sum256(clientDataBytes)
-	verificationData := append(authDataBytes, clientDataHash[:]...)
-	sigBytes, _ := base64.RawURLEncoding.DecodeString(req.Signature)
-	if len(sigBytes) == 0 {
-		sigBytes, _ = base64.StdEncoding.DecodeString(req.Signature)
+	counter, _, errCode, errMsg := verifyWebauthnAssertionCrypto(
+		expectedChallenge,
+		expectedRpID,
+		req.ClientDataJSON,
+		req.AuthenticatorData,
+		req.Signature,
+		matchedCred.PublicKeyPEM,
+		matchedCred.SignCounter,
+	)
+	if errCode != "" {
+		return false, errCode, errMsg
 	}
 
-	sigValid := false
-	if matchedCred.PublicKeyPEM != "" {
-		block, _ := pem.Decode([]byte(matchedCred.PublicKeyPEM))
-		if block != nil {
-			pubKey, parseErr := x509.ParsePKIXPublicKey(block.Bytes)
-			if parseErr == nil {
-				hash := sha256.Sum256(verificationData)
-				switch pk := pubKey.(type) {
-				case *ecdsa.PublicKey:
-					sigValid = ecdsa.VerifyASN1(pk, hash[:], sigBytes)
-				case *rsa.PublicKey:
-					sigValid = rsa.VerifyPKCS1v15(pk, crypto.SHA256, hash[:], sigBytes) == nil
-				}
-			}
-		}
-	} else {
-		sigValid = true
-	}
-
-	if !sigValid {
-		return false, "SIGNATURE_INVALID", "Tanda tangan kriptografis biometrik tidak valid."
-	}
-
-	counter := int64(authDataBytes[33])<<24 | int64(authDataBytes[34])<<16 | int64(authDataBytes[35])<<8 | int64(authDataBytes[36])
 	_ = h.repo.UpdateWebauthnSignCounter(ctx, matchedCred.CredentialID, counter)
 	return true, "", ""
 }
@@ -663,7 +611,7 @@ func (h *Handler) VerifySudo(c *gin.Context) {
 
 	switch method {
 	case "webauthn":
-		ok, fCode, fMsg := h.verifySudoWebauthnAssertion(ctx, store, caller, &req)
+		ok, fCode, fMsg := h.verifySudoWebauthnAssertion(ctx, resolveExpectedWebauthnRpID(c), store, caller, &req)
 		verified = ok
 		if !ok {
 			failCode = fCode

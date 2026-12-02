@@ -8,6 +8,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AuthControllersSecurityTest {
 
@@ -19,11 +20,11 @@ class AuthControllersSecurityTest {
     }
 
     @Test
-    void oauthGateControllerHasExplicitSecurityMetadata() throws NoSuchMethodException {
-        Method checkMethod = OAuthGateController.class.getDeclaredMethod("checkAndGate", String.class, java.util.Map.class);
-        Method suspensionMethod = OAuthGateController.class.getDeclaredMethod("checkSuspension", String.class, String.class, String.class, jakarta.servlet.http.HttpServletRequest.class);
-
-        assertNotNull(AnnotationUtils.findAnnotation(checkMethod, PreAuthorize.class));
-        assertNotNull(AnnotationUtils.findAnnotation(suspensionMethod, PreAuthorize.class));
+    void legacyOAuthGateControllerMustNotExist() {
+        assertThrows(
+                ClassNotFoundException.class,
+                () -> Class.forName("com.company.ftthgis.api.auth.OAuthGateController"),
+                "Deprecated legacy NextAuth OAuthGateController must remain removed (BUG-SEC-F3-01)"
+        );
     }
 }

@@ -42,6 +42,8 @@ export interface PasskeyRegisterModalProps {
     clientDataJSON: string;
     attestationObject: string;
     deviceName: string;
+    publicKeySpki: string;
+    publicKeyAlgorithm?: number;
   }) => Promise<{ success: boolean; message?: string }>;
   onSuccess: () => void;
 }
@@ -160,12 +162,28 @@ export function PasskeyRegisterModal({
       const clientDataBase64 = bufferToBase64Url(response.clientDataJSON);
       const attestationBase64 = bufferToBase64Url(response.attestationObject);
 
-      // 3. Send verification payload to backend
+      const spkiBuffer =
+        typeof response.getPublicKey === "function" ? response.getPublicKey() : null;
+      if (!spkiBuffer || spkiBuffer.byteLength === 0) {
+        throw new Error(
+          labels?.passkeyUnsupported ||
+            "Your browser did not expose the WebAuthn SPKI public key (getPublicKey). Please use a modern Chrome, Edge, Safari, or Firefox browser."
+        );
+      }
+      const publicKeySpkiBase64 = bufferToBase64Url(spkiBuffer);
+      const publicKeyAlgorithm =
+        typeof response.getPublicKeyAlgorithm === "function"
+          ? response.getPublicKeyAlgorithm()
+          : -7;
+
+      // 3. Send verification payload (including SPKI public key) to backend
       const verifyRes = await onVerify({
         credentialId: rawIdBase64,
         clientDataJSON: clientDataBase64,
         attestationObject: attestationBase64,
         deviceName: deviceName.trim() || detectDefaultDeviceName(),
+        publicKeySpki: publicKeySpkiBase64,
+        publicKeyAlgorithm,
       });
 
       if (!verifyRes.success) {

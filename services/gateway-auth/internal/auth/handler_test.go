@@ -3,8 +3,14 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -580,7 +586,31 @@ func TestMultiTenantWorkspacesAndSwitchContext(t *testing.T) {
 	testJWT := buildTestJWT(map[string]any{
 		"sub":   "user-123",
 		"email": "engineer@k2net.id",
+		"iss":   "https://auth-gis.kdua.net/realms/" + config.TenantSharedRealm,
 	})
+	handler.userinfoVerifier = func(_ context.Context, _ string, bearerToken string) (*sudoUserInfo, error) {
+		if bearerToken != testJWT {
+			return nil, errors.New("invalid token signature")
+		}
+		return &sudoUserInfo{
+			Sub:   "user-123",
+			Email: "engineer@k2net.id",
+		}, nil
+	}
+
+	// 0. Forged unsigned JWT must be rejected 401
+	forgedJWT := buildTestJWT(map[string]any{
+		"sub":   "victim-user-999",
+		"email": "victim@k2net.id",
+		"iss":   "https://auth-gis.kdua.net/realms/" + config.TenantSharedRealm,
+	})
+	reqForged := httptest.NewRequest(http.MethodGet, "/api/v1/auth/workspaces", nil)
+	reqForged.Header.Set("Authorization", "Bearer "+forgedJWT)
+	wForged := httptest.NewRecorder()
+	r.ServeHTTP(wForged, reqForged)
+	if wForged.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for forged JWT on ListWorkspaces, got %d", wForged.Code)
+	}
 
 	// 1. GET /api/v1/auth/workspaces with Bearer token
 	reqList := httptest.NewRequest(http.MethodGet, "/api/v1/auth/workspaces", nil)
@@ -1163,6 +1193,28 @@ func TestDiscoverableWebauthnPasswordlessAndConditionalUI(t *testing.T) {
 	}))
 	defer mockKC.Close()
 
+	// Generate genuine ECDSA P-256 keypair for strict fail-close WebAuthn verification
+	privKey, keyErr := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if keyErr != nil {
+		t.Fatalf("failed generating ECDSA key: %v", keyErr)
+	}
+	spkiBytes, marshalErr := x509.MarshalPKIXPublicKey(&privKey.PublicKey)
+	if marshalErr != nil {
+		t.Fatalf("failed marshaling SPKI public key: %v", marshalErr)
+	}
+	pubKeyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: spkiBytes}))
+
+	signAssertion := func(clientDataBytes, authDataBytes []byte) string {
+		cdHash := sha256.Sum256(clientDataBytes)
+		msg := append(append([]byte{}, authDataBytes...), cdHash[:]...)
+		digest := sha256.Sum256(msg)
+		sig, sigErr := ecdsa.SignASN1(rand.Reader, privKey, digest[:])
+		if sigErr != nil {
+			t.Fatalf("failed signing WebAuthn assertion: %v", sigErr)
+		}
+		return base64.RawURLEncoding.EncodeToString(sig)
+	}
+
 	repo := &mockRepo{
 		tenants: map[string]*TenantContextResponse{
 			"ops": {
@@ -1188,12 +1240,15 @@ func TestDiscoverableWebauthnPasswordlessAndConditionalUI(t *testing.T) {
 				ID:           "cred-row-1",
 				UserID:       "ae6582e2-1fc4-4943-ac31-1b54fc64a106",
 				CredentialID: "dFsa43dufmTnI0nQLfFWZk4vQQHsJ0a-FzwYvMc89zs",
+				PublicKeyPEM: pubKeyPEM,
 				DeviceName:   "Windows Hello",
 			},
 		},
 		credOwners: map[string]*WebauthnCredentialOwner{
 			"dFsa43dufmTnI0nQLfFWZk4vQQHsJ0a-FzwYvMc89zs": {
 				CredentialID:   "dFsa43dufmTnI0nQLfFWZk4vQQHsJ0a-FzwYvMc89zs",
+				PublicKeyPEM:   pubKeyPEM,
+				SignCounter:    10,
 				DeviceName:     "Windows Hello",
 				UserID:         "ae6582e2-1fc4-4943-ac31-1b54fc64a106",
 				Email:          "andiansyah0425@gmail.com",
@@ -1223,6 +1278,7 @@ func TestDiscoverableWebauthnPasswordlessAndConditionalUI(t *testing.T) {
 		Conditional: true,
 	})
 	reqCond := httptest.NewRequest(http.MethodPost, "/api/v1/auth/webauthn/discoverable/challenge", bytes.NewReader(condBody))
+	reqCond.Host = "ops.kdua.net"
 	reqCond.Header.Set("Content-Type", "application/json")
 	reqCond.Header.Set("X-Requested-With", "K2NET-BFF")
 	wCond := httptest.NewRecorder()
@@ -1240,13 +1296,14 @@ func TestDiscoverableWebauthnPasswordlessAndConditionalUI(t *testing.T) {
 		t.Fatalf("expected empty allowCredentials for conditional UI, got %+v", condResp)
 	}
 
-	// 2. Modal Button Click Challenge (conditional: false) -> must return scoped allowCredentials
+	// 2. Modal Button Click Challenge (conditional: false) -> MUST ALSO return empty allowCredentials (anti-enumeration F3-05)
 	modalBody, _ := json.Marshal(WebauthnDiscoverableChallengeRequest{
 		Plane:       "TENANT",
 		TenantSlug:  "ops",
 		Conditional: false,
 	})
 	reqModal := httptest.NewRequest(http.MethodPost, "/api/v1/auth/webauthn/discoverable/challenge", bytes.NewReader(modalBody))
+	reqModal.Host = "ops.kdua.net"
 	reqModal.Header.Set("Content-Type", "application/json")
 	reqModal.Header.Set("X-Requested-With", "K2NET-BFF")
 	wModal := httptest.NewRecorder()
@@ -1257,31 +1314,40 @@ func TestDiscoverableWebauthnPasswordlessAndConditionalUI(t *testing.T) {
 		AllowCredentials []any  `json:"allowCredentials"`
 	}
 	_ = json.Unmarshal(wModal.Body.Bytes(), &modalResp)
-	if len(modalResp.AllowCredentials) != 1 {
-		t.Fatalf("expected 1 scoped allowCredential for modal click, got %d", len(modalResp.AllowCredentials))
+	if len(modalResp.AllowCredentials) != 0 {
+		t.Fatalf("expected 0 allowCredentials for unauthenticated discoverable challenge (anti-enumeration), got %d", len(modalResp.AllowCredentials))
 	}
 
-	// Build valid assertion payload for modalResp
+	// Build valid assertion payload for modalResp with real rpIdHash("kdua.net") and ECDSA signature
 	clientDataJSONBytes, _ := json.Marshal(map[string]any{
 		"type":      "webauthn.get",
 		"challenge": modalResp.Challenge,
 		"origin":    "https://ops.kdua.net",
 	})
+	rpHash := sha256.Sum256([]byte("kdua.net"))
 	authData := make([]byte, 37)
+	copy(authData[:32], rpHash[:])
 	authData[32] = 0x05 // UP (User Present) + UV (User Verified)
-	authData[36] = 48   // counter = 48
+	authData[36] = 48   // counter = 48 (> stored 10)
+
+	crossClientDataBytes, _ := json.Marshal(map[string]any{
+		"type":      "webauthn.get",
+		"challenge": condResp.Challenge,
+		"origin":    "https://system-gis.kdua.net",
+	})
 
 	// 3. Cross-Plane Rejection: TENANT passkey used on PLATFORM Control Plane -> 403 TENANT_ACCESS_DENIED
 	crossPlaneVerify, _ := json.Marshal(WebauthnDiscoverableVerifyRequest{
 		ChallengeID:       condResp.ChallengeID,
 		CredentialID:      "dFsa43dufmTnI0nQLfFWZk4vQQHsJ0a-FzwYvMc89zs",
-		ClientDataJSON:    base64.RawURLEncoding.EncodeToString(bytes.ReplaceAll(clientDataJSONBytes, []byte(modalResp.Challenge), []byte(condResp.Challenge))),
+		ClientDataJSON:    base64.RawURLEncoding.EncodeToString(crossClientDataBytes),
 		AuthenticatorData: base64.RawURLEncoding.EncodeToString(authData),
-		Signature:         base64.RawURLEncoding.EncodeToString([]byte("valid-sig-bytes")),
+		Signature:         signAssertion(crossClientDataBytes, authData),
 		Plane:             "PLATFORM",
 		TenantSlug:        "system",
 	})
 	reqCross := httptest.NewRequest(http.MethodPost, "/api/v1/auth/webauthn/discoverable/verify", bytes.NewReader(crossPlaneVerify))
+	reqCross.Host = "system-gis.kdua.net"
 	reqCross.Header.Set("Content-Type", "application/json")
 	reqCross.Header.Set("X-Requested-With", "K2NET-BFF")
 	wCross := httptest.NewRecorder()
@@ -1296,12 +1362,13 @@ func TestDiscoverableWebauthnPasswordlessAndConditionalUI(t *testing.T) {
 		CredentialID:      "dFsa43dufmTnI0nQLfFWZk4vQQHsJ0a-FzwYvMc89zs",
 		ClientDataJSON:    base64.RawURLEncoding.EncodeToString(clientDataJSONBytes),
 		AuthenticatorData: base64.RawURLEncoding.EncodeToString(authData),
-		Signature:         base64.RawURLEncoding.EncodeToString([]byte("valid-sig-bytes")),
+		Signature:         signAssertion(clientDataJSONBytes, authData),
 		Plane:             "TENANT",
 		TenantSlug:        "ops",
 		RememberMe:        true,
 	})
 	reqVerify := httptest.NewRequest(http.MethodPost, "/api/v1/auth/webauthn/discoverable/verify", bytes.NewReader(validVerify))
+	reqVerify.Host = "ops.kdua.net"
 	reqVerify.Header.Set("Content-Type", "application/json")
 	reqVerify.Header.Set("X-Requested-With", "K2NET-BFF")
 	wVerify := httptest.NewRecorder()

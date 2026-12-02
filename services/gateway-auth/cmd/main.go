@@ -85,10 +85,11 @@ func main() {
 	router.GET("/healthz", handler.HealthCheck)
 	router.GET("/api/v1/health", handler.HealthCheck)
 
-	// Internal mesh config endpoints protected by X-Gateway-Token
+	// Internal mesh config endpoints protected by X-Gateway-Token + Platform/Internal Mesh gate
 	cfgHandler := confighandler.NewConfigHandler("gateway-auth")
 	internalAPI := router.Group("/api/v1")
 	internalAPI.Use(middleware.InternalAuthMiddleware())
+	internalAPI.Use(middleware.RequirePlatformOrInternalMesh())
 	{
 		internalAPI.GET("/config", cfgHandler.GetConfig)
 		internalAPI.POST("/config", cfgHandler.UpdateConfig)
@@ -120,7 +121,7 @@ func main() {
 		authAPI.POST("/refresh", handler.Refresh)
 		authAPI.POST("/logout", handler.Logout)
 		authAPI.POST("/register", mutationLimiter, handler.Register)
-		authAPI.POST("/forgot-password", handler.ForgotPassword)
+		authAPI.POST("/forgot-password", mutationLimiter, handler.ForgotPassword)
 		authAPI.GET("/reset-password/validate", handler.ValidateResetToken)
 		authAPI.POST("/reset-password", mutationLimiter, handler.ResetPassword)
 		authAPI.GET("/activate/validate", handler.ValidateActivationToken)

@@ -313,6 +313,8 @@ export function useAdminMfaHandlers(accessToken: string | null | undefined) {
       clientDataJSON: string;
       attestationObject: string;
       deviceName: string;
+      publicKeySpki: string;
+      publicKeyAlgorithm?: number;
     }) => {
       if (!accessToken) return { success: false, message: "Unauthorized" };
       const res = await httpClient(`${getBackendBaseUrl()}/me/webauthn/register/verify`, {
