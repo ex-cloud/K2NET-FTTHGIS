@@ -217,4 +217,52 @@ public class ComprehensiveControllerSecurityCoverageTest {
                 "Found " + securityViolations.size() + " controller endpoints violating PBAC security standards! See logs above.");
         assertTrue(totalEndpointsChecked > 50, "Should have scanned at least 50 REST endpoints");
     }
+
+    @Test
+    @DisplayName("🛡️ CI Security Gate: Zero Wildcard @CrossOrigin(origins = \"*\") Allowed on Controllers (BUG-SEC-F2-03)")
+    void verifyNoWildcardCrossOriginOnControllers() throws Exception {
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
+
+        List<String> corsViolations = new ArrayList<>();
+
+        for (var beanDef : scanner.findCandidateComponents("com.company.ftthgis")) {
+            Class<?> clazz = Class.forName(beanDef.getBeanClassName());
+            CrossOrigin classCors = AnnotationUtils.findAnnotation(clazz, CrossOrigin.class);
+            if (isWildcardCors(classCors)) {
+                corsViolations.add("❌ [WILDCARD CORS] " + clazz.getSimpleName() + " declares @CrossOrigin with wildcard origin");
+            }
+            for (Method method : clazz.getDeclaredMethods()) {
+                CrossOrigin methodCors = AnnotationUtils.findAnnotation(method, CrossOrigin.class);
+                if (isWildcardCors(methodCors)) {
+                    corsViolations.add("❌ [WILDCARD CORS] " + clazz.getSimpleName() + "." + method.getName() + " declares @CrossOrigin with wildcard origin");
+                }
+            }
+        }
+
+        assertTrue(corsViolations.isEmpty(),
+                "Wildcard @CrossOrigin is forbidden; CORS must be centrally governed by SecurityConfig & Kong. Violations: " + corsViolations);
+    }
+
+    private static boolean isWildcardCors(CrossOrigin cors) {
+        if (cors == null) {
+            return false;
+        }
+        String[] origins = cors.origins();
+        String[] patterns = cors.originPatterns();
+        if (origins.length == 0 && patterns.length == 0) {
+            return true; // Bare @CrossOrigin defaults to "*"
+        }
+        for (String o : origins) {
+            if ("*".equals(o.trim())) {
+                return true;
+            }
+        }
+        for (String p : patterns) {
+            if ("*".equals(p.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
