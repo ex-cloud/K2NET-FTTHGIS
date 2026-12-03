@@ -19,6 +19,7 @@ public class ImpersonationExchangeCache implements Serializable {
     private String targetTenantSlug;
     private String targetTenantName;
     private String accessToken;
+    private String relaySecret;
     private long expiresInSeconds;
     private String expiresAt;
 }

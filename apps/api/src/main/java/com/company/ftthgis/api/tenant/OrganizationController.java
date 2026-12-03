@@ -63,7 +63,7 @@ public class OrganizationController {
     }
 
     @PostMapping("/{slug}/invitations")
-    @PreAuthorize("hasRole('super_admin') or @tenantSecurity.hasEffectivePermission('members.invite')")
+    @PreAuthorize("hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('members.invite'))")
     public ResponseEntity<com.company.ftthgis.api.tenant.dto.OrganizationMemberDto> inviteMemberAlias(
             @PathVariable String slug,
             @jakarta.validation.Valid @RequestBody com.company.ftthgis.api.tenant.dto.InviteMemberRequest request,
@@ -214,13 +214,13 @@ public class OrganizationController {
     }
 
     @GetMapping("/{idOrSlug}/export-backup")
-    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or @tenantSecurity.isOwner(#idOrSlug)")
+    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#idOrSlug) and (@tenantSecurity.hasEffectivePermission('organizations.update') or @tenantSecurity.hasEffectivePermission('network.manage')))")
     public ResponseEntity<java.util.Map<String, Object>> exportBackup(@PathVariable String idOrSlug) {
         return ResponseEntity.ok(organizationService.exportTenantBackup(idOrSlug));
     }
 
     @GetMapping("/{idOrSlug}/spatial-export")
-    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or @tenantSecurity.isOwner(#idOrSlug)")
+    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#idOrSlug) and (@tenantSecurity.hasEffectivePermission('organizations.update') or @tenantSecurity.hasEffectivePermission('network.manage')))")
     public ResponseEntity<?> exportSpatial(
             @PathVariable String idOrSlug,
             @RequestParam(defaultValue = "geojson") String format
@@ -242,7 +242,7 @@ public class OrganizationController {
     }
 
     @GetMapping("/{idOrSlug}/snapshots")
-    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or @tenantSecurity.isOwner(#idOrSlug)")
+    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#idOrSlug) and (@tenantSecurity.hasEffectivePermission('organizations.update') or @tenantSecurity.hasEffectivePermission('network.manage')))")
     public ResponseEntity<List<java.util.Map<String, Object>>> getSnapshots(@PathVariable String idOrSlug) {
         return ResponseEntity.ok(organizationService.getTenantSnapshots(idOrSlug));
     }

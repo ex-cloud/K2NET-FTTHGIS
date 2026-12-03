@@ -126,6 +126,14 @@ public class FileController {
             if (rawFolder.contains(",")) {
                 rawFolder = rawFolder.split(",")[0].trim();
             }
+            // Path traversal guard (BUG-SEC-F4-12)
+            if (rawFolder.contains("..") || rawFolder.contains("\\") || rawFolder.startsWith("/")) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "INVALID_FOLDER_PATH",
+                        "message", "Folder path contains illegal traversal characters."
+                ));
+            }
+            rawFolder = rawFolder.replaceAll("/+", "/");
 
             String bucket = "tenant-assets";
             boolean isPublicContent = rawFolder.startsWith("public") || rawFolder.startsWith("tasks/public") || rawFolder.contains("branding");
@@ -133,16 +141,33 @@ public class FileController {
                 bucket = "public-contents";
             }
 
-            // --- Multi-Tenant Context Resolution & Sandboxing ---
+            // --- Multi-Tenant Context Resolution & Sandboxing (BUG-SEC-F4-12) ---
+            org.springframework.security.core.Authentication auth =
+                    org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            boolean isPlatformAdmin = auth != null && auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt
+                    && jwt.getIssuer() != null
+                    && (jwt.getIssuer().toString().endsWith("/realms/ftth-realm") || jwt.getIssuer().toString().endsWith("/realms/master"))
+                    && auth.getAuthorities().stream().anyMatch(a ->
+                            "ROLE_super_admin".equalsIgnoreCase(a.getAuthority())
+                            || "system.organizations.manage".equalsIgnoreCase(a.getAuthority())
+                            || "system.documents.manage".equalsIgnoreCase(a.getAuthority()));
+
             UUID orgId = OrganizationContext.getOrganizationId();
             Organization org = null;
             if (orgId != null) {
                 org = organizationRepository.findById(orgId).orElse(null);
-            } else if (tenant != null && !tenant.isBlank()) {
-                org = organizationRepository.findBySlug(tenant).orElse(null);
+            } else if (isPlatformAdmin && tenant != null && !tenant.isBlank()) {
+                org = organizationRepository.findBySlug(tenant.trim()).orElse(null);
+            } else if (!isPlatformAdmin) {
+                return ResponseEntity.status(403).body(Map.of(
+                        "error", "TENANT_CONTEXT_REQUIRED",
+                        "message", "Active tenant organization context is required to upload files."
+                ));
             }
 
-            String effectiveTenantSlug = (org != null && org.getSlug() != null) ? org.getSlug() : (tenant != null ? tenant : "default");
+            String effectiveTenantSlug = (org != null && org.getSlug() != null)
+                    ? org.getSlug()
+                    : (isPlatformAdmin && tenant != null && !tenant.isBlank() ? tenant.trim() : "platform");
 
             // --- Storage Quota Enforcement (PKG_BOOSTER_STORAGE_50 Aware) ---
             if ("tenant-assets".equals(bucket) && org != null && projectQuotaService != null) {
@@ -225,7 +250,7 @@ public class FileController {
 
 
     @PostMapping("/init-tenant-vault")
-    @PreAuthorize("hasAnyAuthority('system.tenants.create', 'organizations.create', 'organizations.update', 'ROLE_super_admin', 'super_admin')")
+    @PreAuthorize("hasAnyAuthority('system.tenants.create', 'system.organizations.manage', 'ROLE_super_admin', 'super_admin') or (@tenantSecurity.isOwner(#request['slug']) and hasAuthority('organizations.update'))")
     public ResponseEntity<?> initTenantVault(@RequestBody Map<String, String> request) {
         String slug = request.get("slug");
         if (slug == null || slug.isBlank()) {

@@ -17,6 +17,9 @@ import java.util.Map;
 @Slf4j
 public class AuthController {
 
+    private static final String INTERACTIVE_JWT_ONLY =
+            "isAuthenticated() and !hasAuthority('ROLE_API_CLIENT') and !hasAuthority('ROLE_PAT_CLIENT') and !hasAuthority('ROLE_SCOPED_CLIENT')";
+
     private final KeycloakService keycloakService;
     private final com.company.ftthgis.service.auth.StreamTicketService streamTicketService;
 
@@ -25,7 +28,7 @@ public class AuthController {
      * Prevents long-lived JWTs from leaking into HTTP proxy/access logs as query strings.
      */
     @PostMapping("/stream-ticket")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<?> createStreamTicket(
             @AuthenticationPrincipal Jwt jwt,
             jakarta.servlet.http.HttpServletRequest request) {
@@ -52,7 +55,7 @@ public class AuthController {
      * Verifies the current user's password before sensitive operations.
      */
     @PostMapping("/verify-password")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<?> verifyPassword(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody Map<String, String> request) {

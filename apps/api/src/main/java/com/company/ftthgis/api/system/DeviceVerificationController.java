@@ -23,11 +23,14 @@ import java.util.stream.Collectors;
 @Slf4j
 public class DeviceVerificationController {
 
+    private static final String INTERACTIVE_JWT_ONLY =
+            "isAuthenticated() and !hasAuthority('ROLE_API_CLIENT') and !hasAuthority('ROLE_PAT_CLIENT') and !hasAuthority('ROLE_SCOPED_CLIENT')";
+
     private final DeviceVerificationService deviceVerificationService;
     private final UserDeviceRepository userDeviceRepository;
 
     @GetMapping("/status")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<?> getDeviceStatus(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = "X-Device-Fingerprint", required = false) String fingerprint) {
@@ -47,7 +50,7 @@ public class DeviceVerificationController {
     }
 
     @PostMapping("/request-otp")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @Deprecated(since = "Phase 5E")
     public ResponseEntity<?> requestOtp(
             @AuthenticationPrincipal Jwt jwt,
@@ -61,7 +64,7 @@ public class DeviceVerificationController {
     }
 
     @PostMapping("/verify")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     @Deprecated(since = "Phase 5E")
     public ResponseEntity<?> verifyOtp(
             @AuthenticationPrincipal Jwt jwt,
@@ -76,7 +79,7 @@ public class DeviceVerificationController {
     }
 
     @GetMapping("/my-devices")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<List<UserDeviceDto>> getMyDevices(@AuthenticationPrincipal Jwt jwt) {
         UUID userId = UUID.fromString(jwt.getSubject());
         List<UserDevice> devices = userDeviceRepository.findAllByUserId(userId);
@@ -98,7 +101,7 @@ public class DeviceVerificationController {
     }
 
     @DeleteMapping("/my-devices/{deviceId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<?> revokeDevice(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable Long deviceId) {
@@ -116,7 +119,7 @@ public class DeviceVerificationController {
     }
 
     @PostMapping("/trust-current")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<?> trustCurrentDevice(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody TrustDevicePayload payload,

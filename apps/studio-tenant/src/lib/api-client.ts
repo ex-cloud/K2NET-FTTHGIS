@@ -3,6 +3,7 @@ import { isSudoRequiredPayload, requestSudoElevation } from "@k2net/auth/client"
 
 let activeToken: string | null = null;
 let activeImpersonationSessionId: string | null = null;
+let activeImpersonationRelayToken: string | null = null;
 
 export function setApiAuthToken(token: string | null) {
   activeToken = token;
@@ -55,6 +56,26 @@ export function getImpersonationSessionId(): string | null {
   return activeImpersonationSessionId;
 }
 
+export function setImpersonationRelayToken(relayToken: string | null) {
+  activeImpersonationRelayToken = relayToken;
+  if (typeof window !== "undefined") {
+    if (relayToken) {
+      sessionStorage.setItem("k2net_impersonation_relay_token", relayToken);
+    } else {
+      sessionStorage.removeItem("k2net_impersonation_relay_token");
+    }
+    localStorage.removeItem("k2net_impersonation_relay_token");
+  }
+}
+
+export function getImpersonationRelayToken(): string | null {
+  if (!activeImpersonationRelayToken && typeof window !== "undefined") {
+    activeImpersonationRelayToken = sessionStorage.getItem("k2net_impersonation_relay_token");
+    localStorage.removeItem("k2net_impersonation_relay_token");
+  }
+  return activeImpersonationRelayToken;
+}
+
 // Single-flight promise lock for impersonation token refreshing
 let refreshingPromise: Promise<string | null> | null = null;
 
@@ -72,12 +93,22 @@ export async function refreshImpersonationToken(): Promise<string | null> {
 
   refreshingPromise = (async () => {
     try {
+      const relayToken = getImpersonationRelayToken();
+      const currentToken = getApiAuthToken();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "X-Impersonation-Session-Id": sessionId,
+      };
+      if (relayToken) {
+        headers["X-Impersonation-Relay-Token"] = relayToken;
+      }
+      if (currentToken) {
+        headers["Authorization"] = `Bearer ${currentToken}`;
+      }
+
       const res = await fetch("/api/v1/system/impersonate/refresh-token", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Impersonation-Session-Id": sessionId,
-        },
+        headers,
       });
 
       if (res.ok) {

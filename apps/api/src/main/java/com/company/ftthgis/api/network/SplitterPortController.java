@@ -18,13 +18,13 @@ public class SplitterPortController {
     private final SplitterPortService portService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessNode(#nodeId, 'network.view')")
     public ResponseEntity<List<SplitterPortDto>> getPortsByNode(@PathVariable UUID nodeId) {
         return ResponseEntity.ok(portService.getPortsByNodeId(nodeId));
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessNode(#nodeId, 'network.view')")
     public ResponseEntity<SplitterPortService.PortSummary> getPortSummary(@PathVariable UUID nodeId) {
         return ResponseEntity.ok(portService.getPortSummary(nodeId));
     }
@@ -43,7 +43,7 @@ public class SplitterPortController {
             @PathVariable UUID nodeId,
             @PathVariable UUID portId,
             @RequestBody SplitterPortDto dto) {
-        return ResponseEntity.ok(portService.updatePort(portId, dto));
+        return ResponseEntity.ok(portService.updatePort(nodeId, portId, dto));
     }
 
     @DeleteMapping("/{portId}")
@@ -51,7 +51,7 @@ public class SplitterPortController {
     public ResponseEntity<Void> deletePort(
             @PathVariable UUID nodeId,
             @PathVariable UUID portId) {
-        portService.deletePort(portId);
+        portService.deletePort(nodeId, portId);
         return ResponseEntity.noContent().build();
     }
 

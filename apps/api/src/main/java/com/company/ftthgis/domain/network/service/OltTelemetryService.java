@@ -25,17 +25,40 @@ public class OltTelemetryService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
     private static final String REDIS_STATUS_PREFIX = "device:status:";
 
     @Transactional(readOnly = true)
     public OltTelemetryStatusDto getOltTelemetryStatus(String identifier) {
         OLT olt = findOltByIdentifier(identifier);
+        assertCanViewOlt(olt);
         return buildTelemetryDto(olt);
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getOltTelemetrySummary() {
-        List<OLT> allOlts = oltRepository.findAll();
+        boolean isPlatformAdmin = spatialSecurityEvaluator != null && spatialSecurityEvaluator.isCurrentUserPlatformAdmin();
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        String callerProjectId = com.company.ftthgis.config.tenant.TenantContext.getTenantId();
+
+        if (!isPlatformAdmin && callerOrgId == null && (callerProjectId == null || callerProjectId.isBlank())) {
+            throw new org.springframework.security.access.AccessDeniedException("Tenant context is required for OLT telemetry summary.");
+        }
+
+        List<OLT> allOlts = oltRepository.findAll().stream()
+                .filter(olt -> {
+                    if (isPlatformAdmin) return true;
+                    if (callerProjectId != null && !callerProjectId.isBlank()) {
+                        return olt.getProject() != null && callerProjectId.equals(olt.getProject().getId().toString());
+                    }
+                    UUID oltOrgId = olt.getOrganizationIdValue() != null
+                            ? olt.getOrganizationIdValue()
+                            : (olt.getProject() != null && olt.getProject().getOrganization() != null ? olt.getProject().getOrganization().getId() : null);
+                    return callerOrgId.equals(oltOrgId);
+                })
+                .toList();
         int total = allOlts.size();
         int online = 0;
         int activeOnts = 0;
@@ -60,6 +83,22 @@ public class OltTelemetryService {
         summary.put("polledAt", Instant.now().toString());
 
         return summary;
+    }
+
+    private void assertCanViewOlt(OLT olt) {
+        if (spatialSecurityEvaluator != null && spatialSecurityEvaluator.isCurrentUserPlatformAdmin()) {
+            return;
+        }
+        if (spatialSecurityEvaluator != null && olt.getId() != null && !spatialSecurityEvaluator.canAccessNode(olt.getId(), "network.view")) {
+            throw new org.springframework.security.access.AccessDeniedException("You do not have access to OLT: " + olt.getCode());
+        }
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        UUID oltOrgId = olt.getOrganizationIdValue() != null
+                ? olt.getOrganizationIdValue()
+                : (olt.getProject() != null && olt.getProject().getOrganization() != null ? olt.getProject().getOrganization().getId() : null);
+        if (callerOrgId != null && oltOrgId != null && !callerOrgId.equals(oltOrgId)) {
+            throw new org.springframework.security.access.AccessDeniedException("Cross-tenant OLT telemetry access denied.");
+        }
     }
 
     private OLT findOltByIdentifier(String identifier) {

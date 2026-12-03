@@ -51,9 +51,10 @@ public class AnalyticsService {
         
         // Use repo method for project-specific customer count
         long totalCustomers = customerRepository.countByProjectId(projectId);
-        // Users are currently global in the system auth, but we could filter by project assignment if needed.
-        // For now, keep totalUsers as is or filter if Project has user relations.
-        long totalUsers = userRepository.count(); 
+        // Scope user count strictly to the project's owning organization (BUG-SEC-F4-07)
+        long totalUsers = projectRepository.findById(projectId)
+                .map(p -> p.getOrganization() != null ? userRepository.countByOrganizationId(p.getOrganization().getId()) : 0L)
+                .orElse(0L);
 
         double uptime = totalNodes > 0 ? ((double) activeNodes / totalNodes) * 100 : 100.0;
 

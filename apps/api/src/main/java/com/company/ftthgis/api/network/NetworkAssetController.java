@@ -45,6 +45,7 @@ public class NetworkAssetController {
             @RequestParam String targetCode,
             @RequestParam String targetType,
             @RequestParam(required = false, defaultValue = "FIBERCUT") String reason) {
+        networkAssetService.assertCanAccessAssetByCode(targetType, targetCode, "network.manage");
         return ResponseEntity.ok(whatsAppOutageNotificationService.notifyOutageForAsset(targetCode, targetType, reason));
     }
 
@@ -104,9 +105,11 @@ public class NetworkAssetController {
             @PathVariable String code) {
         try {
             return ResponseEntity.ok(networkAssetService.runDiagnostics(type, code));
+        } catch (org.springframework.security.access.AccessDeniedException ade) {
+            throw ade;
         } catch (Exception e) {
             log.error("CRITICAL: Diagnostics failed for {} - {}", code, e.getMessage(), e);
-            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(500).body(Map.of("error", "Diagnostics execution failed."));
         }
     }
 

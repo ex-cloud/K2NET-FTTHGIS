@@ -15,6 +15,7 @@ import java.util.UUID;
 public class ImpersonationExchangeResponse {
     private UUID sessionId;
     private String token;
+    private String relaySecret;
     private UUID targetTenantId;
     private String targetTenantSlug;
     private String targetTenantName;

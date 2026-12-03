@@ -24,10 +24,13 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class UserWorkspaceController {
 
+    private static final String INTERACTIVE_JWT_ONLY =
+            "isAuthenticated() and !hasAuthority('ROLE_API_CLIENT') and !hasAuthority('ROLE_PAT_CLIENT') and !hasAuthority('ROLE_SCOPED_CLIENT')";
+
     private final OrganizationMemberService memberService;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<List<UserWorkspaceDto>> listMyWorkspaces(@AuthenticationPrincipal Jwt jwt) {
         if (jwt == null || jwt.getSubject() == null) {
             return ResponseEntity.status(401).build();
@@ -37,7 +40,7 @@ public class UserWorkspaceController {
     }
 
     @PostMapping("/switch-context")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
     public ResponseEntity<SwitchContextResponse> switchContext(
             @Valid @RequestBody SwitchContextRequest request,
             @AuthenticationPrincipal Jwt jwt) {

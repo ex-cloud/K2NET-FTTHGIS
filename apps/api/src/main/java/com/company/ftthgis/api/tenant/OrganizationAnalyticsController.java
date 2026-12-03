@@ -16,7 +16,7 @@ public class OrganizationAnalyticsController {
     private final OrganizationAnalyticsService analyticsService;
 
     @GetMapping("/analytics/all-stats")
-    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or hasAuthority('orgs.view') or hasAuthority('organizations.view')")
+    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or hasAuthority('orgs.view')")
     public ResponseEntity<Map<String, Map<String, Object>>> getAllStats() {
         try {
             return ResponseEntity.ok(analyticsService.getAllOrganizationsStats());
@@ -36,7 +36,7 @@ public class OrganizationAnalyticsController {
     }
 
     @GetMapping("/{slug}/devices")
-    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or @tenantSecurity.isOwner(#slug) or @tenantSecurity.hasEffectivePermission('network.view')")
+    @PreAuthorize("hasAuthority('system.organizations.view') or hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('network.view'))")
     public ResponseEntity<java.util.List<Map<String, Object>>> getDevices(@PathVariable String slug) {
         try {
             return ResponseEntity.ok(analyticsService.getOrganizationDevices(slug));
@@ -46,7 +46,7 @@ public class OrganizationAnalyticsController {
     }
 
     @GetMapping("/{slug}/audit-events")
-    @PreAuthorize("hasAuthority('system.audit.view') or hasAuthority('system.organizations.view') or @tenantSecurity.isOwner(#slug)")
+    @PreAuthorize("hasAuthority('system.audit.view') or hasAuthority('system.organizations.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view'))")
     public ResponseEntity<java.util.List<Map<String, Object>>> getAuditEvents(
             @PathVariable String slug,
             @RequestParam(defaultValue = "50") int limit

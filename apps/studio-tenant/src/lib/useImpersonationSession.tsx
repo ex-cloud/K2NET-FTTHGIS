@@ -3,8 +3,11 @@ import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import {
   setApiAuthToken,
+  getApiAuthToken,
   setImpersonationSessionId,
   getImpersonationSessionId,
+  setImpersonationRelayToken,
+  getImpersonationRelayToken,
   refreshImpersonationToken,
 } from "./api-client";
 
@@ -153,6 +156,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
       localStorage.removeItem("k2net_impersonation_token");
       sessionStorage.removeItem("k2net_impersonation_session_id");
       localStorage.removeItem("k2net_impersonation_session_id");
+      setImpersonationRelayToken(null);
     }
 
     if (refreshTimeoutRef.current) {
@@ -209,12 +213,18 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
 
     refreshTimeoutRef.current = setTimeout(async () => {
       try {
+        const relayToken = getImpersonationRelayToken();
+        const currentToken = getApiAuthToken();
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          "X-Impersonation-Session-Id": activeSessionId,
+        };
+        if (relayToken) headers["X-Impersonation-Relay-Token"] = relayToken;
+        if (currentToken) headers["Authorization"] = `Bearer ${currentToken}`;
+
         const res = await fetch("/api/v1/system/impersonate/refresh-token", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Impersonation-Session-Id": activeSessionId,
-          },
+          headers,
         });
 
         if (res.ok) {
@@ -235,10 +245,16 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
 
   const pollStatus = React.useCallback(async (activeSessionId: string): Promise<boolean> => {
     try {
+      const relayToken = getImpersonationRelayToken();
+      const currentToken = getApiAuthToken();
+      const headers: Record<string, string> = {
+        "X-Impersonation-Session-Id": activeSessionId,
+      };
+      if (relayToken) headers["X-Impersonation-Relay-Token"] = relayToken;
+      if (currentToken) headers["Authorization"] = `Bearer ${currentToken}`;
+
       const res = await fetch("/api/v1/system/impersonate/status", {
-        headers: {
-          "X-Impersonation-Session-Id": activeSessionId,
-        },
+        headers,
       });
 
       if (!res.ok) {
@@ -300,6 +316,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
           const {
             sessionId: newSessionId,
             token,
+            relaySecret,
             targetTenantName: name,
             targetTenantSlug: slug,
             expiresInSeconds = 1800,
@@ -308,6 +325,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
 
           setApiAuthToken(token);
           setImpersonationSessionId(newSessionId);
+          setImpersonationRelayToken(relaySecret || null);
 
           const meta: ImpersonationMetadata = {
             sessionId: newSessionId,
@@ -407,12 +425,18 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
     setIsExiting(true);
 
     try {
+      const relayToken = getImpersonationRelayToken();
+      const currentToken = getApiAuthToken();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "X-Impersonation-Session-Id": sessionId,
+      };
+      if (relayToken) headers["X-Impersonation-Relay-Token"] = relayToken;
+      if (currentToken) headers["Authorization"] = `Bearer ${currentToken}`;
+
       const res = await fetch("/api/v1/system/impersonate/exit", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Impersonation-Session-Id": sessionId,
-        },
+        headers,
       });
 
       if (res.ok) {

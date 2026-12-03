@@ -19,5 +19,6 @@ public class ImpersonationSessionCache implements Serializable {
     private String targetTenantSlug;
     private String targetTenantName;
     private String refreshToken;
+    private String relaySecretHash;
     private String expiresAt;
 }

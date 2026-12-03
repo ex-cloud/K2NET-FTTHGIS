@@ -669,6 +669,7 @@ plugins:
         - X-Project-ID
         - X-Tenant-Slug
         - X-Impersonation-Session-Id
+        - X-Impersonation-Relay-Token
       exposed_headers:
         - X-Auth-Token
         - X-K2NET-IP-Policy-Shadow

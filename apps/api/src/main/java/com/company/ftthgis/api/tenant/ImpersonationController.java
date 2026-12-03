@@ -80,26 +80,30 @@ public class ImpersonationController {
      */
     @PostMapping("/api/v1/system/impersonate/refresh-token")
     public ResponseEntity<ImpersonationRefreshResponse> refresh(
-            @RequestHeader("X-Impersonation-Session-Id") UUID sessionId) {
+            @RequestHeader("X-Impersonation-Session-Id") UUID sessionId,
+            @RequestHeader(value = "X-Impersonation-Relay-Token", required = false) String relayToken,
+            @AuthenticationPrincipal(errorOnInvalidType = false) Jwt jwt) {
 
+        UUID callerUserId = (jwt != null && jwt.getSubject() != null) ? UUID.fromString(jwt.getSubject()) : null;
         log.debug("🛡️ [ImpersonationController] Request refresh token for session: {}", sessionId);
-        ImpersonationRefreshResponse response = impersonationService.refreshToken(sessionId);
+        ImpersonationRefreshResponse response = impersonationService.refreshToken(sessionId, relayToken, callerUserId);
         return ResponseEntity.ok(response);
     }
 
     /**
      * Mengakhiri sesi impersonasi yang sedang aktif.
-     * Hanya Super Admin pembuat sesi yang dapat mengakhiri sesi miliknya.
+     * Hanya Super Admin pembuat sesi atau pemegang relaySecret sesi yang sah yang dapat mengakhiri sesi ini.
      */
     @PostMapping("/api/v1/system/impersonate/exit")
     public ResponseEntity<?> exit(
             @RequestHeader("X-Impersonation-Session-Id") UUID sessionId,
+            @RequestHeader(value = "X-Impersonation-Relay-Token", required = false) String relayToken,
             @AuthenticationPrincipal(errorOnInvalidType = false) Jwt jwt) {
 
         UUID callerUserId = (jwt != null && jwt.getSubject() != null) ? UUID.fromString(jwt.getSubject()) : null;
         log.info("🛡️ [ImpersonationController] Request exit session: sessionId={}, caller={}", sessionId, callerUserId);
 
-        impersonationService.exitSession(sessionId, callerUserId);
+        impersonationService.exitSession(sessionId, callerUserId, relayToken);
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "Sesi impersonasi berhasil diakhiri."
@@ -139,7 +143,9 @@ public class ImpersonationController {
      */
     @GetMapping("/api/v1/system/impersonate/status")
     public ResponseEntity<ImpersonationStatusResponse> status(
-            @RequestHeader(value = "X-Impersonation-Session-Id", required = false) UUID sessionId) {
+            @RequestHeader(value = "X-Impersonation-Session-Id", required = false) UUID sessionId,
+            @RequestHeader(value = "X-Impersonation-Relay-Token", required = false) String relayToken,
+            @AuthenticationPrincipal(errorOnInvalidType = false) Jwt jwt) {
 
         if (sessionId == null) {
             return ResponseEntity.ok(ImpersonationStatusResponse.builder()
@@ -148,7 +154,8 @@ public class ImpersonationController {
                     .build());
         }
 
-        ImpersonationStatusResponse response = impersonationService.getStatus(sessionId);
+        UUID callerUserId = (jwt != null && jwt.getSubject() != null) ? UUID.fromString(jwt.getSubject()) : null;
+        ImpersonationStatusResponse response = impersonationService.getStatus(sessionId, relayToken, callerUserId);
         return ResponseEntity.ok(response);
     }
 

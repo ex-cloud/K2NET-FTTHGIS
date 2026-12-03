@@ -16,7 +16,7 @@ public class BOQController {
     private final BOQService boqService;
 
     @GetMapping("/{projectId}")
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("hasAuthority('network.view') and @tenantSecurity.canAccessProject(#projectId)")
     public ResponseEntity<?> getProjectBOQ(@PathVariable UUID projectId) {
         return ResponseEntity.ok(boqService.generateProjectBOQ(projectId));
     }

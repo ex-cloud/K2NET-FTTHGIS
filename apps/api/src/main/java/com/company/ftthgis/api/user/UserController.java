@@ -110,17 +110,24 @@ public class UserController {
     }
 
     @PostMapping("/{id}/reset-password")
-    @PreAuthorize("hasRole('super_admin') or hasRole('admin')")
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('system.users.manage') or @tenantSecurity.hasEffectivePermission('users.manage')")
     public org.springframework.http.ResponseEntity<?> resetPassword(
             @PathVariable UUID id,
             @RequestBody ResetPasswordRequest request,
             @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
         try {
             userService.resetPassword(id, request.newPassword(), request.temporary(), jwt.getSubject());
             return org.springframework.http.ResponseEntity.ok().build();
+        } catch (org.springframework.security.access.AccessDeniedException ade) {
+            throw ade;
         } catch (Exception e) {
-            e.printStackTrace();
-            return org.springframework.http.ResponseEntity.internalServerError().body(e.getMessage());
+            return org.springframework.http.ResponseEntity.internalServerError().body(Map.of(
+                    "error", "PASSWORD_RESET_FAILED",
+                    "message", "Failed to reset user password."
+            ));
         }
     }
 

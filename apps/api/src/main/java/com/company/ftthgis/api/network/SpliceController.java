@@ -18,7 +18,7 @@ public class SpliceController {
     private final FiberSpliceService spliceService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessNode(#nodeId, 'network.view')")
     public ResponseEntity<List<FiberSpliceDto>> getSplicesByNode(
             @RequestParam UUID nodeId) {
         return ResponseEntity.ok(spliceService.getSplicesByNodeId(nodeId));

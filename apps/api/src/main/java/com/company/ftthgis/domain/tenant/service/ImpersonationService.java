@@ -121,10 +121,12 @@ public class ImpersonationService {
 
         session = impersonationSessionRepository.save(session);
 
-        // 5. Generate one-time exchange code (64-char hex)
+        // 5. Generate one-time exchange code (64-char hex) and session-bound cryptographic relay secret (BUG-SEC-F4-11)
         String exchangeCode = generateSecureHex(32);
+        String relaySecret = generateSecureHex(32);
+        String relaySecretHash = sha256Hex(relaySecret);
 
-        // 6. Simpan sesi ke Redis
+        // 6. Simpan sesi ke Redis (hanya simpan hash SHA-256 relaySecret, bukan plaintext)
         ImpersonationSessionCache sessionCache = ImpersonationSessionCache.builder()
                 .sessionId(session.getId())
                 .actorId(actor.getId())
@@ -132,6 +134,7 @@ public class ImpersonationService {
                 .targetTenantSlug(targetOrg.getSlug())
                 .targetTenantName(targetOrg.getName())
                 .refreshToken(request.getRefreshToken())
+                .relaySecretHash(relaySecretHash)
                 .expiresAt(expiresAt.toString())
                 .build();
 
@@ -150,6 +153,7 @@ public class ImpersonationService {
                 .targetTenantSlug(targetOrg.getSlug())
                 .targetTenantName(targetOrg.getName())
                 .accessToken(jwt.getTokenValue())
+                .relaySecret(relaySecret)
                 .expiresInSeconds(SESSION_TTL_SECONDS)
                 .expiresAt(expiresAt.toString())
                 .build();
@@ -220,13 +224,24 @@ public class ImpersonationService {
         Organization targetOrg = session.getTargetOrganization();
         String exchangeCode = generateSecureHex(32);
         String exchangeKey = EXCHANGE_CACHE_PREFIX + exchangeCode;
+        String rotatedRelaySecret = generateSecureHex(32);
 
         long remainingSeconds = Math.max(Duration.between(Instant.now(), session.getExpiresAt()).toSeconds(), 0);
+
+        // Rotate relaySecretHash in active session cache when reopening tab (BUG-SEC-F4-11)
+        String sessionKey = SESSION_CACHE_PREFIX + session.getId();
+        Object existingCached = redisTemplate.opsForValue().get(sessionKey);
+        if (existingCached != null && remainingSeconds > 0) {
+            ImpersonationSessionCache sessionCache = objectMapper.convertValue(existingCached, ImpersonationSessionCache.class);
+            sessionCache.setRelaySecretHash(sha256Hex(rotatedRelaySecret));
+            redisTemplate.opsForValue().set(sessionKey, sessionCache, remainingSeconds, TimeUnit.SECONDS);
+        }
 
         ImpersonationExchangeCache exchangeCache = ImpersonationExchangeCache.builder()
                 .sessionId(session.getId())
                 .actorId(actorUserId)
                 .accessToken(jwt.getTokenValue())
+                .relaySecret(rotatedRelaySecret)
                 .targetTenantId(targetOrg.getId())
                 .targetTenantSlug(targetOrg.getSlug())
                 .targetTenantName(targetOrg.getName())
@@ -267,6 +282,7 @@ public class ImpersonationService {
         return ImpersonationExchangeResponse.builder()
                 .sessionId(cache.getSessionId())
                 .token(cache.getAccessToken())
+                .relaySecret(cache.getRelaySecret())
                 .targetTenantId(cache.getTargetTenantId())
                 .targetTenantSlug(cache.getTargetTenantSlug())
                 .targetTenantName(cache.getTargetTenantName())
@@ -275,13 +291,44 @@ public class ImpersonationService {
                 .build();
     }
 
+    private void assertValidRelayOrActor(UUID expectedActorId, String expectedRelayHash, UUID callerUserId, String suppliedRelayToken) {
+        if (callerUserId != null && expectedActorId != null && expectedActorId.equals(callerUserId)) {
+            return;
+        }
+        if (suppliedRelayToken != null && !suppliedRelayToken.isBlank()
+                && expectedRelayHash != null && !expectedRelayHash.isBlank()) {
+            String suppliedHash = sha256Hex(suppliedRelayToken.trim());
+            if (java.security.MessageDigest.isEqual(
+                    suppliedHash.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    expectedRelayHash.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                return;
+            }
+        }
+        throw new org.springframework.security.access.AccessDeniedException(
+                "Akses ditolak: token relay impersonasi atau identitas Super Admin yang sah wajib disertakan.");
+    }
+
+    private String sha256Hex(String value) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
     /**
      * Server-Side Refresh Relay:
      * Refreshes the Super Admin token using the stored refresh token in Redis against Keycloak,
-     * without exposing the refresh token to the browser tenant portal.
+     * strictly gated by cryptographic relaySecret or matching actor JWT (BUG-SEC-F4-11).
      */
     @SuppressWarnings("unchecked")
-    public ImpersonationRefreshResponse refreshToken(UUID sessionId) {
+    public ImpersonationRefreshResponse refreshToken(UUID sessionId, String relayToken, UUID callerUserId) {
         String sessionKey = SESSION_CACHE_PREFIX + sessionId;
         Object cached = redisTemplate.opsForValue().get(sessionKey);
 
@@ -290,6 +337,7 @@ public class ImpersonationService {
         }
 
         ImpersonationSessionCache sessionCache = objectMapper.convertValue(cached, ImpersonationSessionCache.class);
+        assertValidRelayOrActor(sessionCache.getActorId(), sessionCache.getRelaySecretHash(), callerUserId, relayToken);
 
         if (sessionCache.getRefreshToken() == null || sessionCache.getRefreshToken().isBlank()) {
             throw new InvalidImpersonationSessionException("Refresh token tidak tersedia pada sesi impersonasi ini.");
@@ -343,12 +391,26 @@ public class ImpersonationService {
      */
     @Transactional
     public void exitSession(UUID sessionId, UUID callerUserId) {
+        exitSession(sessionId, callerUserId, null);
+    }
+
+    @Transactional
+    public void exitSession(UUID sessionId, UUID callerUserId, String relayToken) {
         ImpersonationSession session = impersonationSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new NoSuchElementException("Sesi impersonasi tidak ditemukan"));
 
-        if (callerUserId != null && !session.getActorUser().getId().equals(callerUserId)) {
-            throw new IllegalArgumentException("Hanya Super Admin pembuat sesi yang dapat mengakhiri sesi ini.");
+        String expectedRelayHash = null;
+        Object cached = redisTemplate.opsForValue().get(SESSION_CACHE_PREFIX + sessionId);
+        if (cached != null) {
+            ImpersonationSessionCache sessionCache = objectMapper.convertValue(cached, ImpersonationSessionCache.class);
+            expectedRelayHash = sessionCache.getRelaySecretHash();
         }
+        assertValidRelayOrActor(
+                session.getActorUser() != null ? session.getActorUser().getId() : null,
+                expectedRelayHash,
+                callerUserId,
+                relayToken
+        );
 
         session.setStatus(ImpersonationStatus.REVOKED);
         session.setRevokedAt(Instant.now());
@@ -428,27 +490,31 @@ public class ImpersonationService {
     }
 
     /**
-     * Check status and remaining TTL for an impersonation session.
+     * Check status and remaining TTL for an impersonation session (gated by relaySecret or actor JWT — BUG-SEC-F4-11).
      */
-    public ImpersonationStatusResponse getStatus(UUID sessionId) {
+    public ImpersonationStatusResponse getStatus(UUID sessionId, String relayToken, UUID callerUserId) {
         String sessionKey = SESSION_CACHE_PREFIX + sessionId;
         Object cached = redisTemplate.opsForValue().get(sessionKey);
 
         if (cached == null) {
-            Optional<ImpersonationSession> dbSessionOpt = impersonationSessionRepository.findById(sessionId);
-            if (dbSessionOpt.isPresent()) {
-                ImpersonationSession dbSession = dbSessionOpt.get();
-                if (dbSession.getStatus() == ImpersonationStatus.ACTIVE && dbSession.getExpiresAt().isAfter(Instant.now())) {
-                    long remaining = Math.max(Duration.between(Instant.now(), dbSession.getExpiresAt()).toSeconds(), 0);
-                    return ImpersonationStatusResponse.builder()
-                            .active(true)
-                            .sessionId(sessionId)
-                            .targetTenantId(dbSession.getTargetOrganization().getId())
-                            .targetTenantSlug(dbSession.getTargetOrganization().getSlug())
-                            .targetTenantName(dbSession.getTargetOrganization().getName())
-                            .remainingSeconds(remaining)
-                            .expiresAt(dbSession.getExpiresAt())
-                            .build();
+            if (callerUserId != null) {
+                Optional<ImpersonationSession> dbSessionOpt = impersonationSessionRepository.findById(sessionId);
+                if (dbSessionOpt.isPresent()) {
+                    ImpersonationSession dbSession = dbSessionOpt.get();
+                    if (dbSession.getActorUser() != null && dbSession.getActorUser().getId().equals(callerUserId)
+                            && dbSession.getStatus() == ImpersonationStatus.ACTIVE
+                            && dbSession.getExpiresAt().isAfter(Instant.now())) {
+                        long remaining = Math.max(Duration.between(Instant.now(), dbSession.getExpiresAt()).toSeconds(), 0);
+                        return ImpersonationStatusResponse.builder()
+                                .active(true)
+                                .sessionId(sessionId)
+                                .targetTenantId(dbSession.getTargetOrganization().getId())
+                                .targetTenantSlug(dbSession.getTargetOrganization().getSlug())
+                                .targetTenantName(dbSession.getTargetOrganization().getName())
+                                .remainingSeconds(remaining)
+                                .expiresAt(dbSession.getExpiresAt())
+                                .build();
+                    }
                 }
             }
 
@@ -460,6 +526,7 @@ public class ImpersonationService {
         }
 
         ImpersonationSessionCache cache = objectMapper.convertValue(cached, ImpersonationSessionCache.class);
+        assertValidRelayOrActor(cache.getActorId(), cache.getRelaySecretHash(), callerUserId, relayToken);
         Long ttl = redisTemplate.getExpire(sessionKey, TimeUnit.SECONDS);
 
         return ImpersonationStatusResponse.builder()

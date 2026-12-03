@@ -167,6 +167,36 @@ public class SpatialSecurityEvaluator {
         return hasProjectPermission(cable.getProject().getId(), permissionCode);
     }
 
+    /**
+     * Evaluasi otorisasi berdasarkan business code aset (OLT/ODC/ODP/CUSTOMER/CABLE) — BUG-SEC-F4-06.
+     */
+    public boolean canAccessAssetByCode(String type, String code, String permissionCode) {
+        if (code == null || code.isBlank() || permissionCode == null || permissionCode.isBlank()) {
+            return false;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (isPlatformSuperAdmin(auth)) {
+            return true;
+        }
+        if ("CABLE".equalsIgnoreCase(type)) {
+            Optional<FiberCable> cableOpt = fiberCableRepository.findByCode(code.trim());
+            if (cableOpt.isEmpty()) {
+                return false;
+            }
+            return canAccessCable(cableOpt.get().getId(), permissionCode);
+        }
+        Optional<NetworkNode> nodeOpt = networkNodeRepository.findByCode(code.trim());
+        if (nodeOpt.isPresent()) {
+            return canAccessNode(nodeOpt.get().getId(), permissionCode);
+        }
+        Optional<FiberCable> cableOpt = fiberCableRepository.findByCode(code.trim());
+        return cableOpt.filter(fiberCable -> canAccessCable(fiberCable.getId(), permissionCode)).isPresent();
+    }
+
+    public boolean isCurrentUserPlatformAdmin() {
+        return isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication());
+    }
+
     private boolean isPlatformSuperAdmin(Authentication auth) {
         if (auth == null) return false;
         if (auth.getPrincipal() instanceof Jwt jwt) {

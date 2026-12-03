@@ -24,23 +24,47 @@ public class NetworkAnalyticsController {
         private final ODCRepository odcRepository;
         private final JdbcTemplate jdbcTemplate;
 
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
         @GetMapping("/stats")
-        // @Cacheable disabled: was causing "Cannot serialize" 500 error with Redis
-        // @org.springframework.cache.annotation.Cacheable(value = "dashboard_stats", key = "'network_analytics_' + (T(com.company.ftthgis.config.tenant.TenantContext).getTenantId() ?: 'global')")
         public ResponseEntity<NetworkStatsDto> getStats() {
                 log.info("Requesting real-time network statistics...");
 
                 try {
                         String tenantId = com.company.ftthgis.config.tenant.TenantContext.getTenantId();
-                        boolean hasTenant = tenantId != null && !tenantId.isEmpty();
-                        String projectFilterStr = hasTenant ? " WHERE project_id = ?" : "";
-                        String projectFilterAndStr = hasTenant ? " AND project_id = ?" : "";
-                        Object[] args = hasTenant ? new Object[] { java.util.UUID.fromString(tenantId) } : new Object[] {};
+                        java.util.UUID orgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+                        boolean isPlatformAdmin = spatialSecurityEvaluator != null && spatialSecurityEvaluator.isCurrentUserPlatformAdmin();
 
-                        Long odcCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'ODC'" + projectFilterAndStr, Long.class, args);
-                        Long odpCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'ODP'" + projectFilterAndStr, Long.class, args);
-                        Long customerCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'CUSTOMER'" + projectFilterAndStr, Long.class, args);
-                        Long oltCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'OLT'" + projectFilterAndStr, Long.class, args);
+                        boolean hasProject = tenantId != null && !tenantId.isEmpty();
+                        boolean hasOrg = orgId != null;
+
+                        // Fail-close Multi-Tenant Isolation (BUG-SEC-F4-07): non-platform caller without project/org context cannot query global metrics
+                        if (!hasProject && !hasOrg && !isPlatformAdmin) {
+                                throw new org.springframework.security.access.AccessDeniedException("Tenant or project context is required for network statistics.");
+                        }
+
+                        String filterWhereStr;
+                        String filterAndStr;
+                        Object[] args;
+                        if (hasProject) {
+                                filterWhereStr = " WHERE project_id = ?";
+                                filterAndStr = " AND project_id = ?";
+                                args = new Object[] { java.util.UUID.fromString(tenantId) };
+                        } else if (hasOrg) {
+                                filterWhereStr = " WHERE organization_id = ?";
+                                filterAndStr = " AND organization_id = ?";
+                                args = new Object[] { orgId };
+                        } else {
+                                filterWhereStr = "";
+                                filterAndStr = "";
+                                args = new Object[] {};
+                        }
+
+                        Long odcCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'ODC'" + filterAndStr, Long.class, args);
+                        Long odpCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'ODP'" + filterAndStr, Long.class, args);
+                        Long customerCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'CUSTOMER'" + filterAndStr, Long.class, args);
+                        Long oltCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'OLT'" + filterAndStr, Long.class, args);
 
                         long odcCount = odcCountObj != null ? odcCountObj : 0L;
                         long odpCount = odpCountObj != null ? odpCountObj : 0L;
@@ -49,14 +73,23 @@ public class NetworkAnalyticsController {
 
                         // Calculate total cable length in KM from PostGIS
                         Double totalLengthMeters = jdbcTemplate.queryForObject(
-                                        "SELECT SUM(length_meters) FROM network_edges" + projectFilterStr, Double.class,
+                                        "SELECT SUM(length_meters) FROM network_edges" + filterWhereStr, Double.class,
                                         args);
                         double lengthKm = totalLengthMeters != null ? totalLengthMeters / 1000.0 : 0.0;
 
-                        // 1. Capacity Monitoring (Top 3 ODCs by usage percentage)
+                        // 1. Capacity Monitoring (Top 3 ODCs by usage percentage, strictly tenant-scoped)
                         List<NetworkStatsDto.CapacityItem> capacities = odcRepository.findAll().stream()
-                                        .filter(o -> !hasTenant || (o.getProject() != null
-                                                        && java.util.Objects.equals(tenantId, o.getProject().getId().toString())))
+                                        .filter(o -> {
+                                                if (hasProject) {
+                                                        return o.getProject() != null && java.util.Objects.equals(tenantId, o.getProject().getId().toString());
+                                                }
+                                                if (hasOrg) {
+                                                        return java.util.Objects.equals(orgId, o.getOrganizationIdValue())
+                                                                || (o.getProject() != null && o.getProject().getOrganization() != null
+                                                                    && java.util.Objects.equals(orgId, o.getProject().getOrganization().getId()));
+                                                }
+                                                return isPlatformAdmin;
+                                        })
                                         .map(o -> {
                                                 double p = o.getCapacity() > 0
                                                                 ? (double) o.getUsedCapacity() / o.getCapacity() * 100
@@ -75,7 +108,7 @@ public class NetworkAnalyticsController {
                         String mainQuery = "SELECT n.id, n.node_type, n.status, n.code " +
                                         "FROM network_nodes n " +
                                         "WHERE n.status IN ('BROKEN', 'MAINTENANCE', 'UNDER_REPAIR')"
-                                        + projectFilterAndStr + " LIMIT 5";
+                                        + filterAndStr + " LIMIT 5";
 
                         List<NetworkStatsDto.MaintenanceItem> maintenances = jdbcTemplate.query(
                                         mainQuery,

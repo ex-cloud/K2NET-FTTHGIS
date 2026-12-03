@@ -95,17 +95,21 @@ public class ImpersonationContextFilter extends OncePerRequestFilter {
 
         ImpersonationSessionCache sessionCache = objectMapper.convertValue(cached, ImpersonationSessionCache.class);
 
-        // Validasi kecocokan aktor dengan caller JWT
+        // Validasi kecocokan aktor dengan caller JWT (fail-closed terhadap anonim & PAT/API key — BUG-SEC-F4-11)
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            String callerSub = jwt.getSubject();
-            if (!sessionCache.getActorId().toString().equalsIgnoreCase(callerSub)) {
-                log.warn("🛡️ [ImpersonationFilter] Mismatch actor ID: caller={}, sessionActor={}",
-                        callerSub, sessionCache.getActorId());
-                sendError(response, HttpServletResponse.SC_FORBIDDEN,
-                        "Sesi impersonasi ini bukan milik akun Anda.");
-                return;
-            }
+        if (auth == null || !(auth.getPrincipal() instanceof Jwt jwt)) {
+            log.warn("🛡️ [ImpersonationFilter] Rejected non-JWT or unauthenticated request carrying X-Impersonation-Session-Id: {}", sessionId);
+            sendError(response, HttpServletResponse.SC_UNAUTHORIZED,
+                    "Sesi impersonasi mewajibkan autentikasi JWT interaktif yang valid.");
+            return;
+        }
+        String callerSub = jwt.getSubject();
+        if (callerSub == null || !sessionCache.getActorId().toString().equalsIgnoreCase(callerSub)) {
+            log.warn("🛡️ [ImpersonationFilter] Mismatch actor ID: caller={}, sessionActor={}",
+                    callerSub, sessionCache.getActorId());
+            sendError(response, HttpServletResponse.SC_FORBIDDEN,
+                    "Sesi impersonasi ini bukan milik akun Anda.");
+            return;
         }
 
         // Terapkan override konteks tenant & audit dual-identity serta enrichment permissions

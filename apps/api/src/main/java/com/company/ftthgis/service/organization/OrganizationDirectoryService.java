@@ -174,36 +174,58 @@ public class OrganizationDirectoryService {
     public Organization updateOrganization(String oldSlug, Organization updatedOrg) {
         // SECONDARY DEFENSE: Ensure caller is authorized even if Controller is bypassed internally
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isSuperAdmin = false;
-        if (auth != null && auth.getAuthorities() != null) {
-            isSuperAdmin = auth.getAuthorities().stream().anyMatch(a ->
-                    a.getAuthority().toLowerCase().replaceFirst("^role_", "").equals("super_admin")
-            );
+        boolean isPlatformAdmin = false;
+        if (auth != null && !(auth.getPrincipal() instanceof com.company.ftthgis.config.security.ApiTokenPrincipal)) {
+            boolean realmAllowed = true;
+            if (auth.getPrincipal() instanceof Jwt jwt) {
+                String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
+                realmAllowed = platformRealmValidator != null
+                        ? platformRealmValidator.isPlatformRealm(issuer)
+                        : issuer.endsWith("/realms/ftth-realm");
+            }
+            if (realmAllowed && auth.getAuthorities() != null) {
+                isPlatformAdmin = auth.getAuthorities().stream().anyMatch(a -> {
+                    String norm = a.getAuthority().toLowerCase().replaceFirst("^role_", "");
+                    return norm.equals("super_admin")
+                            || norm.equals("system.organizations.manage")
+                            || norm.equals("system.organizations.update");
+                });
+            }
         }
-        if (!isSuperAdmin && !tenantSecurity.isOwner(oldSlug)) {
+        if (!isPlatformAdmin && !tenantSecurity.isOwner(oldSlug)) {
             log.error("🛡️ SECURITY BREACH ATTEMPT: Unauthorized update to organization '{}'", oldSlug);
-            throw new SecurityException("You do not have permission to modify this organization.");
+            throw new org.springframework.security.access.AccessDeniedException("You do not have permission to modify this organization.");
         }
 
         Organization org = organizationRepository.findBySlug(oldSlug)
                 .orElseThrow(() -> new RuntimeException("Organization not found with slug: " + oldSlug));
 
-        // Handle Slug Change Validation
-        if (updatedOrg.getSlug() != null && !updatedOrg.getSlug().trim().isEmpty() && !updatedOrg.getSlug().equals(org.getSlug())) {
-            if (organizationRepository.existsBySlug(updatedOrg.getSlug())) {
-                throw new RuntimeException("Slug '" + updatedOrg.getSlug() + "' is already taken!");
+        // Handle Slug Change Validation (block reserved slugs & invalid formats — BUG-SEC-F4-03)
+        if (updatedOrg.getSlug() != null && !updatedOrg.getSlug().trim().isEmpty() && !updatedOrg.getSlug().trim().equalsIgnoreCase(org.getSlug())) {
+            String requestedSlug = updatedOrg.getSlug().trim().toLowerCase();
+            if (!requestedSlug.matches("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")) {
+                throw new IllegalArgumentException("Invalid slug format: " + requestedSlug);
             }
-            log.info("🔗 Changing slug for {} from {} to {}", org.getName(), oldSlug, updatedOrg.getSlug());
-            org.setSlug(updatedOrg.getSlug());
+            if (randomSlugGenerator != null && randomSlugGenerator.isReserved(requestedSlug)) {
+                throw new IllegalArgumentException("Slug '" + requestedSlug + "' is reserved and cannot be used.");
+            }
+            if (organizationRepository.existsBySlug(requestedSlug)
+                    || organizationSlugAliasRepository.existsByOldSlug(requestedSlug)) {
+                throw new RuntimeException("Slug '" + requestedSlug + "' is already taken!");
+            }
+            log.info("🔗 Changing slug for {} from {} to {}", org.getName(), oldSlug, requestedSlug);
+            org.setSlug(requestedSlug);
         }
 
-        // Handle Logo Cleanup
+        // Handle Logo Cleanup (only delete if previous logo belonged to this tenant's vault prefix)
         String oldLogoUrl = org.getLogoUrl();
         String newLogoUrl = updatedOrg.getLogoUrl();
 
         if (oldLogoUrl != null && !oldLogoUrl.isEmpty() && newLogoUrl != null && !oldLogoUrl.equals(newLogoUrl)) {
-            log.info("🗑️ Detected logo change for {}. Deleting old file: {}", oldSlug, oldLogoUrl);
-            fileStorageService.deleteFile(oldLogoUrl);
+            if (oldLogoUrl.contains("tenants/" + org.getSlug() + "/") || isPlatformAdmin) {
+                log.info("🗑️ Detected logo change for {}. Deleting old file: {}", oldSlug, oldLogoUrl);
+                fileStorageService.deleteFile(oldLogoUrl);
+            }
         }
 
         if (updatedOrg.getName() != null && !updatedOrg.getName().trim().isEmpty()) {
@@ -221,50 +243,66 @@ public class OrganizationDirectoryService {
         if (updatedOrg.getWebsite() != null) {
             org.setWebsite(updatedOrg.getWebsite());
         }
-        if (updatedOrg.getStatus() != null) {
-            org.setStatus(updatedOrg.getStatus());
-        }
-        if (updatedOrg.getSubscriptionPlan() != null && updatedOrg.getSubscriptionPlan().getName() != null) {
-            String rawPlan = updatedOrg.getSubscriptionPlan().getName().trim();
-            String normalizedPlan = OrganizationQuotaService.normalizePlanName(rawPlan);
 
-            Optional<SubscriptionPlan> planOpt = subscriptionPlanRepository.findByName(normalizedPlan);
-            if (planOpt.isPresent()) {
-                SubscriptionPlan newPlan = planOpt.get();
-                boolean planChanged = org.getSubscriptionPlan() == null || !org.getSubscriptionPlan().getId().equals(newPlan.getId());
-                org.setSubscriptionPlan(newPlan);
-                if ("FREE".equalsIgnoreCase(normalizedPlan)) {
-                    if (org.getTrialExpiresAt() == null) {
-                        org.setTrialExpiresAt(java.time.LocalDateTime.now().plusDays(14));
+        // Strict Mass-Assignment Guard (BUG-SEC-F4-03): ONLY Platform Control Plane Admins may mutate
+        // organization status, subscriptionPlan, trial/grace expiry, or trigger TenantLicense issuance!
+        if (isPlatformAdmin) {
+            if (updatedOrg.getStatus() != null) {
+                org.setStatus(updatedOrg.getStatus());
+            }
+            if (updatedOrg.getSubscriptionPlan() != null && updatedOrg.getSubscriptionPlan().getName() != null) {
+                String rawPlan = updatedOrg.getSubscriptionPlan().getName().trim();
+                String normalizedPlan = OrganizationQuotaService.normalizePlanName(rawPlan);
+
+                Optional<SubscriptionPlan> planOpt = subscriptionPlanRepository.findByName(normalizedPlan);
+                if (planOpt.isPresent()) {
+                    SubscriptionPlan newPlan = planOpt.get();
+                    boolean planChanged = org.getSubscriptionPlan() == null || !org.getSubscriptionPlan().getId().equals(newPlan.getId());
+                    org.setSubscriptionPlan(newPlan);
+                    if ("FREE".equalsIgnoreCase(normalizedPlan)) {
+                        if (org.getTrialExpiresAt() == null) {
+                            org.setTrialExpiresAt(java.time.LocalDateTime.now().plusDays(14));
+                        }
+                    } else {
+                        org.setStatus(Organization.OrganizationStatus.ACTIVE);
+                        org.setTrialExpiresAt(null);
+                        org.setGracePeriodUntil(null);
                     }
-                } else {
-                    org.setStatus(Organization.OrganizationStatus.ACTIVE);
-                    org.setTrialExpiresAt(null);
-                    org.setGracePeriodUntil(null);
-                }
-                log.info("💳 Updated subscription plan for {} to {}", org.getSlug(), normalizedPlan);
+                    log.info("💳 Updated subscription plan for {} to {}", org.getSlug(), normalizedPlan);
 
-                if (planChanged && licenseManagementService != null && tenantLicenseRepository != null) {
-                    try {
-                        List<TenantLicense> existing = tenantLicenseRepository.findByOrganizationIdOrderByCreatedAtDesc(org.getId());
-                        for (TenantLicense lic : existing) {
-                            if (lic.getStatus() == LicenseStatus.ACTIVE || lic.getStatus() == LicenseStatus.GRACE_PERIOD) {
-                                lic.setStatus(LicenseStatus.REVOKED);
-                                lic.setNotes((lic.getNotes() != null ? lic.getNotes() + "\n" : "") +
-                                        "Superseded by Directory update to " + newPlan.getName() + " at " + java.time.LocalDateTime.now());
-                                tenantLicenseRepository.save(lic);
+                    if (planChanged && licenseManagementService != null && tenantLicenseRepository != null) {
+                        try {
+                            List<TenantLicense> existing = tenantLicenseRepository.findByOrganizationIdOrderByCreatedAtDesc(org.getId());
+                            for (TenantLicense lic : existing) {
+                                if (lic.getStatus() == LicenseStatus.ACTIVE || lic.getStatus() == LicenseStatus.GRACE_PERIOD) {
+                                    lic.setStatus(LicenseStatus.REVOKED);
+                                    lic.setNotes((lic.getNotes() != null ? lic.getNotes() + "\n" : "") +
+                                            "Superseded by Directory update to " + newPlan.getName() + " at " + java.time.LocalDateTime.now());
+                                    tenantLicenseRepository.save(lic);
+                                }
                             }
+                            int durationMonths = "FREE".equalsIgnoreCase(newPlan.getName()) ? 1 : 12;
+                            licenseManagementService.issueOnlineLicense(org, newPlan, durationMonths, "SYSTEM_DIRECTORY_UPDATE");
+                            if (projectQuotaService != null) {
+                                projectQuotaService.evictQuotaCache(org.getId());
+                            }
+                            log.info("🔑 Synchronized runtime license on Directory update for org '{}' to plan '{}'", org.getSlug(), newPlan.getName());
+                        } catch (Exception ex) {
+                            log.warn("⚠️ Non-fatal: license sync warning on updateOrganization for {}: {}", org.getSlug(), ex.getMessage());
                         }
-                        int durationMonths = "FREE".equalsIgnoreCase(newPlan.getName()) ? 1 : 12;
-                        licenseManagementService.issueOnlineLicense(org, newPlan, durationMonths, "SYSTEM_DIRECTORY_UPDATE");
-                        if (projectQuotaService != null) {
-                            projectQuotaService.evictQuotaCache(org.getId());
-                        }
-                        log.info("🔑 Synchronized runtime license on Directory update for org '{}' to plan '{}'", org.getSlug(), newPlan.getName());
-                    } catch (Exception ex) {
-                        log.warn("⚠️ Non-fatal: license sync warning on updateOrganization for {}: {}", org.getSlug(), ex.getMessage());
                     }
                 }
+            }
+        } else {
+            boolean attemptedStatusChange = updatedOrg.getStatus() != null && updatedOrg.getStatus() != org.getStatus();
+            boolean attemptedPlanChange = updatedOrg.getSubscriptionPlan() != null
+                    && updatedOrg.getSubscriptionPlan().getName() != null
+                    && (org.getSubscriptionPlan() == null
+                        || !updatedOrg.getSubscriptionPlan().getName().trim().equalsIgnoreCase(org.getSubscriptionPlan().getName()));
+            if (attemptedStatusChange || attemptedPlanChange) {
+                log.warn("🚫 Mass-assignment attempt blocked on org '{}': tenant caller tried to mutate status/subscriptionPlan", oldSlug);
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Only platform administrators may modify organization status or subscription plan.");
             }
         }
 

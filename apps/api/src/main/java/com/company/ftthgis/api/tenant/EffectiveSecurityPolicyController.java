@@ -14,10 +14,13 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class EffectiveSecurityPolicyController {
 
+    private static final String INTERACTIVE_JWT_ONLY =
+            "isAuthenticated() and !hasAuthority('ROLE_API_CLIENT') and !hasAuthority('ROLE_PAT_CLIENT') and !hasAuthority('ROLE_SCOPED_CLIENT')";
+
     private final SecurityPolicyService policyService;
 
     @GetMapping("/effective")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("(" + INTERACTIVE_JWT_ONLY + ") and (#slug == null or #slug.isBlank() or hasAuthority('system.organizations.view') or hasAuthority('system.security.manage') or @tenantSecurity.isOwner(#slug))")
     public ResponseEntity<EffectiveSecurityPolicyDto> getEffectivePolicy(
             @RequestParam(required = false) String slug,
             @AuthenticationPrincipal Jwt jwt) {

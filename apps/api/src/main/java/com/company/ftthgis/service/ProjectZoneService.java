@@ -377,8 +377,17 @@ public class ProjectZoneService {
     }
 
     private Project getProjectOrThrow(UUID projectId) {
-        return projectRepository.findById(projectId)
+        Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found with ID: " + projectId));
+        // Defense-in-depth against Hibernate @Filter bypass on JpaRepository.findById (BUG-SEC-F4-08)
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        if (callerOrgId != null && project.getOrganization() != null
+                && !callerOrgId.equals(project.getOrganization().getId())) {
+            log.warn("🚫 Cross-tenant project zone access blocked: project={} belongs to org={}, callerOrg={}",
+                    projectId, project.getOrganization().getId(), callerOrgId);
+            throw new org.springframework.security.access.AccessDeniedException("You do not have access to project: " + projectId);
+        }
+        return project;
     }
 
     private ProjectZone getZoneOrThrow(UUID projectId, UUID zoneId) {
@@ -386,6 +395,16 @@ public class ProjectZoneService {
                 .orElseThrow(() -> new IllegalArgumentException("ProjectZone not found with ID: " + zoneId));
         if (zone.getProject() == null || !zone.getProject().getId().equals(projectId)) {
             throw new IllegalArgumentException("Zone " + zoneId + " does not belong to project " + projectId);
+        }
+        // Defense-in-depth against Hibernate @Filter bypass on JpaRepository.findById (BUG-SEC-F4-08)
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        UUID zoneOrgId = zone.getProject().getOrganization() != null
+                ? zone.getProject().getOrganization().getId()
+                : zone.getOrganizationIdValue();
+        if (callerOrgId != null && zoneOrgId != null && !callerOrgId.equals(zoneOrgId)) {
+            log.warn("🚫 Cross-tenant project zone access blocked: zone={} belongs to org={}, callerOrg={}",
+                    zoneId, zoneOrgId, callerOrgId);
+            throw new org.springframework.security.access.AccessDeniedException("You do not have access to zone: " + zoneId);
         }
         return zone;
     }

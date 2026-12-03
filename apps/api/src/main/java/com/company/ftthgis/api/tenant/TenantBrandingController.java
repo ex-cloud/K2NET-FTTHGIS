@@ -32,6 +32,9 @@ public class TenantBrandingController {
     private final OrganizationRepository organizationRepository;
     private final UserRepository userRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.TenantSecurity tenantSecurity;
+
     /**
      * Mengambil konfigurasi branding dan domain kustom untuk organisasi saat ini.
      */
@@ -84,13 +87,23 @@ public class TenantBrandingController {
     }
 
     private UUID resolveOrganizationId(String slugParam) {
-        // 1. Prioritas Super Admin / Impersonation dengan slug eksplisit
+        // 1. Explicit slug parameter MUST be authorized (Platform Admin OR verified tenant owner — BUG-SEC-F4-04)
         if (slugParam != null && !slugParam.isBlank()) {
-            Optional<Organization> bySlug = organizationRepository.findBySlug(slugParam.trim());
+            String trimmedSlug = slugParam.trim();
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            boolean isPlatformAdmin = isPlatformOrganizationAdmin(auth);
+            boolean isOwner = tenantSecurity != null && tenantSecurity.isOwner(trimmedSlug);
+            if (!isPlatformAdmin && !isOwner) {
+                log.warn("🚫 Cross-tenant branding access blocked for slug='{}'", trimmedSlug);
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "You do not have permission to access or modify branding for organization: " + trimmedSlug);
+            }
+            Optional<Organization> bySlug = organizationRepository.findBySlug(trimmedSlug);
             if (bySlug.isPresent()) {
                 OrganizationContext.setOrganizationId(bySlug.get().getId());
                 return bySlug.get().getId();
             }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Organisasi tidak ditemukan: " + trimmedSlug);
         }
 
         // 2. ThreadLocal OrganizationContext
@@ -167,6 +180,21 @@ public class TenantBrandingController {
         }
 
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Organisasi tenant tidak ditemukan pada konteks otentikasi.");
+    }
+
+    private boolean isPlatformOrganizationAdmin(Authentication auth) {
+        if (auth == null || !(auth.getPrincipal() instanceof Jwt jwt)) {
+            return false;
+        }
+        String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
+        if (!issuer.endsWith("/realms/ftth-realm") && !issuer.endsWith("/realms/master")) {
+            return false;
+        }
+        return auth.getAuthorities() != null && auth.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .anyMatch(a -> "system.organizations.manage".equalsIgnoreCase(a)
+                        || "system.organizations.view".equalsIgnoreCase(a)
+                        || "ROLE_super_admin".equalsIgnoreCase(a));
     }
 
     private String resolveCurrentUserIdentifier() {

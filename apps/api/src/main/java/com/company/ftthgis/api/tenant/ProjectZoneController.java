@@ -22,13 +22,13 @@ public class ProjectZoneController {
     private final ProjectZoneService projectZoneService;
 
     @GetMapping
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.view')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.view')")
     public ResponseEntity<List<ProjectZoneDto>> getZones(@PathVariable UUID projectId) {
         return ResponseEntity.ok(projectZoneService.getZonesByProject(projectId));
     }
 
     @GetMapping("/{zoneId}")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.view')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.view')")
     public ResponseEntity<ProjectZoneDto> getZoneById(
             @PathVariable UUID projectId,
             @PathVariable UUID zoneId) {
@@ -36,7 +36,7 @@ public class ProjectZoneController {
     }
 
     @PostMapping
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.create')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.create')")
     @AuditRequired(
             action = "ZONE_CREATED",
             scope = "PROJECT_WORKSPACE",
@@ -51,7 +51,7 @@ public class ProjectZoneController {
     }
 
     @PutMapping("/{zoneId}")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.edit')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.edit')")
     @AuditRequired(
             action = "ZONE_UPDATED",
             scope = "PROJECT_WORKSPACE",
@@ -67,7 +67,7 @@ public class ProjectZoneController {
     }
 
     @PostMapping("/{zoneId}/promote")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.promote')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.promote')")
     @AuditRequired(
             action = "ZONE_STAGE_CHANGED",
             scope = "PROJECT_WORKSPACE",
@@ -83,7 +83,7 @@ public class ProjectZoneController {
     }
 
     @DeleteMapping("/{zoneId}")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.delete')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.delete')")
     @AuditRequired(
             action = "ZONE_DELETED",
             scope = "PROJECT_WORKSPACE",
@@ -105,7 +105,7 @@ public class ProjectZoneController {
     }
 
     @PostMapping("/{zoneId}/resync-assets")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.edit')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.edit')")
     @AuditRequired(
             action = "ZONE_ASSETS_RESYNCED",
             scope = "NETWORK_GIS",
@@ -124,7 +124,7 @@ public class ProjectZoneController {
     }
 
     @GetMapping("/{zoneId}/boq")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('zones.view')")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @tenantSecurity.hasEffectivePermission('zones.view')")
     public ResponseEntity<ZoneBoQDto> getZoneBoQ(
             @PathVariable UUID projectId,
             @PathVariable UUID zoneId) {

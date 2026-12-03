@@ -103,18 +103,27 @@ class OltTelemetryServiceTest {
     @Test
     @DisplayName("✅ getOltTelemetrySummary - Agregasi ringkasan telemetri seluruh OLT")
     void getOltTelemetrySummary_shouldAggregateCorrectly() {
-        when(oltRepository.findAll()).thenReturn(List.of(sampleOlt));
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        UUID orgId = UUID.randomUUID();
+        com.company.ftthgis.domain.tenant.entity.Organization org = com.company.ftthgis.domain.tenant.entity.Organization.builder()
+                .id(orgId).slug("cicadas-test").build();
+        sampleOlt.setOrganization(org);
+        com.company.ftthgis.config.tenant.OrganizationContext.setOrganizationId(orgId);
+        try {
+            when(oltRepository.findAll()).thenReturn(List.of(sampleOlt));
+            when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        String cachedJson = "{\"code\":\"OLT-CICADAS-01\",\"status\":\"UP\",\"metrics\":{\".1.3.6.1.2.1.1.3.0\":100000},\"timestamp\":\"2026-10-13T04:00:00Z\"}";
-        when(valueOperations.get("device:status:OLT-CICADAS-01")).thenReturn(cachedJson);
+            String cachedJson = "{\"code\":\"OLT-CICADAS-01\",\"status\":\"UP\",\"metrics\":{\".1.3.6.1.2.1.1.3.0\":100000},\"timestamp\":\"2026-10-13T04:00:00Z\"}";
+            when(valueOperations.get("device:status:OLT-CICADAS-01")).thenReturn(cachedJson);
 
-        Map<String, Object> summary = telemetryService.getOltTelemetrySummary();
+            Map<String, Object> summary = telemetryService.getOltTelemetrySummary();
 
-        assertNotNull(summary);
-        assertEquals(1, summary.get("totalDevices"));
-        assertEquals(1, summary.get("onlineCount"));
-        assertEquals(0, summary.get("offlineCount"));
-        assertEquals(100.0, summary.get("snmpSuccessRate"));
+            assertNotNull(summary);
+            assertEquals(1, summary.get("totalDevices"));
+            assertEquals(1, summary.get("onlineCount"));
+            assertEquals(0, summary.get("offlineCount"));
+            assertEquals(100.0, summary.get("snmpSuccessRate"));
+        } finally {
+            com.company.ftthgis.config.tenant.OrganizationContext.clear();
+        }
     }
 }

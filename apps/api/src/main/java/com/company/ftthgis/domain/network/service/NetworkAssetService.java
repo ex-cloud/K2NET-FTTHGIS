@@ -53,8 +53,58 @@ public class NetworkAssetService {
     private final ProjectMemberRepository projectMemberRepository;
     private final WhatsAppOutageNotificationService whatsAppOutageNotificationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.TenantSecurity tenantSecurity;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private boolean isPlatformSuperAdmin(Authentication auth) {
+        if (spatialSecurityEvaluator != null) {
+            return spatialSecurityEvaluator.isCurrentUserPlatformAdmin();
+        }
+        if (auth == null || auth.getPrincipal() instanceof com.company.ftthgis.config.security.ApiTokenPrincipal) {
+            return false;
+        }
+        if (auth.getPrincipal() instanceof Jwt jwt) {
+            String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
+            if (!issuer.endsWith("/realms/ftth-realm") && !issuer.endsWith("/realms/master")) {
+                return false;
+            }
+        }
+        return auth.getAuthorities() != null && auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().toLowerCase().replaceFirst("^role_", "").equals("super_admin"));
+    }
+
+    public void assertCanAccessAssetByCode(String type, String code, String permissionCode) {
+        if (code == null || code.isBlank()) {
+            throw new AccessDeniedException("Asset code is required.");
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) {
+            throw new AccessDeniedException("Unauthenticated access");
+        }
+        if (isPlatformSuperAdmin(auth)) {
+            return;
+        }
+        if (spatialSecurityEvaluator != null) {
+            boolean allowed = spatialSecurityEvaluator.canAccessAssetByCode(type, code, permissionCode);
+            if (!allowed) {
+                log.warn("🚫 Cross-tenant/unauthorized asset access blocked: type={}, code={}, perm={}", type, code, permissionCode);
+                throw new AccessDeniedException("You do not have access to asset: " + code);
+            }
+            return;
+        }
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        if (callerOrgId == null) {
+            throw new AccessDeniedException("Tenant organization context required.");
+        }
+    }
+
     /**
-     * Validates that the current user has access to all project assets in the batch.
+     * Validates that the current user has access to all project assets in the batch (BUG-SEC-F4-06).
+     * Note: `network.manage.all-projects` ONLY grants access to all projects WITHIN the caller's own organization,
+     * NEVER across different tenant organizations!
      */
     public void validateBatchAccess(List<UUID> ids) {
         if (ids == null || ids.isEmpty()) return;
@@ -64,10 +114,26 @@ public class NetworkAssetService {
             throw new AccessDeniedException("Unauthenticated access");
         }
 
-        boolean isAllProjects = auth.getAuthorities().stream().anyMatch(a ->
-                a.getAuthority().equalsIgnoreCase("network.manage.all-projects") ||
-                a.getAuthority().toLowerCase().replaceFirst("^role_", "").equals("super_admin"));
-        if (isAllProjects) {
+        if (isPlatformSuperAdmin(auth)) {
+            return;
+        }
+
+        Set<UUID> targetProjectIds = new HashSet<>(networkNodeRepository.findDistinctProjectIdsByIdIn(ids));
+        targetProjectIds.addAll(fiberCableRepository.findDistinctProjectIdsByIdIn(ids));
+
+        if (targetProjectIds.isEmpty()) {
+            throw new AccessDeniedException("No accessible project assets found for batch operation.");
+        }
+
+        boolean isAllProjectsInOrg = auth.getAuthorities().stream().anyMatch(a ->
+                a.getAuthority().equalsIgnoreCase("network.manage.all-projects"));
+        if (isAllProjectsInOrg && tenantSecurity != null) {
+            for (UUID projectId : targetProjectIds) {
+                if (!tenantSecurity.canAccessProject(projectId)) {
+                    log.warn("🛡️ Cross-tenant batch access DENIED (all-projects): unauthorized project {}", projectId);
+                    throw new AccessDeniedException("Batch berisi aset di luar organisasi/project yang Anda miliki.");
+                }
+            }
             return;
         }
 
@@ -84,9 +150,6 @@ public class NetworkAssetService {
             throw new AccessDeniedException("Cannot resolve user identity");
         }
 
-        Set<UUID> targetProjectIds = new HashSet<>(networkNodeRepository.findDistinctProjectIdsByIdIn(ids));
-        targetProjectIds.addAll(fiberCableRepository.findDistinctProjectIdsByIdIn(ids));
-
         Set<UUID> accessibleProjectIds = projectMemberRepository.findProjectIdsByUserId(userId);
 
         Set<UUID> unauthorized = new HashSet<>(targetProjectIds);
@@ -96,12 +159,23 @@ public class NetworkAssetService {
             log.warn("🛡️ Batch access DENIED: user {} attempted to modify assets in unauthorized projects: {}", userId, unauthorized);
             throw new AccessDeniedException("Batch berisi aset di luar project yang Anda ikuti: " + unauthorized);
         }
+
+        // Defense-in-depth: also confirm every project belongs to caller's active tenant organization
+        if (tenantSecurity != null) {
+            for (UUID projectId : targetProjectIds) {
+                if (!tenantSecurity.canAccessProject(projectId)) {
+                    log.warn("🛡️ Cross-tenant batch access DENIED: project {} outside active organization", projectId);
+                    throw new AccessDeniedException("Batch berisi aset di luar organisasi Anda.");
+                }
+            }
+        }
     }
 
     /**
      * Manually triggers simulated failure propagation for testing/diagnostics.
      */
     public Map<String, Object> simulateFailure(String targetCode, String targetType, String status) {
+        assertCanAccessAssetByCode(targetType, targetCode, "network.manage");
         log.info("🎮 Manual simulation triggered for {}: {}", targetCode, status);
 
         OutageBlastResultDto outageResult = null;
@@ -159,7 +233,11 @@ public class NetworkAssetService {
             return Map.of("success", false, "message", "No IDs provided");
         }
 
-        validateBatchAccess(request.getIds());
+        List<UUID> idsToValidate = new ArrayList<>(request.getIds());
+        if (request.getNewParentId() != null) {
+            idsToValidate.add(request.getNewParentId());
+        }
+        validateBatchAccess(idsToValidate);
 
         String fullReason = request.getReason();
         if (request.getNotes() != null && !request.getNotes().isEmpty()) {
@@ -359,6 +437,7 @@ public class NetworkAssetService {
      */
     @Transactional(readOnly = true)
     public Optional<AssetDetailDto> getAssetDetailByCode(String type, String code) {
+        assertCanAccessAssetByCode(type, code, "network.view");
         log.info("Fetching detail for {} with code: {}", type, code);
         try {
             AssetDetailDto dto = new AssetDetailDto();
@@ -487,6 +566,7 @@ public class NetworkAssetService {
      * Calculate network failure diagnostics.
      */
     public Map<String, Object> runDiagnostics(String type, String code) {
+        assertCanAccessAssetByCode(type, code, "network.manage");
         log.info("🔍 Running diagnostics for {}: {}", type, code);
         return statusPropagationService.calculateDiagnostics(type, code);
     }
@@ -497,6 +577,22 @@ public class NetworkAssetService {
     @Transactional(readOnly = true)
     public List<AssetSearchResult> getAllNodes(String orgSlug, UUID projectId) {
         log.info("📍 Fetching all nodes for map clustering (Org: {}, Project: {})...", orgSlug, projectId);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean platformAdmin = isPlatformSuperAdmin(auth);
+
+        if (!platformAdmin) {
+            if (orgSlug == null || orgSlug.isBlank()) {
+                return List.of();
+            }
+            if (tenantSecurity != null && !tenantSecurity.isOwner(orgSlug.trim())) {
+                log.warn("🚫 Cross-tenant getAllNodes blocked for orgSlug='{}'", orgSlug);
+                throw new AccessDeniedException("You do not have access to organization: " + orgSlug);
+            }
+            if (projectId != null && tenantSecurity != null && !tenantSecurity.canAccessProject(projectId)) {
+                log.warn("🚫 Cross-tenant getAllNodes blocked for projectId='{}'", projectId);
+                throw new AccessDeniedException("You do not have access to project: " + projectId);
+            }
+        }
         if (orgSlug == null || orgSlug.isEmpty()) {
             return List.of();
         }
@@ -520,6 +616,7 @@ public class NetworkAssetService {
      */
     @Transactional(readOnly = true)
     public List<AuditHistoryDto> getAssetHistory(String type, String code) {
+        assertCanAccessAssetByCode(type, code, "network.view");
         log.info("📜 Fetching audit history for {} : {}", type, code);
         try {
             return auditHistoryService.getHistory(type, code);
@@ -531,14 +628,33 @@ public class NetworkAssetService {
 
     /**
      * Search assets across ODC, ODP, OLT, and Customer with limit-optimized queries.
+     * Strictly scoped to caller's active organization for all non-platform callers (BUG-SEC-F4-06).
      */
     @Transactional(readOnly = true)
     public List<AssetSearchResult> search(String q, String orgId) {
-        log.info("🔍 Searching assets for query: {} (Org: {})", q, orgId);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean platformAdmin = isPlatformSuperAdmin(auth);
+        String effectiveOrgId = orgId;
+        if (!platformAdmin) {
+            UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+            if (callerOrgId == null) {
+                return List.of();
+            }
+            if (orgId != null && !orgId.isBlank()
+                    && !callerOrgId.toString().equals(orgId.trim())
+                    && (tenantSecurity == null || !tenantSecurity.isOwner(orgId.trim()))) {
+                log.warn("🚫 Cross-tenant asset search blocked: requested orgId='{}', callerOrg='{}'", orgId, callerOrgId);
+                throw new AccessDeniedException("Cannot search assets outside your organization.");
+            }
+            effectiveOrgId = callerOrgId.toString();
+        }
+
+        final String scopedOrgId = effectiveOrgId;
+        log.info("🔍 Searching assets for query: {} (Org: {})", q, scopedOrgId);
         List<AssetSearchResult> results = new ArrayList<>();
 
         odcRepository.findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(q, q).forEach(o -> {
-            if (orgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(orgId) || o.getProject().getOrganization().getSlug().equals(orgId)))) {
+            if (scopedOrgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(scopedOrgId) || o.getProject().getOrganization().getSlug().equals(scopedOrgId)))) {
                 results.add(new AssetSearchResult(o.getId().toString(), o.getCode(), "ODC",
                         o.getGeom().getX(), o.getGeom().getY(),
                         Optional.ofNullable(statusCacheService.getStatus(o.getCode())).orElse(o.getStatus()),
@@ -548,7 +664,7 @@ public class NetworkAssetService {
         });
 
         odpRepository.findTop5ByCodeContainingIgnoreCase(q).forEach(o -> {
-            if (orgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(orgId) || o.getProject().getOrganization().getSlug().equals(orgId)))) {
+            if (scopedOrgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(scopedOrgId) || o.getProject().getOrganization().getSlug().equals(scopedOrgId)))) {
                 results.add(new AssetSearchResult(o.getId().toString(), o.getCode(), "ODP",
                         o.getGeom().getX(), o.getGeom().getY(),
                         Optional.ofNullable(statusCacheService.getStatus(o.getCode())).orElse(o.getStatus()),
@@ -558,7 +674,7 @@ public class NetworkAssetService {
         });
 
         oltRepository.findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(q, q).forEach(o -> {
-            if (orgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(orgId) || o.getProject().getOrganization().getSlug().equals(orgId)))) {
+            if (scopedOrgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(scopedOrgId) || o.getProject().getOrganization().getSlug().equals(scopedOrgId)))) {
                 results.add(new AssetSearchResult(o.getId().toString(), o.getCode(), "OLT",
                         o.getGeom().getX(), o.getGeom().getY(),
                         Optional.ofNullable(statusCacheService.getStatus(o.getCode())).orElse(o.getStatus()),
@@ -568,7 +684,7 @@ public class NetworkAssetService {
         });
 
         customerRepository.findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(q, q).forEach(o -> {
-            if (orgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(orgId) || o.getProject().getOrganization().getSlug().equals(orgId)))) {
+            if (scopedOrgId == null || (o.getProject() != null && (o.getProject().getOrganization().getId().toString().equals(scopedOrgId) || o.getProject().getOrganization().getSlug().equals(scopedOrgId)))) {
                 results.add(new AssetSearchResult(o.getId().toString(), o.getCode(), "CUSTOMER",
                         o.getGeom().getX(), o.getGeom().getY(),
                         Optional.ofNullable(statusCacheService.getStatus(o.getCode())).orElse(o.getStatus()),

@@ -18,13 +18,13 @@ public class FiberCoreController {
     private final FiberCoreService coreService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessCable(#cableId, 'network.view')")
     public ResponseEntity<List<FiberCoreDto>> getCoresByCable(@PathVariable UUID cableId) {
         return ResponseEntity.ok(coreService.getCoresByCableId(cableId));
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessCable(#cableId, 'network.view')")
     public ResponseEntity<FiberCoreService.CoreSummary> getCoreSummary(@PathVariable UUID cableId) {
         return ResponseEntity.ok(coreService.getCoreSummary(cableId));
     }
@@ -35,7 +35,7 @@ public class FiberCoreController {
             @PathVariable UUID cableId,
             @PathVariable UUID coreId,
             @RequestBody FiberCoreDto dto) {
-        return ResponseEntity.ok(coreService.updateCore(coreId, dto));
+        return ResponseEntity.ok(coreService.updateCore(cableId, coreId, dto));
     }
 
     @PostMapping("/generate")

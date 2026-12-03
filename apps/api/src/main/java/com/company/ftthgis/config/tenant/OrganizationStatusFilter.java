@@ -30,6 +30,12 @@ public class OrganizationStatusFilter extends OncePerRequestFilter {
 
     private final OrganizationRepository organizationRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.tenant.repository.OrganizationMemberRepository organizationMemberRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.user.repository.UserRepository userRepository;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
@@ -167,20 +173,23 @@ public class OrganizationStatusFilter extends OncePerRequestFilter {
             }
         }
 
-        // 3. Edge Gateway Header X-Tenant-ID (UUID or slug)
+        // 3. Edge Gateway Header X-Tenant-ID (UUID or slug) — ONLY accepted if caller is a verified ACTIVE member (BUG-SEC-F4-12)
         String tenantHeader = request.getHeader("X-Tenant-ID");
         if (tenantHeader != null && !tenantHeader.isBlank() && !"00000000-0000-0000-0000-000000000000".equals(tenantHeader.trim())) {
             String clean = tenantHeader.trim();
+            Optional<Organization> candidateOpt;
             try {
-                Optional<Organization> byHeaderId = organizationRepository.findById(UUID.fromString(clean));
-                if (byHeaderId.isPresent()) {
-                    return byHeaderId;
-                }
+                candidateOpt = organizationRepository.findById(UUID.fromString(clean));
             } catch (IllegalArgumentException ignored) {
-                Optional<Organization> byHeaderSlug = organizationRepository.findBySlug(clean.toLowerCase());
-                if (byHeaderSlug.isPresent()) {
-                    return byHeaderSlug;
+                candidateOpt = organizationRepository.findBySlug(clean.toLowerCase());
+            }
+            if (candidateOpt.isPresent()) {
+                Organization candidate = candidateOpt.get();
+                if (isVerifiedMemberOfOrganization(jwt, candidate.getId())) {
+                    return Optional.of(candidate);
                 }
+                log.warn("🚫 OrganizationStatusFilter: Ignored untrusted X-Tenant-ID='{}' for non-member subject={}",
+                        clean, jwt.getSubject());
             }
         }
 
@@ -191,5 +200,27 @@ public class OrganizationStatusFilter extends OncePerRequestFilter {
         }
 
         return Optional.empty();
+    }
+
+    private boolean isVerifiedMemberOfOrganization(Jwt jwt, UUID orgId) {
+        if (jwt == null || jwt.getSubject() == null || orgId == null) {
+            return false;
+        }
+        try {
+            UUID userId = UUID.fromString(jwt.getSubject());
+            if (organizationMemberRepository != null) {
+                var memberOpt = organizationMemberRepository.findByUserIdAndOrganizationId(userId, orgId);
+                if (memberOpt.isPresent() && "ACTIVE".equalsIgnoreCase(memberOpt.get().getStatus())) {
+                    return true;
+                }
+            }
+            if (userRepository != null) {
+                return userRepository.findById(userId)
+                        .map(u -> u.getOrganization() != null && orgId.equals(u.getOrganization().getId()))
+                        .orElse(false);
+            }
+        } catch (IllegalArgumentException ignored) {
+        }
+        return false;
     }
 }

@@ -56,8 +56,15 @@ public class SplitterPortService {
     }
 
     public SplitterPortDto updatePort(UUID portId, SplitterPortDto dto) {
+        return updatePort(null, portId, dto);
+    }
+
+    public SplitterPortDto updatePort(UUID expectedNodeId, UUID portId, SplitterPortDto dto) {
         SplitterPort port = portRepository.findById(portId)
                 .orElseThrow(() -> new EntityNotFoundException("Port not found: " + portId));
+        if (expectedNodeId != null && !expectedNodeId.equals(port.getNodeId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Port " + portId + " does not belong to node " + expectedNodeId);
+        }
 
         if (dto.getStatus() != null) port.setStatus(dto.getStatus());
         if (dto.getLabel() != null) port.setLabel(dto.getLabel());
@@ -67,8 +74,15 @@ public class SplitterPortService {
     }
 
     public String deletePort(UUID portId) {
+        return deletePort(null, portId);
+    }
+
+    public String deletePort(UUID expectedNodeId, UUID portId) {
         SplitterPort port = portRepository.findById(portId)
                 .orElseThrow(() -> new EntityNotFoundException("Port not found: " + portId));
+        if (expectedNodeId != null && !expectedNodeId.equals(port.getNodeId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Port " + portId + " does not belong to node " + expectedNodeId);
+        }
         String label = "Port " + port.getPortNumber() + " (" + port.getDirection() + ") on Node " + port.getNodeId();
         portRepository.delete(port);
         return label;

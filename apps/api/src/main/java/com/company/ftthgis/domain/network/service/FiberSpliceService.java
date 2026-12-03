@@ -28,8 +28,24 @@ public class FiberSpliceService {
     private final FiberCoreRepository coreRepository;
     private final SplitterPortRepository portRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private void assertCanAccessCable(UUID cableId, String permission) {
+        if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.canAccessCable(cableId, permission)) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied to cable: " + cableId);
+        }
+    }
+
+    private void assertCanAccessNode(UUID nodeId, String permission) {
+        if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.canAccessNode(nodeId, permission)) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied to node: " + nodeId);
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<FiberSpliceDto> getSplicesByNodeId(UUID nodeId) {
+        assertCanAccessNode(nodeId, "network.view");
         return spliceRepository.findByNodeId(nodeId)
                 .stream()
                 .map(this::toDto)
@@ -38,6 +54,9 @@ public class FiberSpliceService {
 
     @Transactional(readOnly = true)
     public List<FiberSpliceDto> getSplicesByPortId(UUID portId) {
+        SplitterPort port = portRepository.findById(portId)
+                .orElseThrow(() -> new EntityNotFoundException("Port not found: " + portId));
+        assertCanAccessNode(port.getNodeId(), "network.view");
         return spliceRepository.findByPortId(portId)
                 .stream()
                 .map(this::toDto)
@@ -61,6 +80,23 @@ public class FiberSpliceService {
         FiberCore toCore = coreRepository.findById(dto.getToCoreId())
                 .orElseThrow(() -> new EntityNotFoundException("Target core not found: " + dto.getToCoreId()));
 
+        // Strict Cross-Tenant Ownership Verification on both cores & ports (BUG-SEC-F4-07)
+        if (fromCore.getCable() != null) assertCanAccessCable(fromCore.getCable().getId(), "network.manage");
+        if (toCore.getCable() != null) assertCanAccessCable(toCore.getCable().getId(), "network.manage");
+
+        SplitterPort fromPort = null;
+        if (dto.getFromPortId() != null) {
+            fromPort = portRepository.findById(dto.getFromPortId())
+                    .orElseThrow(() -> new EntityNotFoundException("Source port not found: " + dto.getFromPortId()));
+            assertCanAccessNode(fromPort.getNodeId(), "network.manage");
+        }
+        SplitterPort toPort = null;
+        if (dto.getToPortId() != null) {
+            toPort = portRepository.findById(dto.getToPortId())
+                    .orElseThrow(() -> new EntityNotFoundException("Target port not found: " + dto.getToPortId()));
+            assertCanAccessNode(toPort.getNodeId(), "network.manage");
+        }
+
         // Mark cores as USED
         fromCore.setStatus("USED");
         toCore.setStatus("USED");
@@ -68,16 +104,12 @@ public class FiberSpliceService {
         coreRepository.save(toCore);
 
         // Mark ports as USED if specified
-        if (dto.getFromPortId() != null) {
-            SplitterPort fromPort = portRepository.findById(dto.getFromPortId())
-                    .orElseThrow(() -> new EntityNotFoundException("Source port not found: " + dto.getFromPortId()));
+        if (fromPort != null) {
             fromPort.setStatus("USED");
             fromPort.setConnectedCore(fromCore);
             portRepository.save(fromPort);
         }
-        if (dto.getToPortId() != null) {
-            SplitterPort toPort = portRepository.findById(dto.getToPortId())
-                    .orElseThrow(() -> new EntityNotFoundException("Target port not found: " + dto.getToPortId()));
+        if (toPort != null) {
             toPort.setStatus("USED");
             toPort.setConnectedCore(toCore);
             portRepository.save(toPort);
@@ -114,6 +146,13 @@ public class FiberSpliceService {
     public void deleteSplice(UUID spliceId) {
         FiberSplice splice = spliceRepository.findById(spliceId)
                 .orElseThrow(() -> new EntityNotFoundException("Splice not found: " + spliceId));
+
+        if (splice.getFromCore() != null && splice.getFromCore().getCable() != null) {
+            assertCanAccessCable(splice.getFromCore().getCable().getId(), "network.manage");
+        }
+        if (splice.getToCore() != null && splice.getToCore().getCable() != null) {
+            assertCanAccessCable(splice.getToCore().getCable().getId(), "network.manage");
+        }
 
         // Free cores
         splice.getFromCore().setStatus("AVAILABLE");

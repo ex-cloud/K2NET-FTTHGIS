@@ -41,8 +41,15 @@ public class FiberCoreService {
     }
 
     public FiberCoreDto updateCore(UUID coreId, FiberCoreDto dto) {
+        return updateCore(null, coreId, dto);
+    }
+
+    public FiberCoreDto updateCore(UUID expectedCableId, UUID coreId, FiberCoreDto dto) {
         FiberCore core = coreRepository.findById(coreId)
                 .orElseThrow(() -> new EntityNotFoundException("Core not found: " + coreId));
+        if (expectedCableId != null && (core.getCable() == null || !expectedCableId.equals(core.getCable().getId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Core " + coreId + " does not belong to cable " + expectedCableId);
+        }
 
         if (dto.getStatus() != null) core.setStatus(dto.getStatus());
         if (dto.getColor() != null) core.setColor(dto.getColor());

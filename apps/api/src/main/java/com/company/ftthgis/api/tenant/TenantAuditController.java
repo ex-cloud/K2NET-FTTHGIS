@@ -36,7 +36,7 @@ public class TenantAuditController {
     // ─────────────────────────────────────────────────────────────────────────────
 
     @GetMapping("/{slug}/audit-events")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.isOwner(#slug) or hasAuthority('system.audit.view')")
+    @PreAuthorize("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view'))")
     public ResponseEntity<Page<TenantAuditEventDto>> getOrganizationAuditEvents(
             @PathVariable String slug,
             @RequestParam(required = false) String search,
@@ -73,13 +73,13 @@ public class TenantAuditController {
     }
 
     @GetMapping("/{slug}/audit-events/stats")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.isOwner(#slug) or hasAuthority('system.audit.view')")
+    @PreAuthorize("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view'))")
     public ResponseEntity<TenantAuditStatsDto> getOrganizationAuditStats(@PathVariable String slug) {
         return ResponseEntity.ok(tenantAuditService.getOrganizationAuditStats(slug));
     }
 
     @GetMapping("/{slug}/audit-events/export")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('organization.audit.export') or @tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.isOwner(#slug) or hasAuthority('system.audit.export')")
+    @PreAuthorize("hasAuthority('system.audit.export') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('organization.audit.export') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))")
     public ResponseEntity<byte[]> exportOrganizationAuditCsv(
             @PathVariable String slug,
             @RequestParam(required = false) String search,
@@ -119,7 +119,7 @@ public class TenantAuditController {
     // ─────────────────────────────────────────────────────────────────────────────
 
     @GetMapping("/{slug}/projects/{projectId}/audit-events")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('network.view') or @tenantSecurity.isOwner(#slug) or hasAuthority('system.audit.view')")
+    @PreAuthorize("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.hasEffectivePermission('network.view')))")
     public ResponseEntity<Page<TenantAuditEventDto>> getProjectAuditEvents(
             @PathVariable String slug,
             @PathVariable UUID projectId,
@@ -153,7 +153,7 @@ public class TenantAuditController {
     }
 
     @GetMapping("/{slug}/projects/{projectId}/audit-events/stats")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('network.view') or @tenantSecurity.isOwner(#slug) or hasAuthority('system.audit.view')")
+    @PreAuthorize("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.hasEffectivePermission('network.view')))")
     public ResponseEntity<TenantAuditStatsDto> getProjectAuditStats(
             @PathVariable String slug,
             @PathVariable UUID projectId
@@ -162,7 +162,7 @@ public class TenantAuditController {
     }
 
     @GetMapping("/{slug}/projects/{projectId}/audit-events/export")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('project.audit.export') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.isOwner(#slug) or hasAuthority('system.audit.export')")
+    @PreAuthorize("hasAuthority('system.audit.export') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('project.audit.export') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.export')))")
     public ResponseEntity<byte[]> exportProjectAuditCsv(
             @PathVariable String slug,
             @PathVariable UUID projectId,

@@ -57,7 +57,7 @@ public class ConfigurableUserService {
     @org.springframework.beans.factory.annotation.Value("${app.security.keycloak.provision-client-id:ftth-gis-frontend}")
     private String clientId;
 
-    @org.springframework.beans.factory.annotation.Value("${app.security.keycloak.provision-client-secret:6b2eKluzW7eVxg5Fapx1p3e2O6b91oFs}")
+    @org.springframework.beans.factory.annotation.Value("${app.security.keycloak.provision-client-secret:}")
     private String clientSecret;
 
     /**
@@ -167,12 +167,20 @@ public class ConfigurableUserService {
             finalOrgId = organization.getId();
         }
 
-        // 2. Get Global Role
+        // 2. Get Global Role (with strict Scope Air-Gap enforcement — BUG-SEC-F4-01)
         Role globalRole = roleRepository.findById(request.getGlobalRoleId())
                 .orElseThrow(() -> {
                     log.error("❌ Global Role ID {} not found in database", request.getGlobalRoleId());
                     return new RuntimeException("Global Role not found: " + request.getGlobalRoleId());
                 });
+        if (!isPlatformStaff) {
+            if ("SYSTEM".equalsIgnoreCase(globalRole.getScope())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot assign SYSTEM scope role to a tenant user.");
+            }
+            if (globalRole.getOrganization() != null && finalOrgId != null && !finalOrgId.equals(globalRole.getOrganization().getId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot assign a custom role from another organization.");
+            }
+        }
 
         // 3. Create User in Keycloak with password based on creation mode in the ORGANIZATION'S REALM
         String customPassword = request.getCustomPassword();
@@ -319,17 +327,77 @@ public class ConfigurableUserService {
         org.springframework.security.core.Authentication auth =
                 org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         if (auth == null) {
-            return true;
+            return false;
         }
         if (auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
             String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
-            if (issuer.endsWith("/realms/ftth-realm") || issuer.endsWith("/realms/master")) {
-                return true;
+            boolean isPlatformRealm = issuer.endsWith("/realms/ftth-realm") || issuer.endsWith("/realms/master");
+            if (!isPlatformRealm) {
+                return false;
+            }
+            return auth.getAuthorities() != null && auth.getAuthorities().stream()
+                    .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                    .anyMatch(a -> "ROLE_super_admin".equalsIgnoreCase(a)
+                            || "system.users.manage".equalsIgnoreCase(a)
+                            || "system.security.manage".equalsIgnoreCase(a)
+                            || "system.organizations.manage".equalsIgnoreCase(a));
+        }
+        return false;
+    }
+
+    private UUID resolveCallerOrganizationId() {
+        UUID contextOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        if (contextOrgId != null) {
+            return contextOrgId;
+        }
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            String orgClaim = jwt.getClaimAsString("organization_id");
+            if (orgClaim == null) orgClaim = jwt.getClaimAsString("tenant_id");
+            if (orgClaim != null && !orgClaim.isBlank()) {
+                try {
+                    return UUID.fromString(orgClaim);
+                } catch (IllegalArgumentException ignored) {}
+            }
+            if (jwt.getSubject() != null) {
+                try {
+                    return userRepository.findById(UUID.fromString(jwt.getSubject()))
+                            .map(u -> u.getOrganization() != null ? u.getOrganization().getId() : null)
+                            .orElse(null);
+                } catch (IllegalArgumentException ignored) {}
             }
         }
-        return auth.getAuthorities() != null && auth.getAuthorities().stream()
-                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
-                .anyMatch(a -> "ROLE_super_admin".equalsIgnoreCase(a) || "system.security.manage".equalsIgnoreCase(a));
+        return null;
+    }
+
+    /**
+     * Multi-Tenant & Scope Air-Gap guard for administrative user actions (BUG-SEC-F4-01).
+     * Ensures tenant administrators can ONLY manage users within their active organization
+     * and can NEVER mutate or reset passwords of platform SYSTEM operators.
+     */
+    private UUID assertCallerCanManageTargetUser(User target) {
+        if (isPlatformControlPlaneCaller()) {
+            return null;
+        }
+        UUID callerOrgId = resolveCallerOrganizationId();
+        if (callerOrgId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Tenant organization context is required to manage users.");
+        }
+        if (target.getOrganization() == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Cannot manage platform operator accounts from tenant context.");
+        }
+        if (target.getRole() != null && "SYSTEM".equalsIgnoreCase(target.getRole().getScope())) {
+            throw new org.springframework.security.access.AccessDeniedException("Cannot manage SYSTEM scope accounts from tenant context.");
+        }
+        boolean samePrimaryOrg = callerOrgId.equals(target.getOrganization().getId());
+        boolean sameMembership = organizationMemberRepository != null
+                && organizationMemberRepository.findByUserIdAndOrganizationId(target.getId(), callerOrgId).isPresent();
+        if (!samePrimaryOrg && !sameMembership) {
+            log.warn("🚫 Cross-tenant user management blocked: targetUser={} outside callerOrg={}", target.getId(), callerOrgId);
+            throw new org.springframework.security.access.AccessDeniedException("Cannot manage a user outside your organization.");
+        }
+        return callerOrgId;
     }
 
     @Transactional
@@ -350,6 +418,9 @@ public class ConfigurableUserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        final boolean platformCaller = isPlatformControlPlaneCaller();
+        final UUID callerOrgId = assertCallerCanManageTargetUser(user);
+
         String oldRole = user.getRole() != null ? user.getRole().getName() : null;
         String oldStatus = user.getStatus();
 
@@ -358,11 +429,26 @@ public class ConfigurableUserService {
         }
 
         if (roleName != null && !roleName.isEmpty() && !roleName.equals(oldRole)) {
-            UUID orgId = user.getOrganization() != null ? user.getOrganization().getId() : null;
+            UUID orgId = callerOrgId != null ? callerOrgId : (user.getOrganization() != null ? user.getOrganization().getId() : null);
             Role role = roleRepository.findByNameAndOrganizationId(roleName, orgId)
                     .or(() -> roleRepository.findByName(roleName))
                     .orElseGet(() -> roleRepository.findByNameAndIsSystemRoleTrue(roleName)
                             .orElseThrow(() -> new RuntimeException("Role not found: " + roleName)));
+
+            // Strict Scope Air-Gap & Cross-Tenant Role Isolation (BUG-SEC-F4-01)
+            if (!platformCaller) {
+                if ("SYSTEM".equalsIgnoreCase(role.getScope())) {
+                    log.warn("🚫 Scope Air-Gap violation blocked: tenant caller attempted to assign SYSTEM role '{}' to user {}", role.getName(), id);
+                    throw new org.springframework.security.access.AccessDeniedException("Cannot assign SYSTEM scope role from tenant context.");
+                }
+                if (role.getOrganization() != null && !callerOrgId.equals(role.getOrganization().getId())) {
+                    log.warn("🚫 Cross-tenant role assignment blocked: role '{}' belongs to another org", role.getName());
+                    throw new org.springframework.security.access.AccessDeniedException("Cannot assign a role belonging to another organization.");
+                }
+            } else if (user.getOrganization() != null && "SYSTEM".equalsIgnoreCase(role.getScope())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot assign SYSTEM scope role to a tenant-scoped user.");
+            }
+
             user.setRole(role);
 
             if (organizationMemberRepository != null && orgId != null) {
@@ -374,12 +460,12 @@ public class ConfigurableUserService {
                         });
             }
 
-            // Sync to Keycloak (non-fatal if custom role or user not yet in realm)
-            String targetRealm = resolveKeycloakRealm(user.getOrganization());
+            // Sync to Keycloak (non-fatal if custom role or user not yet in realm; never cross into ftth-realm for tenant callers)
+            String targetRealm = platformCaller ? resolveKeycloakRealm(user.getOrganization()) : "k2net-tenants";
             try {
                 keycloakAdminService.updateUserRoleInRealm(targetRealm, user.getEmail(), role.getName());
             } catch (Exception e) {
-                if (e.getMessage() != null && e.getMessage().contains("404")) {
+                if (platformCaller && e.getMessage() != null && e.getMessage().contains("404")) {
                     String fallbackRealm = "ftth-realm".equals(targetRealm) ? "k2net-tenants" : "ftth-realm";
                     log.warn("User {} not found in realm {}, falling back to {}", user.getEmail(), targetRealm, fallbackRealm);
                     try {
@@ -445,18 +531,21 @@ public class ConfigurableUserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        final boolean platformCaller = isPlatformControlPlaneCaller();
+        assertCallerCanManageTargetUser(user);
+
         passwordValidationService.validatePassword(newPassword);
 
-        String realm = resolveKeycloakRealm(user.getOrganization());
+        String realm = platformCaller ? resolveKeycloakRealm(user.getOrganization()) : "k2net-tenants";
         
         // Ensure Keycloak ID format (UUID to String)
         String keycloakId = user.getId().toString();
         
-        // Reset password in Keycloak with smart multi-realm fallback (ftth-realm <-> k2net-tenants)
+        // Reset password in Keycloak (multi-realm fallback restricted exclusively to Platform Control Plane callers)
         try {
             keycloakAdminService.resetUserPasswordInRealm(realm, keycloakId, newPassword, temporary);
         } catch (Exception e) {
-            if (e.getMessage() != null && e.getMessage().contains("404")) {
+            if (platformCaller && e.getMessage() != null && e.getMessage().contains("404")) {
                 String fallbackRealm = "ftth-realm".equals(realm) ? "k2net-tenants" : "ftth-realm";
                 log.warn("User {} not found in realm {}, falling back to {}", keycloakId, realm, fallbackRealm);
                 try {
@@ -535,12 +624,16 @@ public class ConfigurableUserService {
 
     public Page<UserDto> findAll(String search, String role, String status, String org, String scope, Pageable pageable) {
         final boolean platformCaller = isPlatformControlPlaneCaller();
-        final UUID contextOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        final UUID contextOrgId = resolveCallerOrganizationId();
+
+        if (!platformCaller && contextOrgId == null) {
+            return Page.empty(pageable);
+        }
 
         Specification<User> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            if (!platformCaller && contextOrgId != null) {
+            if (!platformCaller) {
                 // Strict Tenant Boundary: lock query to the caller's active organization (primary org or organization_members)
                 var subquery = query.subquery(UUID.class);
                 var omRoot = subquery.from(OrganizationMember.class);
@@ -870,6 +963,8 @@ public class ConfigurableUserService {
     public UserDto resendVerification(UUID userId, String actorId) {
         final User user = userRepository.findById(userId)
                 .orElseThrow(() -> new java.util.NoSuchElementException("User not found: " + userId));
+
+        assertCallerCanManageTargetUser(user);
 
         if (user.getEmail() == null || user.getEmail().isBlank()) {
             throw new IllegalStateException("User does not have a valid email address");

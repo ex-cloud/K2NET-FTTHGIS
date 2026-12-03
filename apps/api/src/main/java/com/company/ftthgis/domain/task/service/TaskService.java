@@ -117,8 +117,18 @@ public class TaskService {
     }
 
     public Task findById(UUID id) {
-        return taskRepository.findById(id)
+        Task task = taskRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Task tidak ditemukan: " + id));
+        // Explicit Tenant Ownership Guard (BUG-SEC-F4-10): Hibernate @Filter does NOT apply to JpaRepository.findById()
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        if (callerOrgId != null && !PLATFORM_ORG_SENTINEL_ID.equals(callerOrgId.toString())) {
+            UUID taskOrgId = task.getOrganization() != null ? task.getOrganization().getId() : null;
+            if (task.getScope() == TaskScope.PLATFORM_INTERNAL || taskOrgId == null || !callerOrgId.equals(taskOrgId)) {
+                log.warn("🚫 Cross-tenant Task BOLA blocked: taskId={}, taskOrg={}, callerOrg={}", id, taskOrgId, callerOrgId);
+                throw new EntityNotFoundException("Task tidak ditemukan: " + id);
+            }
+        }
+        return task;
     }
 
     /**
@@ -360,6 +370,7 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public List<Task> findSubTasks(UUID parentTaskId) {
+        findById(parentTaskId); // Verify caller owns parent task before returning subtasks (BUG-SEC-F4-10)
         return taskRepository.findByParentTaskId(parentTaskId);
     }
 

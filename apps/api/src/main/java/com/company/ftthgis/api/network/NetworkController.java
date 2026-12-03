@@ -36,14 +36,14 @@ public class NetworkController {
     }
 
     @GetMapping("/trace-path")
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessNode(#startNodeId, 'network.view') and @spatialSecurityEvaluator.canAccessNode(#endNodeId, 'network.view')")
     public ResponseEntity<List<FiberCableMapDto>> tracePath(
             @RequestParam UUID startNodeId,
             @RequestParam UUID endNodeId) {
         return ResponseEntity.ok(networkService.tracePath(startNodeId, endNodeId));
     }
     @GetMapping("/trace-upstream")
-    @PreAuthorize("hasAuthority('network.view')")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessNode(#nodeId, 'network.view')")
     public ResponseEntity<List<FiberCableMapDto>> traceUpstream(
             @RequestParam UUID nodeId) {
         return ResponseEntity.ok(networkService.traceUpstream(nodeId));

@@ -134,21 +134,27 @@ public class RolePermissionService {
     @Transactional(readOnly = true)
     public List<Permission> getAllPermissions(String scopeFilter) {
         List<Permission> allPerms = permissionRepository.findAll();
+
+        // Strict Scope Air-Gap (BUG-SEC-F4-09): verify platform admin BEFORE applying scopeFilter
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isPlatformAdmin = false;
+        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
+            isPlatformAdmin = isPlatformSecurityAdmin(auth, jwt);
+        }
+
+        if (!isPlatformAdmin) {
+            if (scopeFilter != null && !scopeFilter.isEmpty() && !"TENANT".equalsIgnoreCase(scopeFilter)) {
+                return List.of();
+            }
+            return allPerms.stream()
+                    .filter(p -> "TENANT".equalsIgnoreCase(p.getScope()))
+                    .toList();
+        }
+
         if (scopeFilter != null && !scopeFilter.isEmpty()) {
             return allPerms.stream()
                     .filter(p -> scopeFilter.equalsIgnoreCase(p.getScope()))
                     .toList();
-        }
-        
-        // Fallback: if not platform admin, only return TENANT scope permissions
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt) {
-            Jwt jwt = (Jwt) auth.getPrincipal();
-            if (!isPlatformSecurityAdmin(auth, jwt)) {
-                return allPerms.stream()
-                        .filter(p -> "TENANT".equalsIgnoreCase(p.getScope()))
-                        .toList();
-            }
         }
         return allPerms;
     }
@@ -160,7 +166,9 @@ public class RolePermissionService {
                 .orElseThrow(() -> new RuntimeException("Role not found"));
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        Jwt jwt = (Jwt) auth.getPrincipal();
+        if (auth == null || !(auth.getPrincipal() instanceof Jwt jwt)) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required to modify role permissions.");
+        }
         boolean isPlatformAdmin = isPlatformSecurityAdmin(auth, jwt);
 
         // Authorization & Lazy Cloning Logic
@@ -270,15 +278,30 @@ public class RolePermissionService {
             return List.of();
         }
         String cleanDraft = draftName.trim().toLowerCase();
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isPlatformAdmin = (auth != null && auth.getPrincipal() instanceof Jwt jwt) && isPlatformSecurityAdmin(auth, jwt);
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
         try {
+            if (isPlatformAdmin) {
+                String sql = "SELECT name, ROUND(similarity(LOWER(name), LOWER(?))::numeric, 2) AS score " +
+                             "FROM roles " +
+                             "WHERE similarity(LOWER(name), LOWER(?)) > 0.4 " +
+                             "ORDER BY score DESC";
+                return jdbcTemplate.query(sql, (rs, rowNum) -> new RoleSimilarityDto(
+                        rs.getString("name"),
+                        rs.getDouble("score")
+                ), cleanDraft, cleanDraft);
+            }
+            // Scope Air-Gap & Cross-Tenant Isolation (BUG-SEC-F4-09): tenant callers only see TENANT baseline or own org custom roles
             String sql = "SELECT name, ROUND(similarity(LOWER(name), LOWER(?))::numeric, 2) AS score " +
                          "FROM roles " +
-                         "WHERE similarity(LOWER(name), LOWER(?)) > 0.4 " +
+                         "WHERE scope = 'TENANT' AND (organization_id IS NULL OR organization_id = ?) " +
+                         "AND similarity(LOWER(name), LOWER(?)) > 0.4 " +
                          "ORDER BY score DESC";
             return jdbcTemplate.query(sql, (rs, rowNum) -> new RoleSimilarityDto(
                     rs.getString("name"),
                     rs.getDouble("score")
-            ), cleanDraft, cleanDraft);
+            ), cleanDraft, callerOrgId, cleanDraft);
         } catch (Exception e) {
             log.warn("pg_trgm similarity query error: {}", e.getMessage());
             return List.of();
@@ -289,6 +312,36 @@ public class RolePermissionService {
     public RoleUserCountDto getRoleUserCount(Long roleId) {
         Role role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new RuntimeException("Role with ID " + roleId + " not found"));
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isPlatformAdmin = (auth != null && auth.getPrincipal() instanceof Jwt jwt) && isPlatformSecurityAdmin(auth, jwt);
+        if (!isPlatformAdmin) {
+            if ("SYSTEM".equalsIgnoreCase(role.getScope())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot inspect SYSTEM scope role.");
+            }
+            UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+            if (callerOrgId == null && auth != null && auth.getPrincipal() instanceof Jwt jwt) {
+                callerOrgId = userRepository.findById(UUID.fromString(jwt.getSubject()))
+                        .map(u -> u.getOrganization() != null ? u.getOrganization().getId() : null)
+                        .orElse(null);
+            }
+            if (callerOrgId == null) {
+                throw new org.springframework.security.access.AccessDeniedException("Tenant context required.");
+            }
+            if (role.getOrganization() != null && !callerOrgId.equals(role.getOrganization().getId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot inspect another organization's custom role.");
+            }
+            Long activeCountObj = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE role_id = ? AND organization_id = ? AND status = 'ACTIVE'",
+                    Long.class, roleId, callerOrgId);
+            Long totalCountObj = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE role_id = ? AND organization_id = ?",
+                    Long.class, roleId, callerOrgId);
+            return new RoleUserCountDto(roleId, role.getName(),
+                    activeCountObj != null ? activeCountObj : 0L,
+                    totalCountObj != null ? totalCountObj : 0L);
+        }
+
         long activeCount = userRepository.countByRoleIdAndStatus(roleId, "ACTIVE");
         long totalCount = userRepository.countByRoleId(roleId);
         return new RoleUserCountDto(roleId, role.getName(), activeCount, totalCount);
@@ -386,19 +439,20 @@ public class RolePermissionService {
                 .orElseThrow(() -> new IllegalArgumentException("Role not found with id: " + roleId));
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            boolean isPlatformAdmin = isPlatformSecurityAdmin(auth, jwt);
-            if (!isPlatformAdmin) {
-                if ("SYSTEM".equalsIgnoreCase(role.getScope())) {
-                    throw new org.springframework.security.access.AccessDeniedException("Cannot modify SYSTEM scope role");
-                }
-                UUID userId = UUID.fromString(jwt.getSubject());
-                User user = userRepository.findById(userId)
-                        .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("User not found"));
-                if (role.getOrganization() == null || user.getOrganization() == null
-                        || !role.getOrganization().getId().equals(user.getOrganization().getId())) {
-                    throw new org.springframework.security.access.AccessDeniedException("Cannot modify global template or another organization's role");
-                }
+        if (auth == null || !(auth.getPrincipal() instanceof Jwt jwt)) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required to modify roles.");
+        }
+        boolean isPlatformAdmin = isPlatformSecurityAdmin(auth, jwt);
+        if (!isPlatformAdmin) {
+            if ("SYSTEM".equalsIgnoreCase(role.getScope())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot modify SYSTEM scope role");
+            }
+            UUID userId = UUID.fromString(jwt.getSubject());
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("User not found"));
+            if (role.getOrganization() == null || user.getOrganization() == null
+                    || !role.getOrganization().getId().equals(user.getOrganization().getId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot modify global template or another organization's role");
             }
         }
 
@@ -433,19 +487,20 @@ public class RolePermissionService {
         }
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            boolean isPlatformAdmin = isPlatformSecurityAdmin(auth, jwt);
-            if (!isPlatformAdmin) {
-                if ("SYSTEM".equalsIgnoreCase(role.getScope())) {
-                    throw new org.springframework.security.access.AccessDeniedException("Cannot delete SYSTEM scope role");
-                }
-                UUID userId = UUID.fromString(jwt.getSubject());
-                User user = userRepository.findById(userId)
-                        .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("User not found"));
-                if (role.getOrganization() == null || user.getOrganization() == null
-                        || !role.getOrganization().getId().equals(user.getOrganization().getId())) {
-                    throw new org.springframework.security.access.AccessDeniedException("Cannot delete global template or another organization's role");
-                }
+        if (auth == null || !(auth.getPrincipal() instanceof Jwt jwt)) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required to delete roles.");
+        }
+        boolean isPlatformAdmin = isPlatformSecurityAdmin(auth, jwt);
+        if (!isPlatformAdmin) {
+            if ("SYSTEM".equalsIgnoreCase(role.getScope())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot delete SYSTEM scope role");
+            }
+            UUID userId = UUID.fromString(jwt.getSubject());
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("User not found"));
+            if (role.getOrganization() == null || user.getOrganization() == null
+                    || !role.getOrganization().getId().equals(user.getOrganization().getId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Cannot delete global template or another organization's role");
             }
         }
 
