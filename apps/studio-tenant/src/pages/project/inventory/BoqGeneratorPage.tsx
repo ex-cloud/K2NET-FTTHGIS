@@ -20,8 +20,21 @@ import {
   EmptyState,
 } from "@k2net/ui";
 import { toast } from "sonner";
+import * as XLSX from "xlsx";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { networkApi, type BoqSummary } from "../../../lib/api/network";
 import { useTranslation } from "@k2net/i18n";
+
+/** Neutralizes Excel/CSV formula injection (CWE-1236) for exported string cells. */
+function sanitizeSpreadsheetCell(value: string | number | null | undefined): string | number {
+  if (typeof value !== "string") return value ?? "";
+  const trimmed = value.trimStart();
+  if (trimmed && /^[=+\-@\t\r]/.test(trimmed)) {
+    return `'${value}`;
+  }
+  return value;
+}
 
 export function BoqGeneratorPage() {
   const { t, formatCurrency, formatNumber } = useTranslation();
@@ -56,11 +69,90 @@ export function BoqGeneratorPage() {
   }, [projectId]);
 
   const handleExportPDF = () => {
-    toast.success(t("common.export"));
+    if (!boqData || boqData.items.length === 0) return;
+    try {
+      const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+      doc.setFontSize(16);
+      doc.text(t("inventory.boq_title"), 40, 44);
+      doc.setFontSize(10);
+      doc.text(
+        `${t("inventory.total_estimated_cost")}: ${formatCurrency(boqData.totalEstimatedCost || 0)}  |  ${boqData.metadata?.totalCableLengthKm ?? 0} Km  |  ${boqData.metadata?.totalOdc ?? 0} ODC  |  ${boqData.metadata?.totalOdp ?? 0} ODP`,
+        40,
+        64,
+      );
+
+      autoTable(doc, {
+        startY: 80,
+        head: [[
+          t("inventory.item_code"),
+          t("inventory.item_description"),
+          t("common.description"),
+          t("inventory.unit"),
+          t("inventory.unit_price"),
+          t("inventory.quantity"),
+          t("inventory.total_price"),
+        ]],
+        body: [
+          ...boqData.items.map((item) => [
+            item.materialCode,
+            item.materialName,
+            item.category,
+            item.unit,
+            formatCurrency(item.unitPrice),
+            formatNumber(item.quantity),
+            formatCurrency(item.totalPrice),
+          ]),
+          [
+            "",
+            "",
+            "",
+            "",
+            "",
+            t("inventory.total_estimated_cost"),
+            formatCurrency(boqData.totalEstimatedCost || 0),
+          ],
+        ],
+      });
+
+      const safeProj = (projectId || "project").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 36);
+      doc.save(`boq-${safeProj}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      toast.success(t("common.export"));
+    } catch {
+      toast.error(t("common.error"));
+    }
   };
 
   const handleExportExcel = () => {
-    toast.success(t("common.export"));
+    if (!boqData || boqData.items.length === 0) return;
+    try {
+      const rows = boqData.items.map((item) => ({
+        [t("inventory.item_code")]: sanitizeSpreadsheetCell(item.materialCode),
+        [t("inventory.item_description")]: sanitizeSpreadsheetCell(item.materialName),
+        [t("common.description")]: sanitizeSpreadsheetCell(item.category),
+        [t("inventory.unit")]: sanitizeSpreadsheetCell(item.unit),
+        [t("inventory.unit_price")]: item.unitPrice,
+        [t("inventory.quantity")]: item.quantity,
+        [t("inventory.total_price")]: item.totalPrice,
+      }));
+      rows.push({
+        [t("inventory.item_code")]: "",
+        [t("inventory.item_description")]: sanitizeSpreadsheetCell(t("inventory.total_estimated_cost")),
+        [t("common.description")]: "",
+        [t("inventory.unit")]: "",
+        [t("inventory.unit_price")]: 0,
+        [t("inventory.quantity")]: 0,
+        [t("inventory.total_price")]: boqData.totalEstimatedCost || 0,
+      });
+
+      const worksheet = XLSX.utils.json_to_sheet(rows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "BOQ");
+      const safeProj = (projectId || "project").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 36);
+      XLSX.writeFile(workbook, `boq-${safeProj}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+      toast.success(t("common.export"));
+    } catch {
+      toast.error(t("common.error"));
+    }
   };
 
   return (

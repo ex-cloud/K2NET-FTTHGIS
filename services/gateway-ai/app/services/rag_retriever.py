@@ -72,10 +72,11 @@ class RAGRetriever:
         category: str = "ALL",
         allowed_scopes: Optional[List[str]] = None,
         min_similarity: float = 0.25,
+        skip_embedding: bool = False,
     ) -> tuple[list[str], list[dict]]:
         """
         Hybrid Search: Ambil konteks relevan dari knowledge base tenant.
-        1. pgvector Cosine Similarity Search
+        1. pgvector Cosine Similarity Search (dilewati jika skip_embedding=True)
         2. PostgreSQL Full-Text Search (tsvector + plainto_tsquery)
         3. Reciprocal Rank Fusion (RRF) untuk menggabungkan hasil
 
@@ -86,13 +87,15 @@ class RAGRetriever:
         from app.db.vector_store import vector_store
         from app.services.llm_engine import LLMEngine
 
-        # 1. Generate embedding untuk query user
-        engine = LLMEngine(provider=self.provider)
-        try:
-            query_embedding = await engine.generate_embedding(query)
-        except Exception as e:
-            logger.warning(f"Embedding generation failed, falling back to keyword search: {e}")
-            query_embedding = None
+        # 1. Generate embedding untuk query user (hindari panggilan ganda jika sudah gagal di chat.py)
+        query_embedding = None
+        if not skip_embedding:
+            engine = LLMEngine(provider=self.provider)
+            try:
+                query_embedding = await engine.generate_embedding(query)
+            except Exception as e:
+                logger.warning(f"Embedding generation failed, falling back to keyword search: {e}")
+                query_embedding = None
 
         # 2a. Vector Search (jika embedding tersedia)
         vector_chunks: List[Dict] = []

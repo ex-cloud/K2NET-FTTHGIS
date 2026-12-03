@@ -219,10 +219,15 @@ class LLMEngine:
         history: list[dict],
         system_prompt: str,
     ) -> AsyncGenerator[str, None]:
-        """Google Gemini streaming dengan async generator."""
+        """
+        Google Gemini streaming via native async HTTPS REST SSE (httpx).
+        Eliminates gRPC 504 Deadline Exceeded hangs in Docker NAT networks and
+        supports both Google AI Studio keys (AIza...) and Vertex AI Express keys (AQ....).
+        """
         try:
+            import json
             import os
-            import google.generativeai as genai
+            import httpx
             from app.core.config import settings
 
             gemini_key = (
@@ -234,33 +239,58 @@ class LLMEngine:
             if not gemini_key:
                 raise ValueError("Gemini API Key belum dikonfigurasi.")
 
-            genai.configure(api_key=gemini_key)
-            model_name = self.model or settings.GEMINI_CHAT_MODEL
-            if not model_name.startswith("models/") and "/" not in model_name:
-                model_name = f"models/{model_name}"
+            raw_model = (self.model or settings.GEMINI_CHAT_MODEL or "gemini-2.5-flash").strip()
+            bare_model = raw_model[len("models/"):] if raw_model.startswith("models/") else raw_model
 
-            model = genai.GenerativeModel(
-                model_name=model_name,
-                system_instruction=system_prompt,
-            )
-
-            gemini_history = []
+            contents: list[dict] = []
             for msg in history[-10:]:
-                gemini_history.append({
-                    "role": "user" if msg["role"] == "user" else "model",
-                    "parts": [msg["content"]],
-                })
+                if msg.get("role") in ("user", "assistant"):
+                    contents.append({
+                        "role": "user" if msg["role"] == "user" else "model",
+                        "parts": [{"text": msg["content"]}],
+                    })
+            contents.append({"role": "user", "parts": [{"text": user_message}]})
 
-            chat = model.start_chat(history=gemini_history)
-            response = await chat.send_message_async(
-                user_message,
-                stream=True,
-                generation_config={"temperature": 0.3, "max_output_tokens": 8192},
-            )
+            payload: dict = {
+                "contents": contents,
+                "generationConfig": {
+                    "temperature": 0.3,
+                    "maxOutputTokens": 8192,
+                },
+            }
+            if system_prompt:
+                payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
 
-            async for chunk in response:
-                if chunk.text:
-                    yield chunk.text
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:streamGenerateContent?alt=sse&key={gemini_key}"
+
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(45.0, connect=8.0),
+                transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            ) as client:
+                async with client.stream("POST", endpoint, json=payload) as response:
+                    if response.status_code != 200:
+                        err_body = (await response.aread()).decode("utf-8", errors="replace")[:300]
+                        raise RuntimeError(f"Gemini HTTP {response.status_code}: {err_body}")
+
+                    yielded_any = False
+                    async for line in response.aiter_lines():
+                        if not line or not line.startswith("data: "):
+                            continue
+                        data_str = line[6:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            chunk_obj = json.loads(data_str)
+                        except Exception:
+                            continue
+                        for cand in chunk_obj.get("candidates", []):
+                            for part in cand.get("content", {}).get("parts", []):
+                                text_piece = part.get("text")
+                                if text_piece and not part.get("thought"):
+                                    yielded_any = True
+                                    yield text_piece
+                    if not yielded_any:
+                        raise RuntimeError("Gemini mengembalikan respons kosong.")
 
         except Exception as e:
             logger.warning(f"Gemini streaming failed ({e}), attempting fallback...")
@@ -315,8 +345,7 @@ class LLMEngine:
 
         elif self.provider == "gemini":
             import os
-            import asyncio
-            import google.generativeai as genai
+            import httpx
             gemini_key = (
                 settings.GEMINI_API_KEY
                 or settings.GOOGLE_API_KEY
@@ -326,30 +355,29 @@ class LLMEngine:
             if not gemini_key:
                 raise ValueError("Gemini API Key belum dikonfigurasi (setel GEMINI_API_KEY atau GOOGLE_API_KEY).")
 
-            genai.configure(api_key=gemini_key)
-            model_name = settings.GEMINI_EMBEDDING_MODEL
-            if not model_name.startswith("models/"):
-                model_name = f"models/{model_name}"
+            raw_model = (settings.GEMINI_EMBEDDING_MODEL or "gemini-embedding-001").strip()
+            bare_model = raw_model[len("models/"):] if raw_model.startswith("models/") else raw_model
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:embedContent?key={gemini_key}"
 
-            max_retries = 6
-            for attempt in range(max_retries):
-                try:
-                    result = genai.embed_content(
-                        model=model_name,
-                        content=text,
-                        task_type="retrieval_document",
-                    )
-                    emb = result["embedding"]
-                    if len(emb) < 1536:
-                        emb = emb + [0.0] * (1536 - len(emb))
-                    return emb[:1536]
-                except Exception as e:
-                    err_str = str(e)
-                    if ("429" in err_str or "quota" in err_str.lower() or "rate" in err_str.lower()) and attempt < max_retries - 1:
-                        backoff = (attempt + 1) * 4
-                        logger.warning(f"[Embedding RateLimit] Gemini 429 quota reached, waiting {backoff}s before retry (attempt {attempt+1}/{max_retries})...")
-                        await asyncio.sleep(backoff)
-                    else:
-                        raise e
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(4.0, connect=3.0),
+                transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            ) as client:
+                resp = await client.post(
+                    endpoint,
+                    json={
+                        "model": f"models/{bare_model}",
+                        "content": {"parts": [{"text": text}]},
+                        "taskType": "RETRIEVAL_DOCUMENT",
+                    },
+                )
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Gemini embed HTTP {resp.status_code}")
+                emb = resp.json().get("embedding", {}).get("values", [])
+                if not emb:
+                    raise RuntimeError("Empty embedding values returned")
+                if len(emb) < 1536:
+                    emb = emb + [0.0] * (1536 - len(emb))
+                return emb[:1536]
 
         raise ValueError(f"Provider '{self.provider}' tidak didukung untuk embedding.")

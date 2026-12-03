@@ -99,6 +99,21 @@ export function useTaskNotifications() {
               Authorization: `Bearer ${currentToken}`,
             },
           });
+          if (ticketRes.status === 401 || ticketRes.status === 403) {
+            isConnectingRef.current = false;
+            return;
+          }
+          if (ticketRes.status === 429) {
+            isConnectingRef.current = false;
+            if (reconnectCountRef.current < maxReconnects) {
+              if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+              reconnectTimeoutRef.current = setTimeout(() => {
+                reconnectCountRef.current += 1;
+                connect();
+              }, 30000);
+            }
+            return;
+          }
           if (ticketRes.ok) {
             const ticketData = await ticketRes.json();
             if (ticketData?.ticket) {
@@ -106,12 +121,15 @@ export function useTaskNotifications() {
             }
           }
         } catch (ticketErr) {
-          console.warn("[SSE-Task] Could not fetch stream ticket, falling back to direct token:", ticketErr);
+          console.warn("[SSE-Task] Could not fetch stream ticket:", ticketErr);
         }
 
-        const sseUrl = ticket
-          ? `${baseUrl}/tasks/stream?ticket=${encodeURIComponent(ticket)}`
-          : `${baseUrl}/tasks/stream?access_token=${encodeURIComponent(currentToken)}`;
+        if (!ticket) {
+          isConnectingRef.current = false;
+          return;
+        }
+
+        const sseUrl = `${baseUrl}/tasks/stream?ticket=${encodeURIComponent(ticket)}`;
 
         const es = new EventSource(sseUrl);
         activeEventSourceRef.current = es;
@@ -136,7 +154,7 @@ export function useTaskNotifications() {
           activeEventSourceRef.current = null;
 
           if (reconnectCountRef.current < maxReconnects) {
-            const delay = Math.min(1000 * Math.pow(2, reconnectCountRef.current), 30000);
+            const delay = Math.min(5000 * Math.pow(2, reconnectCountRef.current), 60000);
             if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
             reconnectTimeoutRef.current = setTimeout(() => {
               reconnectCountRef.current += 1;

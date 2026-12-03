@@ -247,8 +247,49 @@ class VectorStore:
                 for r in rows
             ]
         except Exception as e:
-            logger.warning(f"fulltext_search query error: {e}")
-            return []
+            logger.warning(f"fulltext_search on ai_document_chunks failed ({e}); falling back to ai_documents.raw_content FTS")
+            try:
+                fallback_sql = text(f"""
+                    SELECT
+                        CAST(d.id AS text) AS chunk_id,
+                        CAST(d.id AS text) AS document_id,
+                        d.title            AS document_title,
+                        d.category         AS category,
+                        d.scope            AS scope,
+                        0                  AS chunk_index,
+                        LEFT(COALESCE(d.raw_content, ''), 2000) AS content,
+                        ts_rank_cd(
+                            to_tsvector('simple', COALESCE(d.title, '') || ' ' || COALESCE(d.raw_content, '')),
+                            plainto_tsquery('simple', :query)
+                        ) AS similarity_score
+                    FROM ai_documents d
+                    WHERE
+                        d.tenant_id = :tenant_id
+                        AND d.status = 'INDEXED'
+                        {extra_filter}
+                        AND to_tsvector('simple', COALESCE(d.title, '') || ' ' || COALESCE(d.raw_content, '')) @@ plainto_tsquery('simple', :query)
+                    ORDER BY similarity_score DESC
+                    LIMIT :limit
+                """)
+                async with get_db_session() as session:
+                    fb_res = await session.execute(fallback_sql, params)
+                    fb_rows = fb_res.mappings().fetchall()
+                return [
+                    {
+                        "chunk_id": str(r["chunk_id"]),
+                        "document_id": str(r["document_id"]),
+                        "title": r["document_title"],
+                        "category": r["category"],
+                        "scope": r.get("scope", "GLOBAL"),
+                        "chunk_index": 0,
+                        "content": r["content"],
+                        "similarity_score": float(r["similarity_score"] or 0.0),
+                    }
+                    for r in fb_rows
+                ]
+            except Exception as fb_err:
+                logger.warning(f"fulltext_search fallback on ai_documents also failed: {fb_err}")
+                return []
 
 
 # Singleton instance

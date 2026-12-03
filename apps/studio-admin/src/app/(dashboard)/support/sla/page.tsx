@@ -177,10 +177,10 @@ export default function SupportSlaPage() {
     try {
       const baseUrl = getBackendBaseUrl();
       const [slaRes, healthRes] = await Promise.all([
-        httpClient(`${baseUrl}/api/v1/system/support/sla-metrics`, {
+        httpClient(`${baseUrl}/system/support/sla-metrics`, {
           token: session.accessToken,
         }),
-        httpClient(`${baseUrl}/api/v1/system/health-metrics`, {
+        httpClient(`${baseUrl}/system/health-metrics`, {
           token: session.accessToken,
         }).catch(() => null),
       ]);

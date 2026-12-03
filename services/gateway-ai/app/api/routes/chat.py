@@ -139,6 +139,7 @@ async def stream_chat_response(
                     limit=4,
                     scope=payload.scope,
                     allowed_scopes=allowed_doc_scopes,
+                    skip_embedding=True,
                 )
 
             # ── 5. Kirim sources dan status ────────────────────────────────────
@@ -202,6 +203,7 @@ async def stream_chat_response(
             asyncio.create_task(_save_messages(
                 session_id=payload.session_id or str(_uuid.uuid4()),
                 tenant_id=ctx.tenant_id,
+                actor_id=ctx.actor_id,
                 user_message=payload.message,
                 assistant_message=accumulated_content,
                 sources=sources,
@@ -238,6 +240,7 @@ async def _save_messages(
     latency_ms: int,
     model_used: str = "gemini-2.5-flash",
     scope: str = "GENERAL",
+    actor_id: str | None = None,
 ) -> None:
     """Simpan pasangan pesan user + assistant dan log ke analitik secara async."""
     from app.db.session import get_db_session
@@ -248,6 +251,11 @@ async def _save_messages(
             target_sid = _uuid.UUID(str(session_id))
         except Exception:
             target_sid = _uuid.uuid5(_uuid.NAMESPACE_DNS, str(session_id))
+
+        try:
+            target_uid = _uuid.UUID(str(actor_id)) if actor_id else _uuid.UUID("00000000-0000-0000-0000-000000000000")
+        except Exception:
+            target_uid = _uuid.uuid5(_uuid.NAMESPACE_DNS, str(actor_id))
 
         # Deteksi kategori query otomatis untuk trending analytics
         cat = scope if scope and scope != "GENERAL" else "GENERAL"
@@ -269,12 +277,13 @@ async def _save_messages(
             await session.execute(
                 text("""
                     INSERT INTO ai_chat_sessions (id, tenant_id, user_id, title, created_at, updated_at)
-                    VALUES (:sid, :tid, 'system', :title, NOW(), NOW())
+                    VALUES (:sid, :tid, :uid, :title, NOW(), NOW())
                     ON CONFLICT (id) DO UPDATE SET updated_at = NOW()
                 """),
                 {
                     "sid": str(target_sid),
                     "tid": str(tenant_id),
+                    "uid": str(target_uid),
                     "title": user_message[:50],
                 }
             )

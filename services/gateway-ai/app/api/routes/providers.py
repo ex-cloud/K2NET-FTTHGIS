@@ -352,13 +352,16 @@ async def list_provider_models(
 
     # ── 1. GOOGLE GEMINI ───────────────────────────────────────────────────────
     if prov == "gemini":
-        effective_key = api_key or settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY or os.getenv("GEMINI_API_KEY")
+        effective_key = api_key or settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         models_list = list(GEMINI_MASTER_CATALOG)
 
         if effective_key and not effective_key.startswith("AIzaSy••••"):
             try:
-                # Live query to Google Generative Language API
-                async with httpx.AsyncClient(timeout=5.0) as client:
+                # Live query to Google Generative Language API (force IPv4 in Docker bridge)
+                async with httpx.AsyncClient(
+                    timeout=5.0,
+                    transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+                ) as client:
                     resp = await client.get(
                         f"https://generativelanguage.googleapis.com/v1beta/models?key={effective_key}"
                     )
@@ -515,22 +518,32 @@ async def test_provider_connection(
             if not effective_key:
                 raise ValueError("API Key Google Gemini belum diisi.")
 
-            import google.generativeai as genai
-            genai.configure(api_key=effective_key)
+            raw_model = (model or settings.GEMINI_CHAT_MODEL or "gemini-2.5-flash").strip()
+            bare_model = raw_model[len("models/"):] if raw_model.startswith("models/") else raw_model
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:generateContent?key={effective_key}"
 
-            target_model = model or settings.GEMINI_CHAT_MODEL
-            if not target_model.startswith("models/") and "/" not in target_model:
-                target_model = f"models/{target_model}"
+            async with httpx.AsyncClient(
+                timeout=12.0,
+                follow_redirects=False,
+                transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            ) as http_client:
+                res = await http_client.post(
+                    endpoint,
+                    json={
+                        "contents": [{"role": "user", "parts": [{"text": "ping"}]}],
+                        "generationConfig": {"maxOutputTokens": 5},
+                    },
+                )
+                if res.status_code != 200:
+                    raise ValueError(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
 
-            m = genai.GenerativeModel(model_name=target_model)
-            res = await m.generate_content_async("ping", generation_config={"max_output_tokens": 5})
             latency_ms = int((time.time() - start_time) * 1000)
 
             return ProviderTestResponse(
                 provider="gemini",
                 success=True,
                 latency_ms=latency_ms,
-                message=f"Google Gemini terhubung sukses! Model '{target_model}' aktif ({latency_ms}ms).",
+                message=f"Google Gemini terhubung sukses! Model '{bare_model}' aktif ({latency_ms}ms).",
                 tested_at=datetime.utcnow(),
                 models_available=["gemini-3.7-flash", "gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash-thinking-exp"],
             )
@@ -656,7 +669,7 @@ async def get_providers_status(
     primary = settings.DEFAULT_LLM_PROVIDER
     fallback = settings.FALLBACK_LLM_PROVIDER
 
-    gemini_has_key = bool(settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY or os.getenv("GEMINI_API_KEY"))
+    gemini_has_key = bool(settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
     openai_has_key = bool(settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY"))
     deepseek_has_key = bool(settings.DEEPSEEK_API_KEY or os.getenv("DEEPSEEK_API_KEY"))
 
