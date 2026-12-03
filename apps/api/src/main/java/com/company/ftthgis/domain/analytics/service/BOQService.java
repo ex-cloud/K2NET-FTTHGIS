@@ -43,7 +43,7 @@ public class BOQService {
                 .orElse(MaterialPrice.builder().price(15000.0).unit("METER").build()); // Fallback
         
         double cableTotal = totalLength * cablePrice.getPrice();
-        lineItems.add(createItem("Fiber Optic Cable", totalLength, cablePrice.getUnit(), cablePrice.getPrice(), cableTotal));
+        lineItems.add(createItem("CBL-FO-STD", "Fiber Optic Cable", "CABLE", totalLength, cablePrice.getUnit(), cablePrice.getPrice(), cableTotal));
         grandTotal += cableTotal;
 
         // Node Items
@@ -54,22 +54,34 @@ public class BOQService {
                     .orElse(MaterialPrice.builder().price(500000.0).unit("UNIT").build());
             
             double itemTotal = entry.getValue() * price.getPrice();
-            lineItems.add(createItem(entry.getKey() + " Device", entry.getValue().doubleValue(), price.getUnit(), price.getPrice(), itemTotal));
+            lineItems.add(createItem("DEV-" + entry.getKey() + "-STD", entry.getKey() + " Device", "HARDWARE", entry.getValue().doubleValue(), price.getUnit(), price.getPrice(), itemTotal));
             grandTotal += itemTotal;
         }
+
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("totalCableLengthKm", Math.round((totalLength / 1000.0) * 100.0) / 100.0);
+        metadata.put("totalOdc", nodeCounts.getOrDefault("ODC", 0L));
+        metadata.put("totalOdp", nodeCounts.getOrDefault("ODP", 0L));
+        metadata.put("totalOlt", nodeCounts.getOrDefault("OLT", 0L));
 
         Map<String, Object> result = new HashMap<>();
         result.put("projectId", projectId);
         result.put("generatedAt", new Date());
         result.put("items", lineItems);
         result.put("grandTotal", grandTotal);
+        result.put("totalEstimatedCost", grandTotal);
+        result.put("metadata", metadata);
         result.put("currency", "IDR");
 
         return result;
     }
 
-    private Map<String, Object> createItem(String name, Double qty, String unit, Double unitPrice, Double total) {
+    private Map<String, Object> createItem(String code, String name, String category, Double qty, String unit, Double unitPrice, Double total) {
         Map<String, Object> item = new HashMap<>();
+        item.put("id", code);
+        item.put("materialCode", code);
+        item.put("materialName", name);
+        item.put("category", category);
         item.put("description", name);
         item.put("quantity", qty);
         item.put("unit", unit);

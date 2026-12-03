@@ -61,10 +61,11 @@ export function useTenantTeamData({
   const { data: tenantProjects = [] } = useQuery<UnifiedProjectOption[]>({
     queryKey: ["tenant-projects-options", orgSlug],
     queryFn: async () => {
+      if (!orgSlug) return [];
       try {
         const res = await apiClient<
           { content?: UnifiedProjectOption[] } | UnifiedProjectOption[]
-        >("/api/v1/projects");
+        >(`/api/v1/organizations/${encodeURIComponent(orgSlug)}/projects`);
         if (Array.isArray(res)) return res;
         if (res && Array.isArray(res.content)) return res.content;
         return [];
@@ -72,7 +73,7 @@ export function useTenantTeamData({
         return [];
       }
     },
-    enabled: subView === "members",
+    enabled: subView === "members" && Boolean(orgSlug),
     staleTime: 60 * 1000,
   });
 

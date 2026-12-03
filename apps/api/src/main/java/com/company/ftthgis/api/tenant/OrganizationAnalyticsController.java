@@ -46,7 +46,7 @@ public class OrganizationAnalyticsController {
     }
 
     @GetMapping("/{slug}/audit-events")
-    @PreAuthorize("hasAuthority('system.audit.view') or hasAuthority('system.organizations.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view'))")
+    @PreAuthorize("hasAuthority('system.audit.view') or hasAuthority('system.organizations.view') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))")
     public ResponseEntity<java.util.List<Map<String, Object>>> getAuditEvents(
             @PathVariable String slug,
             @RequestParam(defaultValue = "50") int limit

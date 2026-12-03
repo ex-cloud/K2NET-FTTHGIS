@@ -2,8 +2,8 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import {
-  setApiAuthToken,
-  getApiAuthToken,
+  setImpersonationAuthToken,
+  getImpersonationAuthToken,
   setImpersonationSessionId,
   getImpersonationSessionId,
   setImpersonationRelayToken,
@@ -141,7 +141,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
     });
     setTenantSlug("");
     setImpersonationSessionId(null);
-    setApiAuthToken(null);
+    setImpersonationAuthToken(null);
     setRefreshPermissionsTrigger((prev) => prev + 1);
 
     if (typeof window !== "undefined") {
@@ -214,7 +214,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
     refreshTimeoutRef.current = setTimeout(async () => {
       try {
         const relayToken = getImpersonationRelayToken();
-        const currentToken = getApiAuthToken();
+        const currentToken = getImpersonationAuthToken();
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
           "X-Impersonation-Session-Id": activeSessionId,
@@ -230,7 +230,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
         if (res.ok) {
           const data = await res.json();
           if (data.accessToken) {
-            setApiAuthToken(data.accessToken);
+            setImpersonationAuthToken(data.accessToken);
             scheduleRefresh(data.expiresInSeconds || 1800, activeSessionId);
             setRefreshPermissionsTrigger((prev) => prev + 1);
           }
@@ -246,7 +246,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
   const pollStatus = React.useCallback(async (activeSessionId: string): Promise<boolean> => {
     try {
       const relayToken = getImpersonationRelayToken();
-      const currentToken = getApiAuthToken();
+      const currentToken = getImpersonationAuthToken();
       const headers: Record<string, string> = {
         "X-Impersonation-Session-Id": activeSessionId,
       };
@@ -323,7 +323,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
             expiresAt,
           } = data;
 
-          setApiAuthToken(token);
+          setImpersonationAuthToken(token);
           setImpersonationSessionId(newSessionId);
           setImpersonationRelayToken(relaySecret || null);
 
@@ -426,7 +426,7 @@ export function ImpersonationProvider({ children }: { children: React.ReactNode 
 
     try {
       const relayToken = getImpersonationRelayToken();
-      const currentToken = getApiAuthToken();
+      const currentToken = getImpersonationAuthToken();
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "X-Impersonation-Session-Id": sessionId,

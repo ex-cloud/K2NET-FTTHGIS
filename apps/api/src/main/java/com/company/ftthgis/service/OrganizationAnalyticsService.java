@@ -42,19 +42,19 @@ public class OrganizationAnalyticsService {
         Integer odcCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(n.id) FROM network_nodes n " +
                 "JOIN projects p ON n.project_id = p.id " +
-                "WHERE p.organization_id = ? AND n.type = 'ODC'", Integer.class, orgId);
+                "WHERE p.organization_id = ? AND n.node_type = 'ODC'", Integer.class, orgId);
 
         // Count ODPs
         Integer odpCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(n.id) FROM network_nodes n " +
                 "JOIN projects p ON n.project_id = p.id " +
-                "WHERE p.organization_id = ? AND n.type = 'ODP'", Integer.class, orgId);
+                "WHERE p.organization_id = ? AND n.node_type = 'ODP'", Integer.class, orgId);
 
         // Count Customers
         Integer customerCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(n.id) FROM network_nodes n " +
                 "JOIN projects p ON n.project_id = p.id " +
-                "WHERE p.organization_id = ? AND n.type = 'CUSTOMER'", Integer.class, orgId);
+                "WHERE p.organization_id = ? AND n.node_type = 'CUSTOMER'", Integer.class, orgId);
 
         // Calculate total cable length (in meters, assuming PostGIS)
         Double totalCableLength = jdbcTemplate.queryForObject(
@@ -106,19 +106,19 @@ public class OrganizationAnalyticsService {
                 Integer oltCount = jdbcTemplate.queryForObject(
                         "SELECT COUNT(n.id) FROM network_nodes n " +
                         "JOIN projects p ON n.project_id = p.id " +
-                        "WHERE p.organization_id = ? AND (n.type = 'OLT' OR n.type = 'CENTRAL_OFFICE')", Integer.class, orgId);
+                        "WHERE p.organization_id = ? AND (n.node_type = 'OLT' OR n.node_type = 'CENTRAL_OFFICE')", Integer.class, orgId);
                 Integer odcCount = jdbcTemplate.queryForObject(
                         "SELECT COUNT(n.id) FROM network_nodes n " +
                         "JOIN projects p ON n.project_id = p.id " +
-                        "WHERE p.organization_id = ? AND n.type = 'ODC'", Integer.class, orgId);
+                        "WHERE p.organization_id = ? AND n.node_type = 'ODC'", Integer.class, orgId);
                 Integer odpCount = jdbcTemplate.queryForObject(
                         "SELECT COUNT(n.id) FROM network_nodes n " +
                         "JOIN projects p ON n.project_id = p.id " +
-                        "WHERE p.organization_id = ? AND n.type = 'ODP'", Integer.class, orgId);
+                        "WHERE p.organization_id = ? AND n.node_type = 'ODP'", Integer.class, orgId);
                 Integer customerCount = jdbcTemplate.queryForObject(
                         "SELECT COUNT(n.id) FROM network_nodes n " +
                         "JOIN projects p ON n.project_id = p.id " +
-                        "WHERE p.organization_id = ? AND n.type = 'CUSTOMER'", Integer.class, orgId);
+                        "WHERE p.organization_id = ? AND n.node_type = 'CUSTOMER'", Integer.class, orgId);
 
                 int resolvedOltCount = (oltCount != null) ? oltCount : 0;
                 int orgMaxOlts = projectQuotaService.getEffectiveMaxOlts(org);
@@ -248,18 +248,18 @@ public class OrganizationAnalyticsService {
                 .orElseThrow(() -> new RuntimeException("Organization not found"));
         UUID orgId = org.getId();
 
-        String sql = "SELECT n.id, n.name, n.code, n.type, n.status, n.created_at, p.name as project_name " +
+        String sql = "SELECT n.id, n.code, n.node_type AS type, n.status, n.created_at, p.name as project_name " +
                      "FROM network_nodes n " +
                      "JOIN projects p ON n.project_id = p.id " +
-                     "WHERE p.organization_id = ? AND (n.type = 'OLT' OR n.type = 'CENTRAL_OFFICE' OR n.type = 'ODC') " +
+                     "WHERE p.organization_id = ? AND (n.node_type = 'OLT' OR n.node_type = 'CENTRAL_OFFICE' OR n.node_type = 'ODC') " +
                      "ORDER BY n.created_at DESC";
 
         try {
             return jdbcTemplate.query(sql, (rs, rowNum) -> {
                 Map<String, Object> map = new HashMap<>();
                 map.put("id", rs.getString("id"));
-                map.put("name", rs.getString("name") != null ? rs.getString("name") : "Node " + rs.getString("id"));
-                map.put("code", rs.getString("code") != null ? rs.getString("code") : rs.getString("name"));
+                map.put("name", rs.getString("code") != null ? rs.getString("code") : "Node " + rs.getString("id"));
+                map.put("code", rs.getString("code") != null ? rs.getString("code") : rs.getString("id"));
                 map.put("type", rs.getString("type"));
                 map.put("status", rs.getString("status") != null ? rs.getString("status") : "UP");
                 map.put("projectName", rs.getString("project_name"));

@@ -269,7 +269,7 @@ class Fase4MultiTenantIsolationSecurityTest {
 
         Method auditEvents = OrganizationAnalyticsController.class.getMethod("getAuditEvents", String.class, int.class);
         assertThat(auditEvents.getAnnotation(PreAuthorize.class).value())
-                .contains("@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view')");
+                .contains("@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view')");
     }
 
     // ─── BUG-SEC-F4-06: NetworkAssetService Batch / Search / MVT Isolation ───

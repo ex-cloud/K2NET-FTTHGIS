@@ -2,36 +2,39 @@ import { extractTenantSlug } from "./keycloak-config";
 import { isSudoRequiredPayload, requestSudoElevation } from "@k2net/auth/client";
 
 let activeToken: string | null = null;
+let activeImpersonationToken: string | null = null;
 let activeImpersonationSessionId: string | null = null;
 let activeImpersonationRelayToken: string | null = null;
 
-export function setApiAuthToken(token: string | null) {
-  activeToken = token;
+export function setImpersonationAuthToken(token: string | null) {
+  activeImpersonationToken = token;
   if (typeof window !== "undefined") {
-    const hasImpersonationSession = Boolean(
-      activeImpersonationSessionId ||
-        sessionStorage.getItem("k2net_impersonation_session_id") ||
-        sessionStorage.getItem("k2net_impersonating_in_progress")
-    );
-    if (token && hasImpersonationSession) {
+    if (token) {
       sessionStorage.setItem("k2net_impersonation_token", token);
-    } else if (!token) {
+    } else {
       sessionStorage.removeItem("k2net_impersonation_token");
     }
     localStorage.removeItem("k2net_impersonation_token");
   }
 }
 
-export function getApiAuthToken(): string | null {
-  if (!activeToken && typeof window !== "undefined") {
-    const hasImpersonationSession = Boolean(
-      activeImpersonationSessionId ||
-        sessionStorage.getItem("k2net_impersonation_session_id")
-    );
-    if (hasImpersonationSession) {
-      activeToken = sessionStorage.getItem("k2net_impersonation_token");
-    }
+export function getImpersonationAuthToken(): string | null {
+  if (!activeImpersonationToken && typeof window !== "undefined") {
+    activeImpersonationToken = sessionStorage.getItem("k2net_impersonation_token");
     localStorage.removeItem("k2net_impersonation_token");
+  }
+  return activeImpersonationToken;
+}
+
+export function setApiAuthToken(token: string | null) {
+  activeToken = token;
+}
+
+export function getApiAuthToken(): string | null {
+  const hasImpersonationSession = Boolean(getImpersonationSessionId());
+  if (hasImpersonationSession) {
+    const impToken = getImpersonationAuthToken();
+    if (impToken) return impToken;
   }
   return activeToken;
 }
@@ -94,7 +97,7 @@ export async function refreshImpersonationToken(): Promise<string | null> {
   refreshingPromise = (async () => {
     try {
       const relayToken = getImpersonationRelayToken();
-      const currentToken = getApiAuthToken();
+      const currentToken = getImpersonationAuthToken();
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "X-Impersonation-Session-Id": sessionId,
@@ -114,7 +117,7 @@ export async function refreshImpersonationToken(): Promise<string | null> {
       if (res.ok) {
         const data = await res.json();
         if (data.accessToken) {
-          setApiAuthToken(data.accessToken);
+          setImpersonationAuthToken(data.accessToken);
           return data.accessToken as string;
         }
       }
@@ -255,8 +258,13 @@ export async function apiClient<T = unknown>(endpoint: string, options: FetchOpt
 
   if (!response.ok) {
     if (response.status === 401) {
-      setApiAuthToken(null);
-      setImpersonationSessionId(null);
+      if (impersonationSessionId) {
+        setImpersonationAuthToken(null);
+        setImpersonationSessionId(null);
+        setImpersonationRelayToken(null);
+      } else {
+        setApiAuthToken(null);
+      }
     }
     const extractedMessage = await parseApiErrorMessage(response);
     throw new Error(extractedMessage || `HTTP ${response.status} ${response.statusText}`);

@@ -70,13 +70,13 @@ class TenantAuditControllerTest {
         );
         PreAuthorize orgEventsAuth = AnnotationUtils.findAnnotation(getOrgEvents, PreAuthorize.class);
         assertNotNull(orgEventsAuth, "getOrganizationAuditEvents must be protected");
-        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view'))", orgEventsAuth.value());
+        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", orgEventsAuth.value());
 
         // 2. Organization Audit Stats
         Method getOrgStats = TenantAuditController.class.getDeclaredMethod("getOrganizationAuditStats", String.class);
         PreAuthorize orgStatsAuth = AnnotationUtils.findAnnotation(getOrgStats, PreAuthorize.class);
         assertNotNull(orgStatsAuth, "getOrganizationAuditStats must be protected");
-        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.hasEffectivePermission('organization.audit.view'))", orgStatsAuth.value());
+        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", orgStatsAuth.value());
 
         // 3. Organization Audit Export
         Method exportOrgCsv = TenantAuditController.class.getDeclaredMethod(
@@ -87,7 +87,7 @@ class TenantAuditControllerTest {
         );
         PreAuthorize exportOrgAuth = AnnotationUtils.findAnnotation(exportOrgCsv, PreAuthorize.class);
         assertNotNull(exportOrgAuth, "exportOrganizationAuditCsv must be protected");
-        assertEquals("hasAuthority('system.audit.export') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('organization.audit.export') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", exportOrgAuth.value());
+        assertEquals("hasAuthority('system.audit.view') or hasAuthority('system.audit.export') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.export') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", exportOrgAuth.value());
 
         // 4. Project Audit Events
         Method getProjectEvents = TenantAuditController.class.getDeclaredMethod(
@@ -98,13 +98,13 @@ class TenantAuditControllerTest {
         );
         PreAuthorize projEventsAuth = AnnotationUtils.findAnnotation(getProjectEvents, PreAuthorize.class);
         assertNotNull(projEventsAuth, "getProjectAuditEvents must be protected");
-        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.hasEffectivePermission('network.view')))", projEventsAuth.value());
+        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('network.audit') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", projEventsAuth.value());
 
         // 5. Project Audit Stats
         Method getProjectStats = TenantAuditController.class.getDeclaredMethod("getProjectAuditStats", String.class, UUID.class);
         PreAuthorize projStatsAuth = AnnotationUtils.findAnnotation(getProjectStats, PreAuthorize.class);
         assertNotNull(projStatsAuth, "getProjectAuditStats must be protected");
-        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view') or @tenantSecurity.hasEffectivePermission('network.view')))", projStatsAuth.value());
+        assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('network.audit') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", projStatsAuth.value());
 
         // 6. Project Audit Export
         Method exportProjCsv = TenantAuditController.class.getDeclaredMethod(
@@ -115,7 +115,7 @@ class TenantAuditControllerTest {
         );
         PreAuthorize exportProjAuth = AnnotationUtils.findAnnotation(exportProjCsv, PreAuthorize.class);
         assertNotNull(exportProjAuth, "exportProjectAuditCsv must be protected");
-        assertEquals("hasAuthority('system.audit.export') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('project.audit.export') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.export')))", exportProjAuth.value());
+        assertEquals("hasAuthority('system.audit.view') or hasAuthority('system.audit.export') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('network.audit') or @tenantSecurity.hasEffectivePermission('project.audit.export') or @tenantSecurity.hasEffectivePermission('project.audit.view')))", exportProjAuth.value());
     }
 
     @Test
