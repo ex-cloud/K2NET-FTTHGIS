@@ -363,7 +363,8 @@ async def list_provider_models(
                     transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
                 ) as client:
                     resp = await client.get(
-                        f"https://generativelanguage.googleapis.com/v1beta/models?key={effective_key}"
+                        "https://generativelanguage.googleapis.com/v1beta/models",
+                        headers={"x-goog-api-key": effective_key},
                     )
                     if resp.status_code == 200:
                         data = resp.json()
@@ -520,7 +521,7 @@ async def test_provider_connection(
 
             raw_model = (model or settings.GEMINI_CHAT_MODEL or "gemini-2.5-flash").strip()
             bare_model = raw_model[len("models/"):] if raw_model.startswith("models/") else raw_model
-            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:generateContent?key={effective_key}"
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:generateContent"
 
             async with httpx.AsyncClient(
                 timeout=12.0,
@@ -529,6 +530,7 @@ async def test_provider_connection(
             ) as http_client:
                 res = await http_client.post(
                     endpoint,
+                    headers={"x-goog-api-key": effective_key},
                     json={
                         "contents": [{"role": "user", "parts": [{"text": "ping"}]}],
                         "generationConfig": {"maxOutputTokens": 5},

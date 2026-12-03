@@ -261,13 +261,18 @@ class LLMEngine:
             if system_prompt:
                 payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
 
-            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:streamGenerateContent?alt=sse&key={gemini_key}"
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:streamGenerateContent?alt=sse"
 
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(45.0, connect=8.0),
                 transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
             ) as client:
-                async with client.stream("POST", endpoint, json=payload) as response:
+                async with client.stream(
+                    "POST",
+                    endpoint,
+                    headers={"x-goog-api-key": gemini_key},
+                    json=payload,
+                ) as response:
                     if response.status_code != 200:
                         err_body = (await response.aread()).decode("utf-8", errors="replace")[:300]
                         raise RuntimeError(f"Gemini HTTP {response.status_code}: {err_body}")
@@ -357,7 +362,7 @@ class LLMEngine:
 
             raw_model = (settings.GEMINI_EMBEDDING_MODEL or "gemini-embedding-001").strip()
             bare_model = raw_model[len("models/"):] if raw_model.startswith("models/") else raw_model
-            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:embedContent?key={gemini_key}"
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{bare_model}:embedContent"
 
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(4.0, connect=3.0),
@@ -365,6 +370,7 @@ class LLMEngine:
             ) as client:
                 resp = await client.post(
                     endpoint,
+                    headers={"x-goog-api-key": gemini_key},
                     json={
                         "model": f"models/{bare_model}",
                         "content": {"parts": [{"text": text}]},

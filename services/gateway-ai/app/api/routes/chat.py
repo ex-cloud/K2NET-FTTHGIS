@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 
 router = APIRouter(prefix="/api/v1/ai", tags=["AI Chat"])
 logger = logging.getLogger(__name__)
@@ -201,7 +202,7 @@ async def stream_chat_response(
                 ))
 
             asyncio.create_task(_save_messages(
-                session_id=payload.session_id or str(_uuid.uuid4()),
+                session_id=payload.session_id or str(uuid.uuid4()),
                 tenant_id=ctx.tenant_id,
                 actor_id=ctx.actor_id,
                 user_message=payload.message,
