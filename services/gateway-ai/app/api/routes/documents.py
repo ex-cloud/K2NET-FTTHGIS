@@ -11,7 +11,8 @@ Endpoints:
 """
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, BackgroundTasks, Query
 from sqlalchemy import text
-from app.api.dependencies import verify_gateway_and_tenant, TenantContext
+from app.api.dependencies import verify_gateway_and_tenant, require_platform_admin, TenantContext
+from app.core.security import resolve_safe_path, sanitize_filename_component
 from app.models.schemas import (
     DocumentUploadResponse,
     ManualDocumentCreate,
@@ -117,35 +118,41 @@ def _save_markdown_to_disk(
     existing_filename: Optional[str] = None,
 ) -> str:
     """
-    Menyimpan atau memperbarui berkas Markdown fisik di /opt/project5/docs/
-    sehingga sinkron dua arah dengan Obsidian dan Server.
-    Mengembalikan relative file_name (e.g. '04_GIS_Mapping/sop-pemetaan-standar-penamaan-aset.md').
+    Menyimpan atau memperbarui berkas Markdown fisik di DOCS_ROOT_PATH
+    sehingga sinkron dua arah dengan Obsidian dan Server (Platform Admin only).
+    Dilengkapi validasi strict containment (anti path-traversal & symlink escape — BUG-SEC-F5-01).
     """
     docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
-    target_folder = CATEGORY_TO_FOLDER.get(category.upper(), "note")
-    folder_path = os.path.join(docs_base, target_folder)
+    target_folder = CATEGORY_TO_FOLDER.get(category.upper(), "00_AI_Agent")
 
-    # Tentukan filename & path
+    rel_candidate: Optional[str] = None
     if (
-        existing_filename 
-        and existing_filename not in ("manual-entry.md", "upload.md") 
+        existing_filename
+        and existing_filename not in ("manual-entry.md", "upload.md")
         and not existing_filename.startswith("http")
     ):
-        full_path = os.path.join(docs_base, existing_filename)
-        rel_path = existing_filename
+        try:
+            safe_existing = resolve_safe_path(docs_base, existing_filename)
+            rel_candidate = str(safe_existing.relative_to(Path(docs_base).resolve()))
+        except ValueError:
+            logger.warning(f"[Disk Sync] Blocked unsafe existing_filename: {existing_filename!r}")
+            rel_candidate = None
+
+    if rel_candidate:
+        rel_path = rel_candidate
     else:
         slug = _slugify(title)
-        file_name = f"{slug}.md"
-        full_path = os.path.join(folder_path, file_name)
-        rel_path = os.path.join(target_folder, file_name)
+        file_name = sanitize_filename_component(f"{slug}.md", default_stem="sop-doc", default_ext=".md")
+        rel_path = f"{target_folder}/{file_name}"
 
     try:
-        os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        with open(full_path, "w", encoding="utf-8") as f:
+        safe_full_path = resolve_safe_path(docs_base, rel_path)
+        os.makedirs(safe_full_path.parent, exist_ok=True)
+        with open(safe_full_path, "w", encoding="utf-8") as f:
             f.write(content)
-        logger.info(f"[Disk Sync] Berkas Markdown tersimpan di disk: {full_path}")
+        logger.info(f"[Disk Sync] Berkas Markdown tersimpan di disk: {safe_full_path}")
     except Exception as e:
-        logger.warning(f"[Disk Sync] Gagal menulis berkas fisik ke disk {full_path}: {e}")
+        logger.warning(f"[Disk Sync] Gagal menulis berkas fisik ke disk {rel_path}: {e}")
 
     return rel_path
 
@@ -274,10 +281,10 @@ async def get_server_sync_status(
     ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
-    Membandingkan berkas fisik di folder kanonikal /opt/project5/docs/ dengan database ai_documents.
-    Mengidentifikasi file baru (unindexed) yang belum terindeks.
-    Abaikan direktori non-kanonikal seperti 06_Archive_Dev_History, aset, note, Server, dll.
+    Membandingkan berkas fisik di folder kanonikal /opt/project5/knowledge-base dengan database ai_documents.
+    Eksklusif untuk Platform Administrator (BUG-SEC-F5-01).
     """
+    require_platform_admin(ctx)
     docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
     if not os.path.exists(docs_base):
         return ServerSyncStatusResponse(
@@ -372,21 +379,23 @@ async def get_server_sync_status(
 
 @router.get("/server-file/preview", response_model=ServerFilePreviewResponse)
 async def preview_server_file(
-    path: str = Query(..., description="Path relatif berkas Markdown di /opt/project5/docs"),
+    path: str = Query(..., description="Path relatif berkas Markdown di knowledge-base"),
     ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
     Membaca dan mempratinjau isi berkas Markdown fisik di server sebelum diindeks atau ditolak.
-    Dilengkapi perlindungan anti directory traversal dan parsing frontmatter.
+    Eksklusif Platform Administrator + strict containment check (BUG-SEC-F5-01).
     """
+    require_platform_admin(ctx)
     docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
-    clean_path = os.path.normpath(path).lstrip("/\\")
-    full_path = os.path.abspath(os.path.join(docs_base, clean_path))
+    try:
+        safe_path = resolve_safe_path(docs_base, path)
+    except ValueError as err:
+        raise HTTPException(status_code=403, detail=str(err))
+    full_path = str(safe_path)
+    clean_path = str(safe_path.relative_to(Path(docs_base).resolve()))
 
-    if not full_path.startswith(os.path.abspath(docs_base)):
-        raise HTTPException(status_code=403, detail="Akses direktori di luar batas tidak diizinkan.")
-
-    if not os.path.exists(full_path) or not os.path.isfile(full_path):
+    if not safe_path.exists() or not safe_path.is_file():
         raise HTTPException(status_code=404, detail=f"Berkas '{clean_path}' tidak ditemukan di server.")
 
     try:
@@ -435,15 +444,17 @@ async def reject_server_file(
     ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
-    Menolak / mengabaikan berkas server agar tidak diindeks ke pgvector
-    dan tidak lagi muncul pada daftar berkas unindexed.
+    Menolak / mengabaikan berkas server agar tidak diindeks ke pgvector.
+    Eksklusif Platform Administrator + strict containment check (BUG-SEC-F5-01).
     """
+    require_platform_admin(ctx)
     docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
-    clean_path = os.path.normpath(payload.path).lstrip("/\\")
-    full_path = os.path.abspath(os.path.join(docs_base, clean_path))
-
-    if not full_path.startswith(os.path.abspath(docs_base)):
-        raise HTTPException(status_code=403, detail="Akses direktori di luar batas tidak diizinkan.")
+    try:
+        safe_path = resolve_safe_path(docs_base, payload.path)
+    except ValueError as err:
+        raise HTTPException(status_code=403, detail=str(err))
+    full_path = str(safe_path)
+    clean_path = str(safe_path.relative_to(Path(docs_base).resolve()))
 
     content = ""
     if os.path.exists(full_path) and os.path.isfile(full_path):
@@ -515,15 +526,18 @@ async def index_single_server_file(
 ):
     """
     Mengindeks satu berkas spesifik dari server secara instan.
+    Eksklusif Platform Administrator + strict containment check (BUG-SEC-F5-01).
     """
+    require_platform_admin(ctx)
     docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
-    clean_path = os.path.normpath(payload.path).lstrip("/\\")
-    full_path = os.path.abspath(os.path.join(docs_base, clean_path))
+    try:
+        safe_path = resolve_safe_path(docs_base, payload.path)
+    except ValueError as err:
+        raise HTTPException(status_code=403, detail=str(err))
+    full_path = str(safe_path)
+    clean_path = str(safe_path.relative_to(Path(docs_base).resolve()))
 
-    if not full_path.startswith(os.path.abspath(docs_base)):
-        raise HTTPException(status_code=403, detail="Akses direktori di luar batas tidak diizinkan.")
-
-    if not os.path.exists(full_path) or not os.path.isfile(full_path):
+    if not safe_path.exists() or not safe_path.is_file():
         raise HTTPException(status_code=404, detail=f"Berkas '{clean_path}' tidak ditemukan di server.")
 
     with open(full_path, "r", encoding="utf-8", errors="replace") as f:
@@ -716,19 +730,23 @@ async def upload_document(
         except Exception:
             pass
 
-    # Two-way persistence ke /opt/project5/docs/ jika teks/markdown
-    saved_filename = file.filename
-    if raw_content_str:
+    # Sanitasi nama file upload & batasi two-way disk persistence khusus Platform Admin (BUG-SEC-F5-01)
+    saved_filename = sanitize_filename_component(file.filename or "upload.md")
+    if raw_content_str and ctx.is_platform_admin:
         saved_filename = _save_markdown_to_disk(
             title=title,
             category=category,
             content=raw_content_str,
-            existing_filename=file.filename,
+            existing_filename=None,
         )
 
     initial_status = "PENDING" if auto_approve else "PENDING_REVIEW"
     doc_id = uuid.uuid4()
-    scope_val = scope.upper() if scope.upper() in ("PLATFORM_INTERNAL", "TENANT_INTERNAL", "GLOBAL") else "GLOBAL"
+    requested_scope = scope.upper() if scope.upper() in ("PLATFORM_INTERNAL", "TENANT_INTERNAL", "GLOBAL") else "GLOBAL"
+    if not ctx.is_platform_admin and requested_scope == "PLATFORM_INTERNAL":
+        scope_val = "TENANT_INTERNAL"
+    else:
+        scope_val = requested_scope
 
     audit_client.log(
         tenant_id=ctx.tenant_id,
@@ -880,33 +898,22 @@ async def get_document_detail(
 
     doc_data = dict(row)
 
-    # ── Fallback 1: Jika raw_content kosong di database, baca dari file fisik di server ──
-    if not doc_data.get("raw_content") and doc_data.get("file_name"):
+    # ── Fallback 1: Jika raw_content kosong di database, baca dari file fisik di server (Platform Admin only) ──
+    if not doc_data.get("raw_content") and doc_data.get("file_name") and ctx.is_platform_admin:
         docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
         fn = doc_data["file_name"]
-        candidate_paths = [
-            os.path.join(docs_base, fn),
-            os.path.join(docs_base, os.path.basename(fn)),
-        ]
-
-        for candidate in candidate_paths:
-            if os.path.exists(candidate) and os.path.isfile(candidate):
+        for rel_candidate in (fn, sanitize_filename_component(fn)):
+            try:
+                safe_candidate = resolve_safe_path(docs_base, rel_candidate)
+            except ValueError:
+                continue
+            if safe_candidate.exists() and safe_candidate.is_file():
                 try:
-                    with open(candidate, "r", encoding="utf-8", errors="replace") as f:
+                    with open(safe_candidate, "r", encoding="utf-8", errors="replace") as f:
                         doc_data["raw_content"] = f.read()
                     break
                 except Exception as fe:
-                    logger.warning(f"Gagal membaca file fisik {candidate}: {fe}")
-
-        if not doc_data.get("raw_content"):
-            base_name = os.path.basename(fn)
-            matched = glob.glob(os.path.join(docs_base, f"**/{base_name}"), recursive=True)
-            if matched and os.path.isfile(matched[0]):
-                try:
-                    with open(matched[0], "r", encoding="utf-8", errors="replace") as f:
-                        doc_data["raw_content"] = f.read()
-                except Exception as fe:
-                    logger.warning(f"Gagal membaca file matched {matched[0]}: {fe}")
+                    logger.warning(f"Gagal membaca file fisik {safe_candidate}: {fe}")
 
     # ── Fallback 2: Jika file fisik tidak ada, rekonstruksi dari tabel ai_document_chunks ──
     if not doc_data.get("raw_content"):
@@ -915,10 +922,10 @@ async def get_document_detail(
                 text("""
                     SELECT content
                     FROM ai_document_chunks
-                    WHERE document_id = :doc_id
+                    WHERE document_id = :doc_id AND tenant_id = :tenant_id
                     ORDER BY chunk_index ASC
                 """),
-                {"doc_id": str(doc_id)},
+                {"doc_id": str(doc_id), "tenant_id": str(ctx.tenant_id)},
             )
             chunk_rows = chunks_res.mappings().fetchall()
             if chunk_rows:
@@ -1232,9 +1239,10 @@ async def sync_server_docs(
     ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
-    1-Click Server Sync: Memindai direktori /opt/project5/docs di host server
-    dan mengindeks seluruh file Markdown SOP dan arsitektur yang belum terindeks.
+    1-Click Server Sync: Memindai direktori knowledge-base di host server.
+    Eksklusif Platform Administrator (BUG-SEC-F5-01).
     """
+    require_platform_admin(ctx)
     docs_base = os.getenv("DOCS_ROOT_PATH", "/opt/project5/knowledge-base")
     if not os.path.exists(docs_base):
         raise HTTPException(

@@ -10,8 +10,8 @@ import uuid
 # ─── Chat Request & Response ─────────────────────────────────────────────────
 
 class ChatHistoryMessage(BaseModel):
-    role: Literal["user", "assistant", "system"]
-    content: str
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=8000)
 
 
 class ChatStreamRequest(BaseModel):

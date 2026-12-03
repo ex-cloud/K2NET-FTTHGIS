@@ -41,13 +41,18 @@ async def lifespan(app: FastAPI):
     logger.info("🛑 K2NET AI Gateway shutdown complete")
 
 
+import os
+
+_enable_docs = os.getenv("ENABLE_API_DOCS", "false").lower() == "true"
+
 # ── FastAPI App Instance ──────────────────────────────────────────────────────
 app = FastAPI(
     title="K2NET FTTH AI Assistant Gateway",
     description="RAG-powered AI Assistant with SSE streaming for K2NET FTTH GIS Platform",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _enable_docs else None,
+    redoc_url="/redoc" if _enable_docs else None,
+    openapi_url="/openapi.json" if _enable_docs else None,
     lifespan=lifespan,
 )
 
@@ -70,7 +75,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled exception: {exc}", exc_info=True)
     return JSONResponse(
         status_code=500,
-        content={"error": "Internal server error", "detail": str(exc)},
+        content={"error": "Internal server error", "detail": "An unexpected internal error occurred."},
     )
 
 

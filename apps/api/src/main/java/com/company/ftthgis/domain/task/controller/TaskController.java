@@ -50,6 +50,10 @@ public class TaskController {
 
     // ─── List tasks (paginated) ─────────────────────────────────────────────────
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
+            "createdAt", "updatedAt", "dueDate", "priority", "status", "title", "type"
+    );
+
     @GetMapping
     @PreAuthorize("hasAuthority('ticket.view') or @tenantSecurity.hasEffectivePermission('ticket.view')")
     public ResponseEntity<Page<Task>> list(
@@ -60,7 +64,10 @@ public class TaskController {
             @RequestParam(defaultValue = "DESC") Sort.Direction direction,
             @RequestParam(required = false) String scope
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sort));
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        String safeSort = (sort != null && ALLOWED_SORT_FIELDS.contains(sort)) ? sort : "createdAt";
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, safeSort));
         boolean superAdmin = isSuperAdmin(jwt);
 
         // scope filter: if provided, filter by that scope; otherwise return all

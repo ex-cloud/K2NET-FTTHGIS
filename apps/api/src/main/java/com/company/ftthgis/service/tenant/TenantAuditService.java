@@ -177,9 +177,9 @@ public class TenantAuditService {
         Long totalElements = jdbcTemplate.queryForObject(countSql, Long.class, params.toArray());
         long total = totalElements != null ? totalElements : 0L;
 
-        // 2. Paginated Data Query
+        // 2. Paginated Data Query (capped size to prevent unbounded allocation — BUG-SEC-F5-09)
         int page = Math.max(0, criteria.getPage());
-        int size = criteria.getSize() > 0 ? criteria.getSize() : 50;
+        int size = criteria.getSize() > 0 ? Math.min(criteria.getSize(), 500) : 50;
         int offset = page * size;
         String sortDir = "ASC".equalsIgnoreCase(criteria.getSortDirection()) ? "ASC" : "DESC";
 

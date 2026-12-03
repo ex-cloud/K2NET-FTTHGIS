@@ -51,7 +51,7 @@ public class FileController {
     public ResponseEntity<byte[]> viewPublicFile(
             @RequestParam(value = "bucket", defaultValue = "public-contents") String bucket,
             @RequestParam("key") String key) {
-        if (key == null || key.isBlank() || key.contains("..")) {
+        if (key == null || key.isBlank() || key.contains("..") || key.contains("\\")) {
             return ResponseEntity.badRequest().build();
         }
         if (!"public-contents".equals(bucket)) {
@@ -59,22 +59,37 @@ public class FileController {
         }
         try {
             String sanitizedKey = key.startsWith("/") ? key.substring(1) : key;
-            String minioUrl = minioEndpoint + "/" + bucket + "/" + sanitizedKey;
+            org.springframework.web.util.UriComponentsBuilder uriBuilder =
+                    org.springframework.web.util.UriComponentsBuilder.fromUriString(minioEndpoint)
+                            .pathSegment(bucket);
+            for (String segment : sanitizedKey.split("/")) {
+                if (!segment.isEmpty()) {
+                    uriBuilder.pathSegment(segment);
+                }
+            }
+            java.net.URI minioUri = uriBuilder.build().encode().toUri();
 
-            ResponseEntity<byte[]> response = restTemplate.getForEntity(minioUrl, byte[].class);
+            ResponseEntity<byte[]> response = restTemplate.getForEntity(minioUri, byte[].class);
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
                 String lowerKey = sanitizedKey.toLowerCase();
-                if (lowerKey.endsWith(".svg")) mediaType = MediaType.valueOf("image/svg+xml");
-                else if (lowerKey.endsWith(".png")) mediaType = MediaType.IMAGE_PNG;
+                boolean isSvg = false;
+                if (lowerKey.endsWith(".svg")) {
+                    mediaType = MediaType.valueOf("image/svg+xml");
+                    isSvg = true;
+                } else if (lowerKey.endsWith(".png")) mediaType = MediaType.IMAGE_PNG;
                 else if (lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg")) mediaType = MediaType.IMAGE_JPEG;
                 else if (lowerKey.endsWith(".webp")) mediaType = MediaType.valueOf("image/webp");
                 else if (lowerKey.endsWith(".ico")) mediaType = MediaType.valueOf("image/x-icon");
 
-                return ResponseEntity.ok()
+                ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                         .contentType(mediaType)
-                        .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
-                        .body(response.getBody());
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400");
+                if (isSvg) {
+                    builder.header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+                }
+                return builder.body(response.getBody());
             }
             return ResponseEntity.notFound().build();
         } catch (Exception e) {

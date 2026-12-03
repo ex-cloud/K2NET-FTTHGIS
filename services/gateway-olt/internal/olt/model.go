@@ -9,10 +9,10 @@ type OLT struct {
 	Host           string    `json:"host" db:"host"`
 	Port           int       `json:"port" db:"port"`
 	Vendor         string    `json:"vendor" db:"vendor"` // zte, huawei, fiberhome
-	Community      string    `json:"community" db:"community"`
-	WriteCommunity string    `json:"writeCommunity,omitempty" db:"write_community"`
+	Community      string    `json:"-" db:"community"`
+	WriteCommunity string    `json:"-" db:"write_community"`
 	Username       string    `json:"username,omitempty" db:"username"`
-	Password       string    `json:"password,omitempty" db:"password"`
+	Password       string    `json:"-" db:"password"`
 	CreatedAt      time.Time `json:"createdAt" db:"created_at"`
 	UpdatedAt      time.Time `json:"updatedAt" db:"updated_at"`
 }

@@ -15,11 +15,11 @@ export function getMartinTileUrl(
 
 /**
  * Builds dynamic Vector Tile URL scoped strictly to tenant and project.
- * Martin calls PostGIS function get_mvt_data(z, x, y, query json).
- * Query parameters are passed as URL query strings: ?project_id=...&org_id=...
+ * Routed through Spring Boot PBAC-authorized MvtController (`/api/v1/network/mvt/{z}/{x}/{y}`)
+ * instead of direct unscoped Martin access (BUG-SEC-F5-04).
  */
 export function getTenantMvtUrl(options?: TenantMvtUrlOptions): string {
-  const baseUrl = options?.baseUrl || "/get_mvt_data";
+  const baseUrl = options?.baseUrl || "/api/v1/network/mvt";
   const cleanBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 
   const params = new URLSearchParams();

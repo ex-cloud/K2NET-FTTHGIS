@@ -17,7 +17,8 @@ import {
   FTTH_VECTOR_LAYERS,
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
-import { getApiAuthToken } from "../../../lib/api-client";
+import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
+import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { useTranslation } from "@k2net/i18n";
 
 export function TopologyPage() {
@@ -60,13 +61,25 @@ export function TopologyPage() {
         const isSameOrigin =
           url.startsWith("/") ||
           (typeof window !== "undefined" && url.startsWith(window.location.origin));
-        if (isSameOrigin && (url.includes("/get_mvt_data") || url.includes("/tiles/"))) {
+        if (
+          isSameOrigin &&
+          (url.includes("/api/v1/network/mvt") || url.includes("/get_mvt_data") || url.includes("/tiles/"))
+        ) {
           const token = getApiAuthToken();
+          const headers: Record<string, string> = {};
           if (token) {
-            return {
-              url,
-              headers: { Authorization: `Bearer ${token}` },
-            };
+            headers.Authorization = `Bearer ${token}`;
+          }
+          const tenantSlug = extractTenantSlug();
+          if (tenantSlug) {
+            headers["X-Tenant-ID"] = tenantSlug;
+          }
+          const impSessionId = getImpersonationSessionId();
+          if (impSessionId) {
+            headers["X-Impersonation-Session-Id"] = impSessionId;
+          }
+          if (Object.keys(headers).length > 0) {
+            return { url, headers };
           }
         }
         return { url };

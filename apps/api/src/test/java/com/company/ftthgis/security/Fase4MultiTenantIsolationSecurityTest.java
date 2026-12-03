@@ -311,7 +311,7 @@ class Fase4MultiTenantIsolationSecurityTest {
         MvtController controller = new MvtController();
         OrganizationContext.clear();
         TenantContext.clear();
-        ResponseEntity<byte[]> resp = controller.getMvt(12, 100, 200);
+        ResponseEntity<byte[]> resp = controller.getMvt(12, 100, 200, null, null);
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 

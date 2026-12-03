@@ -208,7 +208,7 @@ public class OrganizationDataExportService {
         kml.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         kml.append("<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n");
         kml.append("  <Document>\n");
-        kml.append("    <name>").append(org.getName()).append(" - FTTH Topology</name>\n");
+        kml.append("    <name>").append(escapeXml(org.getName())).append(" - FTTH Topology</name>\n");
         kml.append("    <description>Exported from K2NET FTTH GIS Enterprise Platform</description>\n");
         kml.append("    <Folder>\n");
         kml.append("      <name>Network Assets (Nodes &amp; Enclosures)</name>\n");
@@ -216,8 +216,9 @@ public class OrganizationDataExportService {
         for (var node : nodes) {
             if (node.getLng() == null || node.getLat() == null) continue;
             kml.append("      <Placemark>\n");
-            kml.append("        <name>").append(node.getCode() != null ? node.getCode() : "NODE").append("</name>\n");
-            kml.append("        <description>Type: ").append(node.getNodeType() != null ? node.getNodeType() : "ODP").append(" | Status: ").append(node.getStatus() != null ? node.getStatus() : "ACTIVE").append("</description>\n");
+            kml.append("        <name>").append(escapeXml(node.getCode() != null ? node.getCode() : "NODE")).append("</name>\n");
+            kml.append("        <description>Type: ").append(escapeXml(node.getNodeType() != null ? node.getNodeType() : "ODP"))
+               .append(" | Status: ").append(escapeXml(node.getStatus() != null ? node.getStatus() : "ACTIVE")).append("</description>\n");
             kml.append("        <Point>\n");
             kml.append("          <coordinates>").append(node.getLng()).append(",").append(node.getLat()).append(",0</coordinates>\n");
             kml.append("        </Point>\n");
@@ -229,6 +230,19 @@ public class OrganizationDataExportService {
         kml.append("</kml>\n");
 
         return kml.toString();
+    }
+
+    /** Escapes XML meta-characters to prevent XML/KML tag injection (BUG-SEC-F5-10). */
+    public static String escapeXml(String input) {
+        if (input == null) {
+            return "";
+        }
+        return input
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&apos;");
     }
 
     @Transactional(readOnly = true)

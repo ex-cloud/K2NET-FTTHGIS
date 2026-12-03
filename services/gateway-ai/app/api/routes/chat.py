@@ -78,11 +78,21 @@ async def stream_chat_response(
             except Exception as emb_err:
                 logger.warning(f"Embedding generation failed (cache check skip): {emb_err}")
 
-            # ── 3. Cek Redis Semantic Cache ────────────────────────────────────
+            # ── 3. Cek Redis Semantic Cache (terkunci per tenant_id + server-verified scope) ──
+            effective_user_scope = "PLATFORM_INTERNAL" if ctx.is_platform_admin else "TENANT"
+            effective_access_tier = (
+                payload.access_tier if ctx.is_platform_admin else "READ_ONLY"
+            )
+            allowed_doc_scopes = (
+                None if ctx.is_platform_admin else ["GLOBAL", "TENANT_INTERNAL"]
+            )
+            cache_scope_key = f"{effective_user_scope}:{effective_access_tier}:{(payload.scope or 'GENERAL').upper()}"
+
             if query_embedding:
                 cached = await semantic_cache.get_cached_answer(
                     query_embedding=query_embedding,
                     tenant_id=str(ctx.tenant_id),
+                    scope_key=cache_scope_key,
                     threshold=0.96,
                 )
                 if cached:
@@ -121,12 +131,14 @@ async def stream_chat_response(
                     query_embedding=query_embedding,
                     limit=4,
                     scope=payload.scope,
+                    allowed_scopes=allowed_doc_scopes,
                 )
             else:
                 contexts, sources = await retriever.retrieve_context(
                     query=payload.message,
                     limit=4,
                     scope=payload.scope,
+                    allowed_scopes=allowed_doc_scopes,
                 )
 
             # ── 5. Kirim sources dan status ────────────────────────────────────
@@ -138,16 +150,21 @@ async def stream_chat_response(
             else:
                 yield f"data: {json.dumps({'type': 'sources', 'sources': [], 'stage': 'general', 'message': 'Menggunakan penalaran internal model'})}\n\n"
 
-            # ── 5.5. Injeksi Guardrail Keamanan & Isolasi Scope ─────────────────
-            active_system_prompt = payload.system_prompt or ""
-            if payload.user_scope == "TENANT":
+            # ── 5.5. Injeksi Guardrail Keamanan & Isolasi Scope (Server-Authoritative — BUG-SEC-F5-03) ──
+            from app.services.llm_engine import KTFTH_SYSTEM_PROMPT
+            active_system_prompt = (
+                payload.system_prompt
+                if (ctx.is_platform_admin and payload.system_prompt)
+                else KTFTH_SYSTEM_PROMPT
+            )
+            if effective_user_scope == "TENANT":
                 active_system_prompt += (
                     "\n\n[ATURAN ISOLASI TENANT & ANTI-KEBOCORAN DATA]\n"
                     "Anda adalah K2 Agent untuk Partner Tenant ISP. Anda DILARANG KERAS mengungkapkan informasi infrastruktur internal server platform K2NET "
-                    "(seperti topologi Docker container, konfigurasi Kong API Gateway, MinIO S3 credentials, port internal 5001-5012, direktori server /opt/project5, atau root credentials) "
+                    "(seperti topologi Docker container, konfigurasi Kong API Gateway, MinIO S3 credentials, port internal 5001-5014, direktori server /opt/project5, atau root credentials) "
                     "maupun data milik tenant lain. Fokuskan bantuan Anda secara eksklusif pada operasional perangkat OLT lokal, peta ODP, pelanggan, dan penagihan milik tenant ini."
                 )
-            if payload.access_tier == "READ_ONLY":
+            if effective_access_tier == "READ_ONLY":
                 active_system_prompt += (
                     "\n\n[BATASAN MODE READ-ONLY]\n"
                     "Akun Anda saat ini berada dalam mode otorisasi 'Read-Only'. Anda HANYA diizinkan memberikan analisis, membaca dokumen SOP, dan menjelaskan informasi teknis. "
@@ -178,6 +195,7 @@ async def stream_chat_response(
                     response=accumulated_content,
                     sources=sources,
                     tenant_id=str(ctx.tenant_id),
+                    scope_key=cache_scope_key,
                     tokens=total_tokens,
                 ))
 
@@ -206,7 +224,6 @@ async def stream_chat_response(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-            "Access-Control-Allow-Origin": "*",
         },
     )
 

@@ -16,25 +16,39 @@ public interface FiberCableRepository extends JpaRepository<FiberCable, UUID> {
 
         java.util.Optional<FiberCable> findByCode(String code);
 
-        // Removed ::geometry casts to avoid Hibernate detecting them as parameters
+        // Tenant-scoped Bounding Box query (BUG-SEC-F5-04: never leak cross-tenant cables via nativeQuery)
         @Query(value = "SELECT id as id, code as code, ST_SetSRID(COALESCE(geometry_simple, geom), 4326) as geometry, status as status "
-                        +
-                        "FROM network_edges WHERE ST_SetSRID(COALESCE(geometry_simple, geom), 4326) && ST_MakeEnvelope(:xmin, :ymin, :xmax, :ymax, 4326)", nativeQuery = true)
-        List<FiberCableProjection> findByBoundingBox(double xmin, double ymin, double xmax, double ymax);
+                        + "FROM network_edges "
+                        + "WHERE deleted_at IS NULL "
+                        + "AND organization_id = :organizationId "
+                        + "AND (:projectId IS NULL OR project_id = :projectId) "
+                        + "AND ST_SetSRID(COALESCE(geometry_simple, geom), 4326) && ST_MakeEnvelope(:xmin, :ymin, :xmax, :ymax, 4326) "
+                        + "LIMIT 5000", nativeQuery = true)
+        List<FiberCableProjection> findByBoundingBoxScoped(
+                        @Param("organizationId") UUID organizationId,
+                        @Param("projectId") UUID projectId,
+                        @Param("xmin") double xmin,
+                        @Param("ymin") double ymin,
+                        @Param("xmax") double xmax,
+                        @Param("ymax") double ymax);
 
         /**
-         * Mengambil jalur terpendek menggunakan algoritma Dijkstra pgRouting.
+         * Mengambil jalur terpendek menggunakan algoritma Dijkstra pgRouting (scoped ke organization_id — BUG-SEC-F5-04).
          */
         @Query(value = "SELECT c.id as id, c.code as code, c.geom as geometry, c.status as status " +
                         "FROM pgr_dijkstra(" +
-                        "  'SELECT id, source, target, cost FROM network_edges', " +
-                        "  (SELECT v.id FROM network_edges_vertices_pgr v JOIN network_nodes n ON ST_DWithin(n.geom, v.the_geom, 0.00001) WHERE n.id = :startNodeId LIMIT 1), " +
-                        "  (SELECT v.id FROM network_edges_vertices_pgr v JOIN network_nodes n ON ST_DWithin(n.geom, v.the_geom, 0.00001) WHERE n.id = :endNodeId LIMIT 1), " +
+                        "  'SELECT id, source, target, cost FROM network_edges WHERE deleted_at IS NULL AND organization_id = ' || quote_literal(CAST(:organizationId AS text)), " +
+                        "  (SELECT v.id FROM network_edges_vertices_pgr v JOIN network_nodes n ON ST_DWithin(n.geom, v.the_geom, 0.00001) WHERE n.id = :startNodeId AND n.organization_id = :organizationId AND n.deleted_at IS NULL LIMIT 1), " +
+                        "  (SELECT v.id FROM network_edges_vertices_pgr v JOIN network_nodes n ON ST_DWithin(n.geom, v.the_geom, 0.00001) WHERE n.id = :endNodeId AND n.organization_id = :organizationId AND n.deleted_at IS NULL LIMIT 1), " +
                         "  false" +
                         ") as r " +
                         "JOIN network_edges c ON r.edge = c.id " +
+                        "WHERE c.organization_id = :organizationId AND c.deleted_at IS NULL " +
                         "ORDER BY r.seq", nativeQuery = true)
-        List<FiberCableProjection> findShortestPath(@Param("startNodeId") UUID startNodeId, @Param("endNodeId") UUID endNodeId);
+        List<FiberCableProjection> findShortestPathScoped(
+                        @Param("organizationId") UUID organizationId,
+                        @Param("startNodeId") UUID startNodeId,
+                        @Param("endNodeId") UUID endNodeId);
 
         @Query("SELECT SUM(c.lengthMeters) FROM FiberCable c WHERE c.project.id = :projectId")
         Double sumLengthByProjectId(@Param("projectId") UUID projectId);

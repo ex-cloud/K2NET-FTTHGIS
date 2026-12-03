@@ -591,13 +591,27 @@ public class SecuritySiemStreamingService {
 
         if (endpoint.getCustomAuthHeaderName() != null && !endpoint.getCustomAuthHeaderName().isBlank()
                 && endpoint.getCustomAuthHeaderEncrypted() != null && !endpoint.getCustomAuthHeaderEncrypted().isBlank()) {
-            try {
-                String authVal = encryptionUtil.decrypt(endpoint.getCustomAuthHeaderEncrypted());
-                if (authVal != null && !authVal.isBlank()) {
-                    headers.put(endpoint.getCustomAuthHeaderName(), authVal);
+            String headerName = endpoint.getCustomAuthHeaderName().trim();
+            String lowerHeader = headerName.toLowerCase(java.util.Locale.ROOT);
+            boolean forbiddenHeader = lowerHeader.equals("host")
+                    || lowerHeader.equals("content-length")
+                    || lowerHeader.equals("transfer-encoding")
+                    || lowerHeader.equals("connection")
+                    || lowerHeader.equals("content-type")
+                    || lowerHeader.equals("user-agent")
+                    || lowerHeader.startsWith("x-k2net-")
+                    || !headerName.matches("^[A-Za-z0-9-]+$");
+            if (forbiddenHeader) {
+                log.warn("Blocked forbidden custom SIEM auth header '{}' for endpoint {}", headerName, endpoint.getId());
+            } else {
+                try {
+                    String authVal = encryptionUtil.decrypt(endpoint.getCustomAuthHeaderEncrypted());
+                    if (authVal != null && !authVal.isBlank() && !authVal.contains("\r") && !authVal.contains("\n")) {
+                        headers.put(headerName, authVal);
+                    }
+                } catch (Exception e) {
+                    log.warn("Failed to decrypt custom auth header for SIEM endpoint {}: {}", endpoint.getId(), e.getMessage());
                 }
-            } catch (Exception e) {
-                log.warn("Failed to decrypt custom auth header for SIEM endpoint {}: {}", endpoint.getId(), e.getMessage());
             }
         }
 

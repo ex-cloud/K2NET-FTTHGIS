@@ -3,10 +3,29 @@ package exporter
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/xuri/excelize/v2"
 )
+
+// sanitizeExcelCell neutralizes spreadsheet formula injection (CWE-1236)
+// by prefixing string values starting with =, +, -, @, tab, or CR with a single quote.
+func sanitizeExcelCell(val any) any {
+	s, ok := val.(string)
+	if !ok || s == "" {
+		return val
+	}
+	trimmedLeft := strings.TrimLeft(s, " ")
+	if trimmedLeft == "" {
+		return s
+	}
+	switch trimmedLeft[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
 
 // GenerateBillingExcel generates a billing report Excel file for a given period
 func GenerateBillingExcel(tenantSlug, period string, rows []BillingRow) ([]byte, error) {
@@ -74,15 +93,15 @@ func GenerateBillingExcel(tenantSlug, period string, rows []BillingRow) ([]byte,
 		useAlt := i%2 == 1
 
 		f.SetCellValue(sheet, fmt.Sprintf("A%d", r), i+1)
-		f.SetCellValue(sheet, fmt.Sprintf("B%d", r), row.CustomerName)
-		f.SetCellValue(sheet, fmt.Sprintf("C%d", r), row.InvoiceNumber)
-		f.SetCellValue(sheet, fmt.Sprintf("D%d", r), row.PackageName)
+		f.SetCellValue(sheet, fmt.Sprintf("B%d", r), sanitizeExcelCell(row.CustomerName))
+		f.SetCellValue(sheet, fmt.Sprintf("C%d", r), sanitizeExcelCell(row.InvoiceNumber))
+		f.SetCellValue(sheet, fmt.Sprintf("D%d", r), sanitizeExcelCell(row.PackageName))
 		f.SetCellValue(sheet, fmt.Sprintf("E%d", r), row.Amount)
-		f.SetCellValue(sheet, fmt.Sprintf("F%d", r), row.Status)
+		f.SetCellValue(sheet, fmt.Sprintf("F%d", r), sanitizeExcelCell(row.Status))
 		if row.PaidAt != nil {
 			f.SetCellValue(sheet, fmt.Sprintf("G%d", r), row.PaidAt.Format("02/01/2006"))
 		}
-		f.SetCellValue(sheet, fmt.Sprintf("H%d", r), row.Notes)
+		f.SetCellValue(sheet, fmt.Sprintf("H%d", r), sanitizeExcelCell(row.Notes))
 
 		if useAlt {
 			f.SetCellStyle(sheet, fmt.Sprintf("A%d", r), fmt.Sprintf("H%d", r), altStyle)
@@ -165,7 +184,7 @@ func GenerateGenericExcel(title, sheet string, headers []string, data [][]any) (
 		r := ri + 4
 		for ci, val := range row {
 			col, _ := excelize.ColumnNumberToName(ci + 1)
-			f.SetCellValue(sheet, fmt.Sprintf("%s%d", col, r), val)
+			f.SetCellValue(sheet, fmt.Sprintf("%s%d", col, r), sanitizeExcelCell(val))
 		}
 		if ri%2 == 1 {
 			endC, _ := excelize.ColumnNumberToName(len(headers))

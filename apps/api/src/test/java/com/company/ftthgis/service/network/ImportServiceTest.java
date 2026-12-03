@@ -213,6 +213,7 @@ public class ImportServiceTest {
         when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
         
         NetworkNode existingNode = mock(NetworkNode.class);
+        when(existingNode.getProject()).thenReturn(project);
         when(nodeRepository.findByCode("ODP-001")).thenReturn(Optional.of(existingNode));
 
         String geoJson = getSimpleGeoJson("ODP-001");
@@ -237,6 +238,7 @@ public class ImportServiceTest {
         when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
         
         NetworkNode existingNode = mock(NetworkNode.class);
+        when(existingNode.getProject()).thenReturn(project);
         when(nodeRepository.findByCode("ODP-001")).thenReturn(Optional.of(existingNode));
 
         String geoJson = getSimpleGeoJson("ODP-001");

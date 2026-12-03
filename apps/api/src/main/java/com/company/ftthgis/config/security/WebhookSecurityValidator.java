@@ -165,21 +165,41 @@ public class WebhookSecurityValidator {
             // 224.0.0.0/4 (Multicast) & 240.0.0.0/4 (Reserved)
             if (b0 >= 224) return true;
         } else if (bytes.length == 16) {
-            // IPv6
-            // ::1 (Loopback)
+            // IPv6: block ::, ::1, ULA fc00::/7, link-local fe80::/10, site-local fec0::/10,
+            // NAT64 64:ff9b::/96 & 64:ff9b:1::/48, 6to4 2002::/16, Teredo 2001::/32, discard 100::/64,
+            // IPv4-mapped ::ffff:0:0/96, and SIIT ::ffff:0:0:0/96 (BUG-SEC-F5-06)
             boolean isAllZero = true;
             for (int i = 0; i < 15; i++) {
                 if (bytes[i] != 0) { isAllZero = false; break; }
             }
             if (isAllZero && (bytes[15] == 1 || bytes[15] == 0)) return true;
 
-            // Unique Local Address fc00::/7 (fc00... or fd00...)
             int b0 = bytes[0] & 0xFF;
-            if ((b0 & 0xFE) == 0xFC) return true;
-
-            // Link-Local fe80::/10
             int b1 = bytes[1] & 0xFF;
-            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return true;
+            int b2 = bytes[2] & 0xFF;
+            int b3 = bytes[3] & 0xFF;
+
+            // Unique Local Address fc00::/7
+            if ((b0 & 0xFE) == 0xFC) return true;
+            // Link-Local fe80::/10 or deprecated Site-Local fec0::/10
+            if (b0 == 0xFE && ((b1 & 0xC0) == 0x80 || (b1 & 0xC0) == 0xC0)) return true;
+            // NAT64 well-known 64:ff9b::/96 and local-use 64:ff9b:1::/48
+            if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B) return true;
+            // Discard-only 100::/64
+            if (b0 == 0x01 && b1 == 0x00 && b2 == 0x00 && b3 == 0x00) return true;
+            // Teredo 2001:0000::/32
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return true;
+            // 6to4 2002::/16
+            if (b0 == 0x20 && b1 == 0x02) return true;
+            // IPv4-mapped ::ffff:0:0/96 or SIIT ::ffff:0:0:0/96
+            boolean first8Zero = true;
+            for (int i = 0; i < 8; i++) {
+                if (bytes[i] != 0) { first8Zero = false; break; }
+            }
+            if (first8Zero) {
+                if (bytes[8] == 0 && bytes[9] == 0 && (bytes[10] & 0xFF) == 0xFF && (bytes[11] & 0xFF) == 0xFF) return true;
+                if ((bytes[8] & 0xFF) == 0xFF && (bytes[9] & 0xFF) == 0xFF && bytes[10] == 0 && bytes[11] == 0) return true;
+            }
         }
 
         return false;

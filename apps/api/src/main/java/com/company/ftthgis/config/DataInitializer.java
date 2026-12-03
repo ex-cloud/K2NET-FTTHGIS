@@ -257,7 +257,14 @@ public class DataInitializer implements CommandLineRunner {
                     mvt bytea;
                     p_id uuid;
                 BEGIN
+                    IF z < 0 OR z > 22 THEN
+                        RETURN ''::bytea;
+                    END IF;
                     p_id := NULLIF(query->>'project_id', '')::uuid;
+                    -- Fail-close: never return global cross-tenant tiles when project_id is omitted (BUG-SEC-F5-04)
+                    IF p_id IS NULL THEN
+                        RETURN ''::bytea;
+                    END IF;
 
                     WITH bounds AS (
                         SELECT ST_TileEnvelope(z, x, y) AS tile_geom,
@@ -276,22 +283,22 @@ public class DataInitializer implements CommandLineRunner {
                                 CASE WHEN z < 10 THEN c.point_count ELSE 1 END as point_count,
                                 CASE WHEN z >= 10 THEN n.code ELSE NULL END as code
                             FROM bounds
-                            LEFT JOIN mv_clustered_nodes c ON z < 10 AND c.geom && bounds.bbox_geom
-                            LEFT JOIN network_nodes n ON z >= 10 AND n.geom && bounds.bbox_geom
+                            LEFT JOIN mv_clustered_nodes c ON z < 10 AND c.geom && bounds.bbox_geom AND c.project_id = p_id
+                            LEFT JOIN network_nodes n ON z >= 10 AND n.geom && bounds.bbox_geom AND n.project_id = p_id AND n.deleted_at IS NULL
                             WHERE (z < 10 AND c.id IS NOT NULL) OR (z >= 10 AND n.id IS NOT NULL)
-                              AND (p_id IS NULL OR (z < 10 AND c.project_id = p_id) OR (z >= 10 AND n.project_id = p_id))
                         ) raw_nodes, bounds
                     ),
                     mvt_edges AS (
                         SELECT ST_AsMvtGeom(ST_Transform(
-                            CASE WHEN z < 13 THEN e.geometry_simple ELSE e.geom END, 3857), bounds.tile_geom) AS geom,
+                            CASE WHEN z < 13 THEN COALESCE(e.geometry_simple, e.geom) ELSE e.geom END, 3857), bounds.tile_geom) AS geom,
                                e.id, e.status, e.fiber_count, e.code
                         FROM network_edges e, bounds
                         WHERE e.geom && bounds.bbox_geom
-                          AND (p_id IS NULL OR e.project_id = p_id)
+                          AND e.deleted_at IS NULL
+                          AND e.project_id = p_id
                     )
-                    SELECT (SELECT ST_AsMvt(mvt_nodes.*, 'nodes') FROM mvt_nodes) ||
-                           (SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges) INTO mvt;
+                    SELECT COALESCE((SELECT ST_AsMvt(mvt_nodes.*, 'nodes') FROM mvt_nodes), ''::bytea) ||
+                           COALESCE((SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges), ''::bytea) INTO mvt;
 
                     RETURN mvt;
                 END;

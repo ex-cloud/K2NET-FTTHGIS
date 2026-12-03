@@ -51,6 +51,10 @@ public class SupportTicketController {
     /**
      * Mengambil daftar seluruh tiket eskalasi B2B dari tenant ke platform pusat.
      */
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
+            "createdAt", "updatedAt", "dueDate", "priority", "status", "title"
+    );
+
     @GetMapping("/tickets")
     @PreAuthorize("hasAuthority('support.tickets.view') or hasAuthority('system.task.manage')")
     public ResponseEntity<Page<Task>> listTickets(
@@ -60,7 +64,10 @@ public class SupportTicketController {
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction direction
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sort));
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        String safeSort = (sort != null && ALLOWED_SORT_FIELDS.contains(sort)) ? sort : "createdAt";
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, safeSort));
         return ResponseEntity.ok(taskService.findCrossTenantSupportTickets(pageable));
     }
 

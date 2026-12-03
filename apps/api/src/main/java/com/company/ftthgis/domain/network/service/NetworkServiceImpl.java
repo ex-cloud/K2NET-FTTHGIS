@@ -1,5 +1,7 @@
 package com.company.ftthgis.domain.network.service;
 
+import com.company.ftthgis.config.tenant.OrganizationContext;
+import com.company.ftthgis.config.tenant.TenantContext;
 import com.company.ftthgis.domain.network.dto.FiberCableMapDto;
 import com.company.ftthgis.domain.network.dto.ODCDto;
 import com.company.ftthgis.domain.network.entity.ODC;
@@ -53,13 +55,30 @@ public class NetworkServiceImpl implements NetworkService {
 
     @Override
     public List<FiberCableMapDto> getCablesInBbox(double xmin, double ymin, double xmax, double ymax, int zoom) {
-        List<FiberCableProjection> projections = fiberCableRepository.findByBoundingBox(xmin, ymin, xmax, ymax);
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Active organization context required for spatial bounding box query.");
+        }
+        UUID projectId = null;
+        String projStr = TenantContext.getTenantId();
+        if (projStr != null && !projStr.isBlank()) {
+            try {
+                projectId = UUID.fromString(projStr.trim());
+            } catch (IllegalArgumentException ignored) {
+                projectId = null;
+            }
+        }
+        List<FiberCableProjection> projections = fiberCableRepository.findByBoundingBoxScoped(orgId, projectId, xmin, ymin, xmax, ymax);
         return mapProjectionsToDtos(projections);
     }
 
     @Override
     public List<FiberCableMapDto> tracePath(UUID startNodeId, UUID endNodeId) {
-        List<FiberCableProjection> projections = fiberCableRepository.findShortestPath(startNodeId, endNodeId);
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Active organization context required for pgRouting trace.");
+        }
+        List<FiberCableProjection> projections = fiberCableRepository.findShortestPathScoped(orgId, startNodeId, endNodeId);
         return mapProjectionsToDtos(projections);
     }
 

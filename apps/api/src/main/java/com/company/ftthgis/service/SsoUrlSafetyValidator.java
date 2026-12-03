@@ -115,9 +115,29 @@ public class SsoUrlSafetyValidator {
 
         if (raw.length == 16) {
             int b0 = raw[0] & 0xFF;
+            int b1 = raw[1] & 0xFF;
+            int b2 = raw[2] & 0xFF;
+            int b3 = raw[3] & 0xFF;
             // fc00::/7 Unique Local Addresses (ULA)
-            if ((b0 & 0xFE) == 0xFC) {
-                return false;
+            if ((b0 & 0xFE) == 0xFC) return false;
+            // fe80::/10 Link-local & fec0::/10 deprecated site-local
+            if (b0 == 0xFE && ((b1 & 0xC0) == 0x80 || (b1 & 0xC0) == 0xC0)) return false;
+            // NAT64 64:ff9b::/96 & 64:ff9b:1::/48
+            if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B) return false;
+            // Discard-only 100::/64
+            if (b0 == 0x01 && b1 == 0x00 && b2 == 0x00 && b3 == 0x00) return false;
+            // Teredo 2001:0000::/32
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return false;
+            // 6to4 2002::/16
+            if (b0 == 0x20 && b1 == 0x02) return false;
+            // IPv4-mapped ::ffff:0:0/96 & SIIT ::ffff:0:0:0/96
+            boolean first8Zero = true;
+            for (int i = 0; i < 8; i++) {
+                if (raw[i] != 0) { first8Zero = false; break; }
+            }
+            if (first8Zero) {
+                if (raw[8] == 0 && raw[9] == 0 && (raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF) return false;
+                if ((raw[8] & 0xFF) == 0xFF && (raw[9] & 0xFF) == 0xFF && raw[10] == 0 && raw[11] == 0) return false;
             }
             return true;
         }

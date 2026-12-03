@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,56 @@ func NewStorageService(cfg config.Config) *StorageService {
 	}
 }
 
+var (
+	unsafeFilenameCharsRe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+	svgActiveContentRe    = regexp.MustCompile(`(?i)<\s*script\b|javascript\s*:|\bon[a-z]+\s*=|<\s*foreignobject\b|<!\s*entity\b|<\s*iframe\b|<\s*object\b|<\s*embed\b`)
+	blockedPublicExts     = map[string]bool{
+		".html": true, ".htm": true, ".xhtml": true, ".shtml": true,
+		".js": true, ".mjs": true, ".cjs": true, ".php": true, ".jsp": true, ".asp": true, ".aspx": true,
+	}
+)
+
+func sanitizeUploadFilename(filename string) string {
+	normalized := strings.ReplaceAll(filename, "\\", "/")
+	base := filepath.Base(normalized)
+	if base == "." || base == "/" || base == "" {
+		return "file.bin"
+	}
+	cleaned := unsafeFilenameCharsRe.ReplaceAllString(base, "_")
+	cleaned = strings.Trim(cleaned, "._")
+	if cleaned == "" {
+		return "file.bin"
+	}
+	if len(cleaned) > 120 {
+		cleaned = cleaned[len(cleaned)-120:]
+	}
+	return cleaned
+}
+
+func validatePublicUploadContent(bucket string, safeFilename string, mimeType string, rawBytes []byte) error {
+	if bucket != "public-contents" {
+		return nil
+	}
+	ext := strings.ToLower(filepath.Ext(safeFilename))
+	if blockedPublicExts[ext] {
+		return fmt.Errorf("file extension %q is not permitted in public-contents bucket", ext)
+	}
+	lowerMime := strings.ToLower(strings.TrimSpace(mimeType))
+	if strings.Contains(lowerMime, "text/html") || strings.Contains(lowerMime, "application/xhtml") || strings.Contains(lowerMime, "javascript") {
+		return fmt.Errorf("MIME type %q is not permitted in public-contents bucket", mimeType)
+	}
+	detected := strings.ToLower(http.DetectContentType(rawBytes))
+	if strings.Contains(detected, "text/html") {
+		return errors.New("HTML content is not permitted in public-contents bucket")
+	}
+	if ext == ".svg" || strings.Contains(lowerMime, "image/svg") {
+		if svgActiveContentRe.Match(rawBytes) {
+			return errors.New("SVG contains prohibited active script/event content")
+		}
+	}
+	return nil
+}
+
 func (s *StorageService) UploadFile(ctx context.Context, file io.Reader, filename string, size int64, mimeType string, targetBucket string, folder string) (string, error) {
 	statsMutex.Lock()
 	stats, _ := s.readStats()
@@ -120,6 +171,16 @@ func (s *StorageService) UploadFile(ctx context.Context, file io.Reader, filenam
 		bucket = s.cfg.BucketName
 	}
 
+	safeFilename := sanitizeUploadFilename(filename)
+	if err := validatePublicUploadContent(bucket, safeFilename, mimeType, rawBytes); err != nil {
+		statsMutex.Lock()
+		stats, _ = s.readStats()
+		stats.FailureCount++
+		s.writeStats(stats)
+		statsMutex.Unlock()
+		return "", err
+	}
+
 	var uploadBytes []byte
 	var finalMimeType string
 	var finalKey string
@@ -128,10 +189,10 @@ func (s *StorageService) UploadFile(ctx context.Context, file io.Reader, filenam
 	if isImage {
 		img, format, err := image.Decode(bytes.NewReader(rawBytes))
 		if err != nil {
-			logger.Error(ctx, "Failed to decode image, uploading raw bytes", zap.Error(err), zap.String("filename", filename))
+			logger.Error(ctx, "Failed to decode image, uploading raw bytes", zap.Error(err), zap.String("filename", safeFilename))
 			uploadBytes = rawBytes
 			finalMimeType = mimeType
-			finalKey = fmt.Sprintf("%d_%s", time.Now().UnixNano(), filename)
+			finalKey = fmt.Sprintf("%d_%s", time.Now().UnixNano(), safeFilename)
 		} else {
 			logger.Info(ctx, "Processing image compression", zap.String("format", format), zap.Int64("original_size", size))
 			var webpBuf bytes.Buffer
@@ -166,7 +227,7 @@ func (s *StorageService) UploadFile(ctx context.Context, file io.Reader, filenam
 			finalMimeType = http.DetectContentType(rawBytes)
 		}
 		// Gunakan nama file asli yang aman dengan timestamp
-		finalKey = fmt.Sprintf("%d_%s", time.Now().UnixNano(), filepath.Base(filename))
+		finalKey = fmt.Sprintf("%d_%s", time.Now().UnixNano(), safeFilename)
 	}
 
 	// Jika subfolder ditentukan (misal: "tasks/attachments", "tenants/isp-a/tasks"), bersihkan dan tambahkan prefix

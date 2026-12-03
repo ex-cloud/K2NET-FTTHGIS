@@ -269,33 +269,21 @@ public class TenantWebhookDispatcherService {
 
         securityValidator.validateUrl(item.getTargetUrl());
 
-        long startTime = System.currentTimeMillis();
-        int httpStatus = 0;
-        int latencyMs = 0;
-        String responseBody = "";
-        String errorMessage = null;
-        boolean success = false;
-
-        try {
-            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(item.getTargetUrl()))
-                    .timeout(Duration.ofSeconds(5))
-                    .header("Content-Type", "application/json")
-                    .header("User-Agent", "K2NET-FTTH-Webhook-Engine/1.0 (Manual-Replay)")
-                    .header("X-K2NET-Event", item.getEventName())
-                    .POST(HttpRequest.BodyPublishers.ofString(item.getRequestPayload() != null ? item.getRequestPayload() : "{}"))
-                    .build();
-
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            latencyMs = (int) (System.currentTimeMillis() - startTime);
-            httpStatus = response.statusCode();
-            responseBody = response.body();
-            success = httpStatus >= 200 && httpStatus < 300;
-        } catch (Exception e) {
-            latencyMs = (int) (System.currentTimeMillis() - startTime);
-            errorMessage = e.getMessage();
+        // Use IP-pinned SSRFSafeHttpClient (eliminates DNS rebinding & unbounded body read — BUG-SEC-F5-06)
+        Map<String, String> headers = new HashMap<>();
+        headers.put("User-Agent", "K2NET-FTTH-Webhook-Engine/2.0 (Manual-Replay)");
+        if (item.getEventName() != null && !item.getEventName().isBlank()) {
+            headers.put("X-K2NET-Event", item.getEventName());
         }
+        String replayPayload = item.getRequestPayload() != null ? item.getRequestPayload() : "{}";
+        SSRFSafeHttpClient.HttpResponse httpResp = ssrfSafeHttpClient.executePost(
+                item.getTargetUrl(), replayPayload, headers);
+
+        int httpStatus = httpResp.getStatusCode();
+        int latencyMs = httpResp.getLatencyMs();
+        String responseBody = httpResp.getBody() != null ? httpResp.getBody() : "";
+        String errorMessage = httpResp.getErrorMessage();
+        boolean success = httpResp.isSuccess();
 
         item.setHttpStatus(httpStatus);
         item.setLatencyMs(latencyMs);

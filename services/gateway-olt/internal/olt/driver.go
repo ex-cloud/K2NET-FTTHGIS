@@ -41,6 +41,9 @@ type ZTEDriver struct {
 }
 
 func (d *ZTEDriver) Ping(ctx context.Context) (bool, error) {
+	if err := ValidateOLTTarget(d.Olt.Host, d.Olt.Port); err != nil {
+		return false, err
+	}
 	// Try standard SNMP sysUpTime GET
 	g := &gosnmp.GoSNMP{
 		Target:    d.Olt.Host,

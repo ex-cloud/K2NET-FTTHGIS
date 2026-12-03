@@ -112,19 +112,32 @@ class SemanticCacheManager:
         self,
         query_embedding: List[float],
         tenant_id: str,
+        scope_key: str = "TENANT:GENERAL",
         threshold: float = 0.96,
     ) -> Optional[Dict[str, Any]]:
         """
         Mencari cache jawaban yang memiliki Cosine Similarity >= threshold.
-        Mengembalikan None jika tidak ada cache yang cocok.
+        Terkunci per (tenant_id, scope_key) untuk mencegah kebocoran lintas-scope,
+        dan menggunakan SCAN non-blocking (bukan KEYS *).
         """
         if not query_embedding:
             return None
 
-        # Ambil seluruh keys cache milik tenant ini
-        pattern = f"ai:semcache:{tenant_id}:*"
-        keys = await self._execute_command("KEYS", pattern)
-        if not keys or not isinstance(keys, list):
+        safe_scope = "".join(c if c.isalnum() or c in "_:-" else "_" for c in (scope_key or "TENANT:GENERAL"))[:80]
+        pattern = f"ai:semcache:{tenant_id}:{safe_scope}:*"
+        keys: List[str] = []
+        cursor = "0"
+        for _ in range(5):
+            scan_res = await self._execute_command("SCAN", cursor, "MATCH", pattern, "COUNT", 50)
+            if not scan_res or not isinstance(scan_res, list) or len(scan_res) < 2:
+                break
+            cursor = str(scan_res[0])
+            batch = scan_res[1]
+            if isinstance(batch, list):
+                keys.extend(k for k in batch if isinstance(k, str))
+            if cursor == "0" or len(keys) >= 25:
+                break
+        if not keys:
             return None
 
         best_match: Optional[Dict[str, Any]] = None
@@ -156,7 +169,7 @@ class SemanticCacheManager:
 
         if best_match:
             logger.info(
-                f"[SemanticCache HIT ⚡] Found match with similarity={highest_sim:.4f} for tenant={tenant_id}"
+                f"[SemanticCache HIT ⚡] Found match with similarity={highest_sim:.4f} for tenant={tenant_id} scope={safe_scope}"
             )
         return best_match
 
@@ -167,16 +180,18 @@ class SemanticCacheManager:
         response: str,
         sources: List[Dict[str, Any]],
         tenant_id: str,
+        scope_key: str = "TENANT:GENERAL",
         tokens: int = 0,
         ttl: Optional[int] = None,
     ) -> bool:
-        """Menyimpan pasangan pertanyaan, vektor, dan jawaban ke Redis dengan TTL."""
+        """Menyimpan pasangan pertanyaan, vektor, dan jawaban ke Redis dengan TTL per (tenant_id, scope_key)."""
         if not query or not query_embedding or not response:
             return False
 
         cache_ttl = ttl or self.default_ttl
+        safe_scope = "".join(c if c.isalnum() or c in "_:-" else "_" for c in (scope_key or "TENANT:GENERAL"))[:80]
         key_id = f"{int(time.time())}_{abs(hash(query)) % 1000000}"
-        key = f"ai:semcache:{tenant_id}:{key_id}"
+        key = f"ai:semcache:{tenant_id}:{safe_scope}:{key_id}"
 
         payload = json.dumps({
             "query": query,

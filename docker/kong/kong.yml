@@ -608,22 +608,17 @@ services:
             config:
               allowed_payload_size: 1
 
-  # ─── 14. Martin MVT Vector Tile Server (Port 3001) ──────────────────────────
+  # ─── 14. Martin MVT Vector Tile Server (BLOCKED EXTERNALLY — BUG-SEC-F5-04) ─
+  # Direct unscoped access to /get_mvt_data, /catalog, and /tiles is disabled at edge.
+  # All GIS vector tiles must traverse Spring Boot MvtController (/api/v1/network/mvt/{z}/{x}/{y})
+  # with PBAC + organization_id + project_id ownership verification.
   - name: martin-mvt-service
     url: http://martin:3001
     plugins:
-      - name: jwt
+      - name: request-termination
         config:
-          claims_to_verify: [exp]
-          maximum_expiration: 3600
-          uri_param_names: []
-          run_on_preflight: false
-      - name: rate-limiting
-        config:
-          minute: 3000
-          policy: local
-          limit_by: ip
-          fault_tolerant: true
+          status_code: 403
+          message: "Direct unscoped MVT tile access is forbidden; use /api/v1/network/mvt"
     routes:
       - name: martin-mvt-function-route
         paths:

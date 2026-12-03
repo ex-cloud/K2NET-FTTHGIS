@@ -226,17 +226,21 @@ public class OrganizationController {
             @RequestParam(defaultValue = "geojson") String format
     ) {
         String cleanFormat = format != null ? format.toLowerCase().trim() : "geojson";
+        String safeFileSlug = (idOrSlug != null ? idOrSlug.replaceAll("[^a-zA-Z0-9_-]", "") : "tenant");
+        if (safeFileSlug.isBlank()) {
+            safeFileSlug = "tenant";
+        }
         if ("kml".equals(cleanFormat) || "kmz".equals(cleanFormat)) {
             String kml = organizationService.exportSpatialKml(idOrSlug);
             return ResponseEntity.ok()
-                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ftth-spatial-" + idOrSlug + ".kml\"")
+                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ftth-spatial-" + safeFileSlug + ".kml\"")
                     .contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.google-earth.kml+xml"))
                     .body(kml);
         }
 
         java.util.Map<String, Object> geojson = organizationService.exportSpatialGeoJson(idOrSlug);
         return ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ftth-spatial-" + idOrSlug + ".geojson\"")
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ftth-spatial-" + safeFileSlug + ".geojson\"")
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .body(geojson);
     }

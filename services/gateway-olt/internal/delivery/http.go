@@ -2,12 +2,26 @@ package delivery
 
 import (
 	"net/http"
+	"strings"
 
 	"gateways/gateway-olt/internal/olt"
 	"gateways/shared/auditclient"
+	"gateways/shared/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 )
+
+func enforceOltTenantScope(c *gin.Context, targetSlug string) bool {
+	if middleware.IsPlatformScope(c) {
+		return true
+	}
+	callerTenant := strings.TrimSpace(middleware.GetTenantID(c))
+	if callerTenant == "" || !strings.EqualFold(callerTenant, strings.TrimSpace(targetSlug)) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": gin.H{"code": "FORBIDDEN", "message": "Access denied: cross-tenant OLT access prohibited"}})
+		return false
+	}
+	return true
+}
 
 type HTTPHandler struct {
 	repo  *olt.Repository
@@ -22,6 +36,14 @@ func NewHTTPHandler(repo *olt.Repository) *HTTPHandler {
 func (h *HTTPHandler) GetOlts(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantSlug := c.Query("tenantSlug")
+	if !middleware.IsPlatformScope(c) {
+		callerTenant := strings.TrimSpace(middleware.GetTenantID(c))
+		if callerTenant == "" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "error": gin.H{"code": "FORBIDDEN", "message": "Access denied: missing tenant identity"}})
+			return
+		}
+		tenantSlug = callerTenant
+	}
 
 	var list []*olt.OLT
 	var err error
@@ -50,6 +72,17 @@ func (h *HTTPHandler) CreateOlt(c *gin.Context) {
 
 	if req.Port == 0 {
 		req.Port = 161
+	}
+	if !enforceOltTenantScope(c, req.TenantSlug) {
+		return
+	}
+	if err := olt.ValidateOLTTarget(req.Host, req.Port); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "INVALID_TARGET", "message": err.Error()}})
+		return
+	}
+	if err := olt.ValidateVendor(req.Vendor); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "INVALID_VENDOR", "message": err.Error()}})
+		return
 	}
 
 	dbReq := &olt.CreateOltRequestInternal{
@@ -95,6 +128,9 @@ func (h *HTTPHandler) GetOltStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
 		return
 	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
+		return
+	}
 
 	driver, err := olt.NewOLTDriver(o)
 	if err != nil {
@@ -131,6 +167,9 @@ func (h *HTTPHandler) GetOltPorts(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
 		return
 	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
+		return
+	}
 
 	driver, err := olt.NewOLTDriver(o)
 	if err != nil {
@@ -161,6 +200,9 @@ func (h *HTTPHandler) GetOltOnts(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
 		return
 	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
+		return
+	}
 
 	driver, err := olt.NewOLTDriver(o)
 	if err != nil {
@@ -181,6 +223,10 @@ func (h *HTTPHandler) GetOltOnts(c *gin.Context) {
 func (h *HTTPHandler) GetOntSignal(c *gin.Context) {
 	ctx := c.Request.Context()
 	serial := c.Param("serial")
+	if err := olt.ValidateSerial(serial); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "INVALID_SERIAL", "message": err.Error()}})
+		return
+	}
 	oltID := c.Query("oltId")
 	if oltID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "BAD_REQUEST", "message": "oltId query param is required"}})
@@ -190,6 +236,9 @@ func (h *HTTPHandler) GetOntSignal(c *gin.Context) {
 	o, err := h.repo.GetOlt(ctx, oltID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
+		return
+	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
 		return
 	}
 
@@ -212,6 +261,10 @@ func (h *HTTPHandler) GetOntSignal(c *gin.Context) {
 func (h *HTTPHandler) GetOntStatus(c *gin.Context) {
 	ctx := c.Request.Context()
 	serial := c.Param("serial")
+	if err := olt.ValidateSerial(serial); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "INVALID_SERIAL", "message": err.Error()}})
+		return
+	}
 	oltID := c.Query("oltId")
 	if oltID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "BAD_REQUEST", "message": "oltId query param is required"}})
@@ -221,6 +274,9 @@ func (h *HTTPHandler) GetOntStatus(c *gin.Context) {
 	o, err := h.repo.GetOlt(ctx, oltID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
+		return
+	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
 		return
 	}
 
@@ -249,6 +305,10 @@ func (h *HTTPHandler) GetOntStatus(c *gin.Context) {
 func (h *HTTPHandler) RebootOnt(c *gin.Context) {
 	ctx := c.Request.Context()
 	serial := c.Param("serial")
+	if err := olt.ValidateSerial(serial); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "INVALID_SERIAL", "message": err.Error()}})
+		return
+	}
 	oltID := c.Query("oltId")
 	if oltID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "BAD_REQUEST", "message": "oltId query param is required"}})
@@ -258,6 +318,9 @@ func (h *HTTPHandler) RebootOnt(c *gin.Context) {
 	o, err := h.repo.GetOlt(ctx, oltID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
+		return
+	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
 		return
 	}
 
@@ -296,9 +359,17 @@ func (h *HTTPHandler) ProvisionOnt(c *gin.Context) {
 		return
 	}
 
+	if err := olt.ValidateProvisionRequest(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "INVALID_PROVISION_PARAMS", "message": err.Error()}})
+		return
+	}
+
 	o, err := h.repo.GetOlt(ctx, req.OltID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": err.Error()}})
+		return
+	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
 		return
 	}
 

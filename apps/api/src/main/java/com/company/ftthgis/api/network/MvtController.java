@@ -14,13 +14,21 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+/**
+ * PBAC-enforced, tenant- and project-scoped Mapbox Vector Tile (MVT) endpoint.
+ * Replaces direct unscoped Martin access (BUG-SEC-F5-04).
+ */
 @RestController
 @RequestMapping("/api/v1/network/mvt")
 public class MvtController {
+
+    private static final int MIN_ZOOM = 0;
+    private static final int MAX_ZOOM = 22;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -30,26 +38,58 @@ public class MvtController {
 
     @GetMapping(value = "/{z}/{x}/{y}", produces = "application/x-protobuf")
     @PreAuthorize("hasAuthority('map.view') or hasAuthority('network.view')")
-    public ResponseEntity<byte[]> getMvt(@PathVariable int z, @PathVariable int x, @PathVariable int y) {
-        String projectId = TenantContext.getTenantId();
+    public ResponseEntity<byte[]> getMvt(
+            @PathVariable int z,
+            @PathVariable int x,
+            @PathVariable int y,
+            @RequestParam(name = "project_id", required = false) UUID projectIdSnake,
+            @RequestParam(name = "projectId", required = false) UUID projectIdCamel
+    ) {
+        if (!isValidTileCoordinate(z, x, y)) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        UUID requestedProjectId = projectIdSnake != null ? projectIdSnake : projectIdCamel;
+        String contextProjectIdStr = TenantContext.getTenantId();
+        UUID effectiveProjectId = requestedProjectId;
+        if (effectiveProjectId == null && contextProjectIdStr != null && !contextProjectIdStr.isBlank()) {
+            try {
+                effectiveProjectId = UUID.fromString(contextProjectIdStr.trim());
+            } catch (IllegalArgumentException ignored) {
+                return ResponseEntity.badRequest().build();
+            }
+        }
+
         UUID organizationId = OrganizationContext.getOrganizationId();
         boolean isPlatformAdmin = spatialSecurityEvaluator != null && spatialSecurityEvaluator.isCurrentUserPlatformAdmin();
 
-        boolean hasProject = projectId != null && !projectId.isBlank();
+        // If a specific project_id is requested, verify caller has explicit access to that project
+        if (effectiveProjectId != null && !isPlatformAdmin) {
+            if (spatialSecurityEvaluator == null
+                    || !spatialSecurityEvaluator.hasProjectPermission(effectiveProjectId, "network.view")) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        }
+
+        boolean hasProject = effectiveProjectId != null;
         boolean hasOrg = organizationId != null;
 
-        // Fail-close Multi-Tenant Isolation (BUG-SEC-F4-06): never return global vector tiles to tenant callers
+        // Fail-close Multi-Tenant Isolation (BUG-SEC-F4-06 & BUG-SEC-F5-04)
         if (!hasProject && !hasOrg && !isPlatformAdmin) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
-        String scopeClause;
+        String nodeScopeClause;
+        String edgeScopeClause;
         if (hasProject) {
-            scopeClause = "      AND m.project_id = ?4\n";
+            nodeScopeClause = "      AND n.project_id = ?4\n";
+            edgeScopeClause = "      AND e.project_id = ?4\n";
         } else if (hasOrg) {
-            scopeClause = "      AND m.project_id IN (SELECT id::text FROM projects WHERE organization_id = ?4 AND deleted_at IS NULL)\n";
+            nodeScopeClause = "      AND n.organization_id = ?4\n";
+            edgeScopeClause = "      AND e.organization_id = ?4\n";
         } else {
-            scopeClause = "";
+            nodeScopeClause = "";
+            edgeScopeClause = "";
         }
 
         StringBuilder sqlBuilder = new StringBuilder();
@@ -58,52 +98,60 @@ public class MvtController {
         sqlBuilder.append("           ST_Transform(ST_TileEnvelope(?1, ?2, ?3), 4326) AS bbox_geom\n");
         sqlBuilder.append("),\n");
         sqlBuilder.append("mvt_nodes AS (\n");
-        sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(m.geom, 3857), bounds.tile_geom) AS geom,\n");
-        sqlBuilder.append("           m.feature_id AS id, m.node_type, m.status, m.health_status, m.code\n");
-        sqlBuilder.append("    FROM map_features_cache m, bounds\n");
-        sqlBuilder.append("    WHERE m.feature_type = 'NODE'\n");
-        sqlBuilder.append(scopeClause);
-        sqlBuilder.append("      AND m.geom && bounds.bbox_geom\n");
-        sqlBuilder.append("      AND ST_Intersects(m.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(n.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("           n.id, n.node_type, n.status, n.health_status, n.signal_db, 1 AS point_count, n.code\n");
+        sqlBuilder.append("    FROM network_nodes n, bounds\n");
+        sqlBuilder.append("    WHERE n.deleted_at IS NULL\n");
+        sqlBuilder.append(nodeScopeClause);
+        sqlBuilder.append("      AND n.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("      AND ST_Intersects(n.geom, bounds.bbox_geom)\n");
         sqlBuilder.append("),\n");
         sqlBuilder.append("mvt_edges AS (\n");
-        sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(m.geom, 3857), bounds.tile_geom) AS geom,\n");
-        sqlBuilder.append("           m.feature_id AS id, m.status, m.code,\n");
+        sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(COALESCE(e.geometry_simple, e.geom), 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("           e.id, e.status, e.fiber_count, e.code,\n");
         sqlBuilder.append("           CASE\n");
-        sqlBuilder.append("               WHEN m.code LIKE 'FEEDER%' THEN 'FEEDER'\n");
-        sqlBuilder.append("               WHEN m.code LIKE 'DIST%' THEN 'DISTRIBUTION'\n");
-        sqlBuilder.append("               WHEN m.code LIKE 'DROP%' THEN 'DROP'\n");
+        sqlBuilder.append("               WHEN e.code LIKE 'FEEDER%' THEN 'FEEDER'\n");
+        sqlBuilder.append("               WHEN e.code LIKE 'DIST%' THEN 'DISTRIBUTION'\n");
+        sqlBuilder.append("               WHEN e.code LIKE 'DROP%' THEN 'DROP'\n");
         sqlBuilder.append("               ELSE 'OTHER'\n");
         sqlBuilder.append("           END AS cable_type\n");
-        sqlBuilder.append("    FROM map_features_cache m, bounds\n");
-        sqlBuilder.append("    WHERE m.feature_type = 'EDGE'\n");
-        sqlBuilder.append(scopeClause);
-        sqlBuilder.append("      AND m.geom && bounds.bbox_geom\n");
-        sqlBuilder.append("      AND ST_Intersects(m.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("    FROM network_edges e, bounds\n");
+        sqlBuilder.append("    WHERE e.deleted_at IS NULL\n");
+        sqlBuilder.append(edgeScopeClause);
+        sqlBuilder.append("      AND e.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("      AND ST_Intersects(e.geom, bounds.bbox_geom)\n");
         sqlBuilder.append(")\n");
-        sqlBuilder.append("SELECT (SELECT ST_AsMvt(mvt_nodes.*, 'nodes') FROM mvt_nodes) ||\n");
-        sqlBuilder.append("       (SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges) AS mvt");
+        sqlBuilder.append("SELECT COALESCE((SELECT ST_AsMvt(mvt_nodes.*, 'nodes') FROM mvt_nodes), ''::bytea) ||\n");
+        sqlBuilder.append("       COALESCE((SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges), ''::bytea) AS mvt");
 
         Query query = entityManager.createNativeQuery(sqlBuilder.toString());
         query.setParameter(1, z);
         query.setParameter(2, x);
         query.setParameter(3, y);
         if (hasProject) {
-            query.setParameter(4, projectId.trim());
+            query.setParameter(4, effectiveProjectId);
         } else if (hasOrg) {
             query.setParameter(4, organizationId);
         }
 
         byte[] tile = (byte[]) query.getSingleResult();
 
-        if (tile == null) {
+        if (tile == null || tile.length == 0) {
             return ResponseEntity.noContent().build();
         }
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/x-protobuf"))
                 .header("Cache-Control", "private, max-age=60")
-                .header("ETag", "\"" + z + "-" + x + "-" + y + "-" + tile.hashCode() + "\"")
+                .header("ETag", "\"" + z + "-" + x + "-" + y + "-" + tile.length + "\"")
                 .body(tile);
+    }
+
+    static boolean isValidTileCoordinate(int z, int x, int y) {
+        if (z < MIN_ZOOM || z > MAX_ZOOM) {
+            return false;
+        }
+        long maxCoord = 1L << z;
+        return x >= 0 && x < maxCoord && y >= 0 && y < maxCoord;
     }
 }

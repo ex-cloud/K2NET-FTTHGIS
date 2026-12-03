@@ -194,7 +194,59 @@ public class OLTService {
         return code;
     }
 
+    private static final java.util.Set<String> BLOCKED_OLT_MESH_HOSTS = java.util.Set.of(
+            "localhost", "host.docker.internal", "backend", "ftth-backend",
+            "postgres", "ftth-postgres", "keycloak", "ftth-keycloak",
+            "redis", "ftth-redis", "kong", "traefik", "prometheus", "ftth-prometheus",
+            "grafana", "ftth-grafana", "poller", "ftth-poller", "minio", "ftth-minio", "martin"
+    );
+
+    /**
+     * Validates OLT management IP/hostname against internal Docker mesh SSRF (BUG-SEC-F5-07):
+     * Blocks loopback (127.0.0.0/8, ::1), cloud metadata (169.254.0.0/16), Docker bridge (172.16.0.0/12),
+     * and internal Docker mesh hostnames, while permitting real ISP OLT management IPs (10.x, 192.168.x, 100.64.x, public).
+     */
+    public static void validateOltTargetHost(String ipAddress) {
+        if (ipAddress == null || ipAddress.isBlank()) {
+            return;
+        }
+        String trimmed = ipAddress.trim();
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (BLOCKED_OLT_MESH_HOSTS.contains(lower)
+                || lower.endsWith(".local")
+                || lower.endsWith(".internal")
+                || lower.contains("ftth-")
+                || lower.contains("-gateway")
+                || lower.contains("gateway-")) {
+            throw new IllegalArgumentException("Alamat IP/hostname OLT '" + trimmed + "' diblokir oleh kebijakan anti-SSRF mesh internal.");
+        }
+        try {
+            java.net.InetAddress addr = com.company.ftthgis.config.security.ClientIpResolver.parseLiteralInetAddress(trimmed);
+            if (addr != null) {
+                if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress() || addr.isMulticastAddress()) {
+                    throw new IllegalArgumentException("Alamat IP OLT '" + trimmed + "' (loopback/link-local/metadata) tidak diizinkan.");
+                }
+                byte[] raw = addr.getAddress();
+                if (raw.length == 4) {
+                    int b0 = raw[0] & 0xFF;
+                    int b1 = raw[1] & 0xFF;
+                    if (b0 == 0 || b0 == 127 || (b0 == 169 && b1 == 254)) {
+                        throw new IllegalArgumentException("Alamat IP OLT '" + trimmed + "' diblokir oleh kebijakan anti-SSRF.");
+                    }
+                    if (b0 == 172 && b1 >= 16 && b1 <= 31) {
+                        throw new IllegalArgumentException("Alamat IP OLT '" + trimmed + "' berada pada rentang bridge Docker internal (172.16.0.0/12) yang diblokir.");
+                    }
+                } else if (raw.length == 16 && (raw[0] & 0xFE) == 0xFC) {
+                    throw new IllegalArgumentException("Alamat IPv6 ULA '" + trimmed + "' tidak diizinkan.");
+                }
+            }
+        } catch (IllegalArgumentException iae) {
+            throw iae;
+        }
+    }
+
     private void updateEntityFromDto(OLT olt, OLTDto dto) {
+        validateOltTargetHost(dto.getIpAddress());
         olt.setCode(dto.getCode());
         olt.setName(dto.getName());
         olt.setIpAddress(dto.getIpAddress());

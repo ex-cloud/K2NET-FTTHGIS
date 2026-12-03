@@ -45,6 +45,13 @@ func (c *Client) Poll(deviceCode string, oids []string) *PollResult {
 		Timestamp:  time.Now(),
 	}
 
+	if err := ValidateSNMPTarget(c.target); err != nil {
+		result.Status = "DOWN"
+		result.Error = fmt.Errorf("blocked SNMP target: %w", err)
+		log.Printf("[%s] Blocked unsafe SNMP target %q: %v", deviceCode, c.target, err)
+		return result
+	}
+
 	params := &gosnmp.GoSNMP{
 		Target:    c.target,
 		Port:      c.port,

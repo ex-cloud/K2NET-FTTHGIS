@@ -61,6 +61,7 @@ public class SsoIdpHealthProbeService {
     static final String REDIS_LOCK_KEY = "lock:sso-idp-health-probe";
     private static final int PROBE_TIMEOUT_MS = 5000;
     private static final int MAX_REDIRECT_HOPS = 2;
+    private static final int MAX_PROBE_RESPONSE_BYTES = 1024 * 1024; // 1 MB cap (BUG-SEC-F5-06)
     private static final long CERT_WARNING_DAYS = 30L;
 
     private final OrganizationSsoConfigRepository ssoConfigRepository;
@@ -343,20 +344,49 @@ public class SsoIdpHealthProbeService {
                     .GET()
                     .build();
 
-            HttpResponse<String> response = noRedirectHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            int status = response.statusCode();
+            HttpResponse<java.io.InputStream> rawResponse = noRedirectHttpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            int status = rawResponse.statusCode();
+            String cappedBody;
+            try (java.io.InputStream in = rawResponse.body(); java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
+                if (in != null) {
+                    byte[] buf = new byte[4096];
+                    int read;
+                    int total = 0;
+                    while ((read = in.read(buf)) != -1) {
+                        int remaining = MAX_PROBE_RESPONSE_BYTES - total;
+                        if (remaining <= 0) break;
+                        int toWrite = Math.min(read, remaining);
+                        baos.write(buf, 0, toWrite);
+                        total += toWrite;
+                    }
+                }
+                cappedBody = baos.toString(StandardCharsets.UTF_8);
+            }
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                Optional<String> location = response.headers().firstValue("Location");
+                Optional<String> location = rawResponse.headers().firstValue("Location");
                 if (location.isEmpty() || location.get().isBlank() || hop == MAX_REDIRECT_HOPS) {
-                    return response;
+                    return wrapCappedResponse(rawResponse, cappedBody);
                 }
                 URI nextUri = current.resolve(location.get().trim());
                 current = urlSafetyValidator.validateAndResolve(nextUri.toString(), allowInternalKeycloak, internalHost);
                 continue;
             }
-            return response;
+            return wrapCappedResponse(rawResponse, cappedBody);
         }
         throw new IllegalStateException("Terlalu banyak redirect pada endpoint Identity Provider.");
+    }
+
+    private HttpResponse<String> wrapCappedResponse(HttpResponse<java.io.InputStream> raw, String body) {
+        return new HttpResponse<>() {
+            @Override public int statusCode() { return raw.statusCode(); }
+            @Override public HttpRequest request() { return raw.request(); }
+            @Override public Optional<HttpResponse<String>> previousResponse() { return Optional.empty(); }
+            @Override public java.net.http.HttpHeaders headers() { return raw.headers(); }
+            @Override public String body() { return body; }
+            @Override public Optional<javax.net.ssl.SSLSession> sslSession() { return raw.sslSession(); }
+            @Override public URI uri() { return raw.uri(); }
+            @Override public HttpClient.Version version() { return raw.version(); }
+        };
     }
 
     /**
@@ -559,19 +589,36 @@ public class SsoIdpHealthProbeService {
         if (url == null || url.isBlank()) {
             return url;
         }
-        String pub = (keycloakPublicUrl != null && !keycloakPublicUrl.isBlank())
-                ? keycloakPublicUrl.replaceAll("/+$", "")
-                : "https://auth-gis.kdua.net";
-        String internal = (keycloakInternalUrl != null && !keycloakInternalUrl.isBlank())
-                ? keycloakInternalUrl.replaceAll("/+$", "")
-                : "http://keycloak:8081";
-        if (url.startsWith(pub)) {
-            return internal + url.substring(pub.length());
+        try {
+            URI parsed = URI.create(url.trim());
+            String path = parsed.getRawPath();
+            // Strictly allow internal Keycloak mapping ONLY for public OIDC/SAML /realms/ paths (never /admin/ or host prefix spoofing — BUG-SEC-F5-06)
+            if (path == null || !path.startsWith("/realms/") || path.contains("..")) {
+                return url;
+            }
+            String pub = (keycloakPublicUrl != null && !keycloakPublicUrl.isBlank())
+                    ? keycloakPublicUrl.replaceAll("/+$", "")
+                    : "https://auth-gis.kdua.net";
+            URI pubUri = URI.create(pub);
+            boolean hostMatchesConfigured = parsed.getHost() != null
+                    && parsed.getHost().equalsIgnoreCase(pubUri.getHost())
+                    && "https".equalsIgnoreCase(parsed.getScheme())
+                    && (parsed.getPort() == pubUri.getPort());
+            boolean hostMatchesDefault = parsed.getHost() != null
+                    && "auth-gis.kdua.net".equalsIgnoreCase(parsed.getHost())
+                    && "https".equalsIgnoreCase(parsed.getScheme())
+                    && parsed.getPort() == -1;
+            if (!hostMatchesConfigured && !hostMatchesDefault) {
+                return url;
+            }
+            String internal = (keycloakInternalUrl != null && !keycloakInternalUrl.isBlank())
+                    ? keycloakInternalUrl.replaceAll("/+$", "")
+                    : "http://keycloak:8081";
+            String queryPart = parsed.getRawQuery() != null ? "?" + parsed.getRawQuery() : "";
+            return internal + path + queryPart;
+        } catch (Exception ignored) {
+            return url;
         }
-        if (url.startsWith("https://auth-gis.kdua.net")) {
-            return internal + url.substring("https://auth-gis.kdua.net".length());
-        }
-        return url;
     }
 
     private ExpiryAssessment assessExpiries(OrganizationSsoConfig config, LocalDateTime now) {

@@ -15,8 +15,9 @@ from app.models.schemas import (
     ModelCatalogItem,
     ActiveChatModelsResponse,
 )
-from app.api.dependencies import verify_gateway_and_tenant, TenantContext
+from app.api.dependencies import verify_gateway_and_tenant, require_platform_admin, TenantContext
 from app.core.config import settings
+from app.core.security import validate_safe_external_url
 from datetime import datetime
 from typing import Optional
 import time
@@ -415,12 +416,22 @@ async def list_provider_models(
 
     # ── 4. LOCAL OLLAMA ───────────────────────────────────────────────────────
     elif prov in ("ollama", "local"):
-        effective_base = base_url or settings.OLLAMA_BASE_URL
+        if base_url and base_url.strip():
+            require_platform_admin(tenant_ctx)
+            try:
+                effective_base = validate_safe_external_url(
+                    base_url,
+                    allowed_exact_base_urls=[settings.OLLAMA_BASE_URL],
+                )
+            except ValueError as ssrf_err:
+                raise HTTPException(status_code=400, detail=str(ssrf_err))
+        else:
+            effective_base = settings.OLLAMA_BASE_URL
         clean_base = effective_base.rstrip("/v1").rstrip("/")
         ollama_models = []
 
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
                 resp = await client.get(f"{clean_base}/api/tags")
                 if resp.status_code == 200:
                     detected_live = True
@@ -484,7 +495,9 @@ async def test_provider_connection(
     """
     Melakukan dry-run live test ke LLM Provider untuk memvalidasi API Key,
     mengukur response latency (ms), dan memastikan model tersedia.
+    Hanya Platform Administrator yang diizinkan menguji koneksi provider (BUG-SEC-F5-02).
     """
+    require_platform_admin(tenant_ctx)
     start_time = time.time()
     provider = req.provider.lower()
     api_key = req.api_key.strip() if req.api_key else ""
@@ -550,18 +563,29 @@ async def test_provider_connection(
 
         # ── 3. DEEPSEEK CLOUD / GROQ / CUSTOM OPENAI-COMPATIBLE ────────────────
         elif provider in ("deepseek", "custom"):
-            effective_key = api_key or settings.DEEPSEEK_API_KEY or os.getenv("DEEPSEEK_API_KEY")
-            effective_base = base_url or settings.DEEPSEEK_BASE_URL or "https://api.deepseek.com/v1"
+            default_deepseek_base = settings.DEEPSEEK_BASE_URL or "https://api.deepseek.com/v1"
+            is_custom_base = bool(base_url) and base_url.rstrip("/") != default_deepseek_base.rstrip("/")
+            if is_custom_base:
+                effective_base = validate_safe_external_url(
+                    base_url,
+                    allowed_exact_base_urls=[default_deepseek_base],
+                )
+                # NEVER forward server-side DEEPSEEK_API_KEY to a user-supplied custom base_url (BUG-SEC-F5-02)
+                effective_key = api_key
+            else:
+                effective_base = default_deepseek_base
+                effective_key = api_key or settings.DEEPSEEK_API_KEY or os.getenv("DEEPSEEK_API_KEY")
             target_model = model or settings.DEEPSEEK_CHAT_MODEL or "deepseek-chat"
 
-            if not effective_key and "localhost" not in effective_base and "127.0.0.1" not in effective_base:
-                raise ValueError("API Key untuk custom provider belum diisi.")
+            if not effective_key:
+                raise ValueError("API Key untuk custom provider wajib diisi.")
 
             from openai import AsyncOpenAI
             client = AsyncOpenAI(
-                api_key=effective_key or "sk-custom-probe",
+                api_key=effective_key,
                 base_url=effective_base,
                 timeout=12.0,
+                http_client=httpx.AsyncClient(timeout=12.0, follow_redirects=False),
             )
 
             res = await client.chat.completions.create(
@@ -582,11 +606,14 @@ async def test_provider_connection(
 
         # ── 4. LOCAL OLLAMA / ON-PREMISE ──────────────────────────────────────
         elif provider in ("ollama", "local"):
-            effective_base = base_url or settings.OLLAMA_BASE_URL
+            effective_base = validate_safe_external_url(
+                base_url or settings.OLLAMA_BASE_URL,
+                allowed_exact_base_urls=[settings.OLLAMA_BASE_URL],
+            )
             target_model = model or settings.OLLAMA_CHAT_MODEL
 
             clean_base = effective_base.rstrip("/v1").rstrip("/")
-            async with httpx.AsyncClient(timeout=4.0) as http_client:
+            async with httpx.AsyncClient(timeout=4.0, follow_redirects=False) as http_client:
                 tags_res = await http_client.get(f"{clean_base}/api/tags")
                 if tags_res.status_code != 200:
                     raise ValueError(f"HTTP {tags_res.status_code} dari Ollama endpoint.")

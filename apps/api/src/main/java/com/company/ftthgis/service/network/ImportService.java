@@ -28,6 +28,14 @@ import java.util.*;
 @Slf4j
 public class ImportService {
 
+    private static final int MAX_IMPORT_FEATURES = 5000;
+    private static final Set<Integer> ALLOWED_SRIDS = Set.of(
+            4326, 3857,
+            // Indonesia & regional UTM zones (South & North)
+            32746, 32747, 32748, 32749, 32750, 32751, 32752, 32753, 32754,
+            32646, 32647, 32648, 32649, 32650, 32651, 32652, 32653, 32654
+    );
+
     private final NetworkNodeRepository nodeRepository;
     private final ODPRepository odpRepository;
     private final ProjectRepository projectRepository;
@@ -55,7 +63,7 @@ public class ImportService {
         JsonNode root = objectMapper.readTree(inputStream);
         JsonNode features = root.get("features");
 
-        // Detect CRS if present
+        // Detect CRS if present and enforce strict SRID allowlist (BUG-SEC-F5-05)
         int sourceSrid = 4326; // Default
         if (root.has("crs")) {
             JsonNode crs = root.get("crs");
@@ -63,8 +71,14 @@ public class ImportService {
                 String crsName = crs.get("properties").get("name").asText();
                 if (crsName.contains("EPSG::")) {
                     try {
-                        sourceSrid = Integer.parseInt(crsName.split("EPSG::")[1]);
+                        int parsedSrid = Integer.parseInt(crsName.split("EPSG::")[1].trim());
+                        if (!ALLOWED_SRIDS.contains(parsedSrid)) {
+                            throw new IllegalArgumentException("Unsupported CRS SRID: EPSG:" + parsedSrid);
+                        }
+                        sourceSrid = parsedSrid;
                         log.info("Detected custom CRS: EPSG:{}", sourceSrid);
+                    } catch (IllegalArgumentException iae) {
+                        throw iae;
                     } catch (Exception e) {
                         log.warn("Failed to parse CRS name: {}", crsName);
                     }
@@ -74,6 +88,9 @@ public class ImportService {
 
         if (features == null || !features.isArray()) {
             throw new RuntimeException("Invalid GeoJSON: No 'features' array found");
+        }
+        if (features.size() > MAX_IMPORT_FEATURES) {
+            throw new IllegalArgumentException("GeoJSON exceeds maximum allowed feature count (" + MAX_IMPORT_FEATURES + ").");
         }
 
         List<ODP> newOdps = new ArrayList<>();
@@ -119,17 +136,20 @@ public class ImportService {
                 // Basic Logic: Map everything to ODP for now, or use a 'type' property from QGIS
                 String code = properties.has("code") ? properties.get("code").asText() : "IMPORT-" + UUID.randomUUID().toString().substring(0, 8);
                 
-                // 1. Check for existing code in THIS project to avoid duplicates
+                // 1. Check for existing code — NEVER overwrite or delete assets belonging to another project/tenant (BUG-SEC-F5-05)
                 String resolution = resolutions.getOrDefault(code, "SKIP");
                 
                 Optional<NetworkNode> existingNode = nodeRepository.findByCode(code);
                 if (existingNode.isPresent()) {
-                    if ("OVERWRITE".equalsIgnoreCase(resolution)) {
-                        log.info("Overwriting existing asset: {}", code);
-                        // Delete existing to replace (or update)
-                        // Simple way: delete and let new one be saved
-                        nodeRepository.delete(existingNode.get());
+                    NetworkNode existing = existingNode.get();
+                    boolean sameProject = existing.getProject() != null && projectId.equals(existing.getProject().getId());
+                    if ("OVERWRITE".equalsIgnoreCase(resolution) && sameProject) {
+                        log.info("Overwriting existing asset within project {}: {}", projectId, code);
+                        nodeRepository.delete(existing);
                     } else {
+                        if (!sameProject && "OVERWRITE".equalsIgnoreCase(resolution)) {
+                            log.warn("Blocked cross-project/cross-tenant OVERWRITE attempt for code '{}' targeting project {}", code, projectId);
+                        }
                         nodesIgnored++;
                         continue;
                     }
@@ -139,6 +159,9 @@ public class ImportService {
                 odp.setCode(code);
                 odp.setGeom(point);
                 odp.setProject(project);
+                if (project.getOrganization() != null) {
+                    odp.setOrganization(project.getOrganization());
+                }
                 odp.setStatus("UP");
                 odp.setHealthStatus("GOOD");
                 
@@ -171,6 +194,9 @@ public class ImportService {
         if (features == null || !features.isArray()) {
             throw new RuntimeException("Invalid GeoJSON: No 'features' array found");
         }
+        if (features.size() > MAX_IMPORT_FEATURES) {
+            throw new IllegalArgumentException("GeoJSON exceeds maximum allowed feature count (" + MAX_IMPORT_FEATURES + ").");
+        }
 
         List<ImportConflictDto> conflicts = new ArrayList<>();
         int validCount = 0;
@@ -183,18 +209,30 @@ public class ImportService {
             String code = properties.has("code") ? properties.get("code").asText() : null;
             if (code == null) continue;
 
-            // 1. Check for Duplicate Code
+            // 1. Check for Duplicate Code without leaking other project/tenant metadata (BUG-SEC-F5-05)
             Optional<NetworkNode> existingNode = nodeRepository.findByCode(code);
             if (existingNode.isPresent()) {
                 NetworkNode node = existingNode.get();
-                conflicts.add(ImportConflictDto.builder()
-                        .code(code)
-                        .type(node.getClass().getSimpleName())
-                        .conflictType("DUPLICATE_CODE")
-                        .message("Asset with code " + code + " already exists in system.")
-                        .existingData(Map.of("status", node.getStatus(), "projectId", node.getProject().getId()))
-                        .newData(Map.of("code", code))
-                        .build());
+                boolean sameProject = node.getProject() != null && projectId.equals(node.getProject().getId());
+                if (sameProject) {
+                    conflicts.add(ImportConflictDto.builder()
+                            .code(code)
+                            .type(node.getClass().getSimpleName())
+                            .conflictType("DUPLICATE_CODE")
+                            .message("Asset with code " + code + " already exists in this project.")
+                            .existingData(Map.of("status", node.getStatus(), "projectId", projectId))
+                            .newData(Map.of("code", code))
+                            .build());
+                } else {
+                    conflicts.add(ImportConflictDto.builder()
+                            .code(code)
+                            .type("RESERVED")
+                            .conflictType("CODE_UNAVAILABLE")
+                            .message("Asset code " + code + " is already in use and cannot be overwritten.")
+                            .existingData(Map.of())
+                            .newData(Map.of("code", code))
+                            .build());
+                }
                 continue;
             }
 
