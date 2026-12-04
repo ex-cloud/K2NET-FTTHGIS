@@ -10,6 +10,7 @@ import com.company.ftthgis.domain.tenant.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -89,8 +90,9 @@ class TenantPackageSubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("orderPackage should calculate invoice, activate subscription, and evict Redis cache")
+    @DisplayName("orderPackage in explicit sandbox mode should calculate invoice, activate subscription, and evict Redis cache")
     void testOrderPackageSuccess() {
+        ReflectionTestUtils.setField(subscriptionService, "allowInstantSandboxActivation", true);
         OrderPackageRequest request = OrderPackageRequest.builder()
                 .packageId(pkg.getId())
                 .paymentMethod("XENDIT_QRIS")

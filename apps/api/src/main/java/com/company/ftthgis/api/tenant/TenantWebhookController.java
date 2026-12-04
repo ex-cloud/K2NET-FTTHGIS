@@ -2,6 +2,7 @@ package com.company.ftthgis.api.tenant;
 
 import com.company.ftthgis.api.tenant.dto.*;
 import com.company.ftthgis.config.security.RequireSudoMode;
+import com.company.ftthgis.config.tenant.LicenseCheck;
 import com.company.ftthgis.service.tenantapi.TenantWebhookService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/organizations/{idOrSlug}/developer/webhooks")
+@LicenseCheck(feature = "api")
 @RequiredArgsConstructor
 @Slf4j
 public class TenantWebhookController {

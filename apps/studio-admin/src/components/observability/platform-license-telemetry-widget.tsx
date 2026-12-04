@@ -337,7 +337,14 @@ export function PlatformLicenseTelemetryWidget() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => window.open("http://100.110.205.109:3002/d/ftth-saas-licenses-overview", "_blank")}
+            onClick={() => {
+              const grafanaBase = import.meta.env.VITE_GRAFANA_URL as string | undefined;
+              if (grafanaBase && grafanaBase.startsWith("https://")) {
+                window.open(`${grafanaBase.replace(/\/$/, "")}/d/ftth-saas-licenses-overview`, "_blank", "noopener,noreferrer");
+              } else {
+                router.push("/observability/overview");
+              }
+            }}
             className="h-7 px-2.5 text-xs font-medium gap-1.5"
           >
             <ExternalLink className="h-3.5 w-3.5" />

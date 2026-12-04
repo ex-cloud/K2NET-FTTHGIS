@@ -25,7 +25,7 @@ public class OrganizationSubscriptionController {
     }
 
     @PostMapping("/upgrade")
-    @PreAuthorize("hasAuthority('system.organizations.update') or hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#slug) and hasAuthority('organizations.update'))")
+    @PreAuthorize("hasAuthority('system.organizations.update') or hasAuthority('system.organizations.manage') or hasAuthority('system.billing.manage')")
     public ResponseEntity<SubscriptionSummaryResponse> upgradePlan(
             @PathVariable String slug,
             @RequestBody PlanUpgradeRequest request) {
@@ -33,7 +33,7 @@ public class OrganizationSubscriptionController {
     }
 
     @PostMapping("/downgrade")
-    @PreAuthorize("hasAuthority('system.organizations.update') or hasAuthority('system.organizations.manage') or (@tenantSecurity.isOwner(#slug) and hasAuthority('organizations.update'))")
+    @PreAuthorize("hasAuthority('system.organizations.update') or hasAuthority('system.organizations.manage') or hasAuthority('system.billing.manage')")
     public ResponseEntity<Map<String, Object>> downgradePlan(
             @PathVariable String slug,
             @RequestBody PlanDowngradeRequest request) {

@@ -75,13 +75,22 @@ public class PaymentControllerTest {
         String webhookKey = "my-secret-key-123456";
         ReflectionTestUtils.setField(paymentController, "webhookKey", webhookKey);
 
-        String payload = "{\"external_id\":\"test-org:premium-plan:uuid-123\",\"status\":\"PAID\"}";
+        String externalId = "test-org:premium-plan:uuid-123";
+        String payload = "{\"external_id\":\"" + externalId + "\",\"status\":\"PAID\"}";
         String signature = calculateHmac(payload, webhookKey);
 
+        com.company.ftthgis.domain.tenant.entity.PaymentTransaction pendingTx =
+                com.company.ftthgis.domain.tenant.entity.PaymentTransaction.builder()
+                        .externalId(externalId)
+                        .orgSlug("test-org")
+                        .planName("premium-plan")
+                        .status("PENDING")
+                        .build();
+        when(paymentTransactionRepository.findByExternalId(externalId)).thenReturn(java.util.Optional.of(pendingTx));
         when(organizationService.upgradeSubscription("test-org", "premium-plan")).thenReturn(true);
 
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", signature))
@@ -98,13 +107,22 @@ public class PaymentControllerTest {
         String webhookKey = "my-secret-key-123456";
         ReflectionTestUtils.setField(paymentController, "webhookKey", webhookKey);
 
-        String payload = "{\"external_id\":\"test-org:premium-plan:uuid-123\",\"status\":\"COMPLETED\"}";
+        String externalId = "test-org:premium-plan:uuid-123";
+        String payload = "{\"external_id\":\"" + externalId + "\",\"status\":\"COMPLETED\"}";
         String signature = calculateHmac(payload, webhookKey);
 
+        com.company.ftthgis.domain.tenant.entity.PaymentTransaction pendingTx =
+                com.company.ftthgis.domain.tenant.entity.PaymentTransaction.builder()
+                        .externalId(externalId)
+                        .orgSlug("test-org")
+                        .planName("premium-plan")
+                        .status("PENDING")
+                        .build();
+        when(paymentTransactionRepository.findByExternalId(externalId)).thenReturn(java.util.Optional.of(pendingTx));
         when(organizationService.upgradeSubscription("test-org", "premium-plan")).thenReturn(false);
 
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", signature))
@@ -123,7 +141,7 @@ public class PaymentControllerTest {
         String invalidSignature = "wrongsignature1234567890";
 
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", invalidSignature))
@@ -141,7 +159,7 @@ public class PaymentControllerTest {
         String payload = "{\"external_id\":\"test-org:premium-plan:uuid-123\",\"status\":\"PAID\"}";
 
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isUnauthorized());
@@ -150,42 +168,34 @@ public class PaymentControllerTest {
     }
 
     @Test
-    public void testCallbackBypassModeWithPlaceholderKey() throws Exception {
-        // Arrange
+    public void testCallbackFailClosedWithPlaceholderKey() throws Exception {
+        // Arrange — BUG-SEC-F6-02: Placeholder webhook key must FAIL CLOSED (401)
         String placeholderKey = "CHANGE_ME_TO_A_STRONG_RANDOM_TOKEN";
         ReflectionTestUtils.setField(paymentController, "webhookKey", placeholderKey);
 
         String payload = "{\"external_id\":\"test-org:premium-plan:uuid-123\",\"status\":\"PAID\"}";
 
-        when(organizationService.upgradeSubscription("test-org", "premium-plan")).thenReturn(true);
-
-        // Act & Assert (Should pass even without X-Signature since key is placeholder)
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("success"));
+                .andExpect(status().isUnauthorized());
 
-        verify(organizationService, times(1)).upgradeSubscription("test-org", "premium-plan");
+        verify(organizationService, never()).upgradeSubscription(anyString(), anyString());
     }
 
     @Test
-    public void testCallbackBypassModeWithNullKey() throws Exception {
-        // Arrange
+    public void testCallbackFailClosedWithNullKey() throws Exception {
+        // Arrange — BUG-SEC-F6-02: Null webhook key must FAIL CLOSED (401)
         ReflectionTestUtils.setField(paymentController, "webhookKey", null);
 
         String payload = "{\"external_id\":\"test-org:premium-plan:uuid-123\",\"status\":\"SETTLED\"}";
 
-        when(organizationService.upgradeSubscription("test-org", "premium-plan")).thenReturn(true);
-
-        // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("success"));
+                .andExpect(status().isUnauthorized());
 
-        verify(organizationService, times(1)).upgradeSubscription("test-org", "premium-plan");
+        verify(organizationService, never()).upgradeSubscription(anyString(), anyString());
     }
 
     @Test
@@ -194,11 +204,21 @@ public class PaymentControllerTest {
         String webhookKey = "my-secret-key-123456";
         ReflectionTestUtils.setField(paymentController, "webhookKey", webhookKey);
 
-        String payload = "{\"external_id\":\"test-org:premium-plan:uuid-123\",\"status\":\"PENDING\"}";
+        String externalId = "test-org:premium-plan:uuid-123";
+        String payload = "{\"external_id\":\"" + externalId + "\",\"status\":\"PENDING\"}";
         String signature = calculateHmac(payload, webhookKey);
 
+        com.company.ftthgis.domain.tenant.entity.PaymentTransaction pendingTx =
+                com.company.ftthgis.domain.tenant.entity.PaymentTransaction.builder()
+                        .externalId(externalId)
+                        .orgSlug("test-org")
+                        .planName("premium-plan")
+                        .status("PENDING")
+                        .build();
+        when(paymentTransactionRepository.findByExternalId(externalId)).thenReturn(java.util.Optional.of(pendingTx));
+
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", signature))
@@ -210,21 +230,22 @@ public class PaymentControllerTest {
     }
 
     @Test
-    public void testCallbackInvalidExternalIdFormat() throws Exception {
-        // Arrange
+    public void testCallbackUnknownExternalIdRejected() throws Exception {
+        // Arrange — BUG-SEC-F6-02: Unknown external_id not initiated by backend must be rejected (404)
         String webhookKey = "my-secret-key-123456";
         ReflectionTestUtils.setField(paymentController, "webhookKey", webhookKey);
 
         String payload = "{\"external_id\":\"invalid-id-no-colons\",\"status\":\"PAID\"}";
         String signature = calculateHmac(payload, webhookKey);
 
+        when(paymentTransactionRepository.findByExternalId("invalid-id-no-colons")).thenReturn(java.util.Optional.empty());
+
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", signature))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("ignored"));
+                .andExpect(status().isNotFound());
 
         verify(organizationService, never()).upgradeSubscription(anyString(), anyString());
     }
@@ -235,13 +256,23 @@ public class PaymentControllerTest {
         String webhookKey = "my-secret-key-123456";
         ReflectionTestUtils.setField(paymentController, "webhookKey", webhookKey);
 
-        String payload = "{\"external_id\":\"org-corp:ENTERPRISE:tx-789\",\"status\":\"PAID\",\"payment_method\":\"XENDIT_VA\",\"payment_channel\":\"BCA\",\"amount\":\"4900000\"}";
+        String externalId = "org-corp:ENTERPRISE:tx-789";
+        String payload = "{\"external_id\":\"" + externalId + "\",\"status\":\"PAID\",\"payment_method\":\"XENDIT_VA\",\"payment_channel\":\"BCA\",\"amount\":\"4900000\"}";
         String signature = calculateHmac(payload, webhookKey);
 
+        com.company.ftthgis.domain.tenant.entity.PaymentTransaction pendingTx =
+                com.company.ftthgis.domain.tenant.entity.PaymentTransaction.builder()
+                        .externalId(externalId)
+                        .orgSlug("org-corp")
+                        .planName("ENTERPRISE")
+                        .amount(new java.math.BigDecimal("4900000"))
+                        .status("PENDING")
+                        .build();
+        when(paymentTransactionRepository.findByExternalId(externalId)).thenReturn(java.util.Optional.of(pendingTx));
         when(organizationService.upgradeSubscription("org-corp", "ENTERPRISE")).thenReturn(true);
 
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", signature))
@@ -254,7 +285,7 @@ public class PaymentControllerTest {
                 eq("XENDIT_VA"),
                 eq("BCA"),
                 eq(new java.math.BigDecimal("4900000")),
-                eq("org-corp:ENTERPRISE:tx-789")
+                eq(externalId)
         );
     }
 
@@ -278,7 +309,7 @@ public class PaymentControllerTest {
                 .thenReturn(java.util.Optional.of(existingTx));
 
         // Act & Assert
-        mockMvc.perform(post("/api/payments/callback")
+        mockMvc.perform(post("/api/v1/payments/callback")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload)
                         .header("X-Signature", signature))

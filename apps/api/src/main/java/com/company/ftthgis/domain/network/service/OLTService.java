@@ -99,10 +99,12 @@ public class OLTService {
             throw new RuntimeException("OLT with code " + dto.getCode() + " already exists");
         }
 
-        // --- Hardware OLT Capacity Enforcement ---
+        // --- Hardware OLT Capacity Enforcement (Pessimistic Lock Anti-TOCTOU — BUG-SEC-F6-08) ---
         UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId != null && projectQuotaService != null && organizationRepository != null) {
-            organizationRepository.findById(orgId).ifPresent(projectQuotaService::assertCanCreateOlt);
+            organizationRepository.findByIdForUpdate(orgId)
+                    .or(() -> organizationRepository.findById(orgId))
+                    .ifPresent(projectQuotaService::assertCanCreateOlt);
         }
 
         // --- ABAC: Geofencing Check ---

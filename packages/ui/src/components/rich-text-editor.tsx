@@ -110,7 +110,14 @@ export function RichTextEditor({
       }),
       TipTapLink.configure({
         openOnClick: false,
+        protocols: ["http", "https", "mailto"],
+        isAllowedUri: (url, ctx) => {
+          if (!ctx.defaultValidate(url)) return false;
+          const lower = url.trim().toLowerCase();
+          return lower.startsWith("https://") || lower.startsWith("http://") || lower.startsWith("mailto:");
+        },
         HTMLAttributes: {
+          rel: "noopener noreferrer nofollow",
           class: "text-foreground underline decoration-muted-foreground/60 hover:decoration-foreground cursor-pointer font-medium",
         },
       }),
@@ -122,7 +129,7 @@ export function RichTextEditor({
         },
       }),
       Markdown.configure({
-        html: true,
+        html: false,
         tightLists: true,
         bulletListMarker: "-",
         linkify: true,
@@ -224,10 +231,18 @@ export function RichTextEditor({
 
   const handleApplyLink = useCallback(() => {
     if (!editor) return;
-    if (!linkUrl.trim()) {
+    const trimmed = linkUrl.trim();
+    if (!trimmed) {
       editor.chain().focus().extendMarkRange("link").unsetLink().run();
     } else {
-      const formatted = linkUrl.trim().startsWith("http") ? linkUrl.trim() : `https://${linkUrl.trim()}`;
+      const lower = trimmed.toLowerCase();
+      if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
+        setIsLinkOpen(false);
+        return;
+      }
+      const formatted = lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("mailto:")
+        ? trimmed
+        : `https://${trimmed}`;
       editor.chain().focus().extendMarkRange("link").setLink({ href: formatted }).run();
     }
     setIsLinkOpen(false);

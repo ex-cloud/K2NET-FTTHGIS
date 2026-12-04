@@ -84,8 +84,14 @@ public class LicenseEnforcementAspect {
         if (check != null && check.feature() != null && !check.feature().isBlank()) {
             boolean isSafeMethod = SAFE_HTTP_METHODS.contains(method);
             if (!check.allowReadOnlyQueries() || !isSafeMethod) {
-                UUID orgId = resolveOrganizationId(request);
-                if (orgId != null) {
+                if (!isPlatformAdminCaller()) {
+                    UUID orgId = resolveOrganizationId(request);
+                    if (orgId == null) {
+                        log.warn("🛡️ LICENSE GUARD: Blocked {} on '{}' — unresolved tenant organization context (fail-closed BUG-SEC-F6-08)", method, uri);
+                        throw new AccessDeniedException(
+                                "Identitas organisasi tenant tidak terverifikasi untuk mengakses fitur berlisensi ini."
+                        );
+                    }
                     enforceFeatureEntitlement(check.feature(), orgId, uri);
                 }
             }
@@ -175,20 +181,27 @@ public class LicenseEnforcementAspect {
         return null;
     }
 
+    private boolean isPlatformAdminCaller() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getAuthorities() == null) {
+            return false;
+        }
+        return auth.getAuthorities().stream().anyMatch(a -> {
+            String name = a.getAuthority();
+            return "ROLE_SUPER_ADMIN".equalsIgnoreCase(name)
+                    || "system.organizations.manage".equalsIgnoreCase(name)
+                    || "system.organizations.webhooks.manage".equalsIgnoreCase(name);
+        });
+    }
+
     private UUID resolveOrganizationId(HttpServletRequest request) {
+        // 1. Authoritative verified OrganizationContext populated from JWT/membership
         UUID orgId = OrganizationContext.getOrganizationId();
-        if (orgId != null) {
+        if (orgId != null && !"00000000-0000-0000-0000-000000000000".equals(orgId.toString())) {
             return orgId;
         }
 
-        String tenantHeader = request.getHeader("X-Tenant-ID");
-        if (tenantHeader != null && !tenantHeader.isBlank()) {
-            try {
-                return UUID.fromString(tenantHeader.trim());
-            } catch (IllegalArgumentException ignored) {}
-        }
-
-        // URI Path resolver: /api/v1/organizations/{slug}/...
+        // 2. Authoritative URI target org on /api/v1/organizations/{idOrSlug}/... (prevents X-Tenant-ID spoofing)
         String uri = request.getRequestURI();
         if (uri != null && uri.contains("/api/v1/organizations/")) {
             String[] segments = uri.split("/");
@@ -206,6 +219,15 @@ public class LicenseEnforcementAspect {
                     }
                 }
             }
+        }
+
+        // 3. Fallback X-Tenant-ID (hanya jika tidak ada path target & bukan dummy zero UUID)
+        String tenantHeader = request.getHeader("X-Tenant-ID");
+        if (tenantHeader != null && !tenantHeader.isBlank()
+                && !"00000000-0000-0000-0000-000000000000".equals(tenantHeader.trim())) {
+            try {
+                return UUID.fromString(tenantHeader.trim());
+            } catch (IllegalArgumentException ignored) {}
         }
 
         return null;

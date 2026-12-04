@@ -193,7 +193,7 @@ public class TenantLicenseController {
     // ── Internal Helpers ────────────────────────────────────────────────────
 
     private UUID resolveCurrentOrganizationId() {
-        // 1. Sesi Impersonasi aktif (AuditContext)
+        // 1. Sesi Impersonasi aktif (AuditContext — sudah terverifikasi HMAC & DB oleh ImpersonationContextFilter)
         if (com.company.ftthgis.config.tenant.AuditContext.isImpersonating()) {
             com.company.ftthgis.config.tenant.AuditContext.ImpersonationInfo info =
                     com.company.ftthgis.config.tenant.AuditContext.getImpersonation();
@@ -203,92 +203,15 @@ public class TenantLicenseController {
             }
         }
 
-        org.springframework.web.context.request.RequestAttributes attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-        if (attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servletAttributes) {
-            jakarta.servlet.http.HttpServletRequest req = servletAttributes.getRequest();
-
-            // 2. Periksa header X-Tenant-Slug atau query parameter slug / tenant
-            String slugHeader = req.getHeader("X-Tenant-Slug");
-            if (slugHeader == null || slugHeader.isBlank()) {
-                slugHeader = req.getParameter("slug");
-            }
-            if (slugHeader == null || slugHeader.isBlank()) {
-                slugHeader = req.getParameter("tenant");
-            }
-            if (slugHeader != null && !slugHeader.isBlank()) {
-                String cleanSlug = slugHeader.trim().toLowerCase();
-                var orgBySlug = organizationRepository.findBySlug(cleanSlug);
-                if (orgBySlug.isPresent()) {
-                    UUID id = orgBySlug.get().getId();
-                    OrganizationContext.setOrganizationId(id);
-                    return id;
-                }
-            }
-
-            // 3. Periksa Host / X-Forwarded-Host subdomain (misal dctvdcwnlqnijogkoqwn-gis.kdua.net)
-            String host = req.getHeader("X-Forwarded-Host");
-            if (host == null || host.isBlank()) {
-                host = req.getHeader("Host");
-            }
-            if (host != null && !host.isBlank()) {
-                String sub = host.split(":")[0];
-                String candidateSlug = null;
-                if (sub.endsWith(".kdua.net")) {
-                    String first = sub.split("\\.")[0].toLowerCase();
-                    if (first.endsWith("-gis")) {
-                        candidateSlug = first.substring(0, first.length() - 4);
-                    } else if (!first.equals("system-gis")
-                            && !first.equals("api-gis")
-                            && !first.equals("auth-gis")
-                            && !first.equals("gis")) {
-                        candidateSlug = first;
-                    }
-                } else if (sub.contains("-gis.kdua.net")) {
-                    candidateSlug = sub.split("-gis")[0];
-                } else if (sub.contains(".gis.kdua.net")) {
-                    candidateSlug = sub.split("\\.")[0];
-                }
-                if (candidateSlug != null && ("ops".equalsIgnoreCase(candidateSlug) || !RandomSlugGenerator.isReservedKeyword(candidateSlug))) {
-                    var orgByHost = organizationRepository.findBySlug(candidateSlug.trim().toLowerCase());
-                    if (orgByHost.isPresent()) {
-                        UUID id = orgByHost.get().getId();
-                        OrganizationContext.setOrganizationId(id);
-                        return id;
-                    }
-                }
-            }
-
-            // 4. Periksa header X-Tenant-ID (abaikan dummy zero UUID dari Kong)
-            String tenantHeader = req.getHeader("X-Tenant-ID");
-            if (tenantHeader != null && !tenantHeader.isBlank()) {
-                String cleanHeader = tenantHeader.trim();
-                if (!"00000000-0000-0000-0000-000000000000".equals(cleanHeader)) {
-                    try {
-                        UUID resolved = UUID.fromString(cleanHeader);
-                        OrganizationContext.setOrganizationId(resolved);
-                        return resolved;
-                    } catch (IllegalArgumentException ignored) {
-                        if (!com.company.ftthgis.config.tenant.KeycloakService.TENANT_SHARED_REALM.equalsIgnoreCase(cleanHeader)) {
-                            var orgOpt = organizationRepository.findBySlug(cleanHeader)
-                                    .or(() -> organizationRepository.findFirstByRealmKey(cleanHeader));
-                            if (orgOpt.isPresent()) {
-                                UUID id = orgOpt.get().getId();
-                                OrganizationContext.setOrganizationId(id);
-                                return id;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Periksa konteks ThreadLocal OrganizationContext yang sudah valid
+        // 2. Konteks ThreadLocal OrganizationContext yang sudah terverifikasi oleh TenantFilter/JwtAuthenticationFilter
+        // 🛡️ BUG-SEC-F6-04: Dilarang mempercayai header/query mentah klien (X-Tenant-Slug, ?slug=, ?tenant=, X-Forwarded-Host)
+        // karena membuka celah Cross-Tenant BOLA pada /api/v1/tenant/license/**.
         UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId != null && !"00000000-0000-0000-0000-000000000000".equals(orgId.toString())) {
             return orgId;
         }
 
-        // 6. Token JWT Claims & Realm Issuer
+        // 3. Token JWT Claims & Realm Issuer terotentikasi
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
             String orgIdClaim = jwt.getClaimAsString("organization_id");

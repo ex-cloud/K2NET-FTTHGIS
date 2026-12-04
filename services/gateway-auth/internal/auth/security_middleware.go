@@ -3,12 +3,29 @@ package auth
 import (
 	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+var validHostRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
+func isLocalhostOriginAllowed() bool {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_LOCALHOST_ORIGINS")), "true") {
+		return true
+	}
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("ENV")))
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	ginMode := strings.ToLower(strings.TrimSpace(os.Getenv("GIN_MODE")))
+	if env == "production" || appEnv == "production" || ginMode == "release" {
+		return false
+	}
+	return true
+}
 
 // SecurityHeadersAndCSRFMiddleware hardens all /api/v1/auth/* responses against
 // browser caching, MIME sniffing, clickjacking, and cross-site HTML form CSRF attacks.
@@ -57,26 +74,44 @@ func isTrustedOrigin(rawOrigin, requestHost string, forwardedHost ...string) boo
 	if err != nil || parsed.Host == "" {
 		return false
 	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return false
+	}
 	originHost := strings.ToLower(parsed.Hostname())
 
-	// 1. All legitimate production K2NET domains and wildcard subdomains (*.kdua.net)
+	// 1. All legitimate production K2NET domains and wildcard subdomains (*.kdua.net) — require HTTPS in production
 	if originHost == "kdua.net" || strings.HasSuffix(originHost, ".kdua.net") {
+		if !isLocalhostOriginAllowed() && scheme != "https" {
+			return false
+		}
 		return true
 	}
 
-	// 2. Local development environments
+	// 2. Local development environments (disabled in production — BUG-SEC-F6-09)
 	if originHost == "localhost" || originHost == "127.0.0.1" {
-		return true
+		return isLocalhostOriginAllowed()
 	}
 
-	// 3. Match against request Host or X-Forwarded-Host (for custom tenant domains)
-	reqHostname := strings.ToLower(strings.Split(requestHost, ":")[0])
-	if originHost == reqHostname {
+	// 3. Match against request Host or validated X-Forwarded-Host (for verified custom tenant domains)
+	reqHostname := strings.ToLower(strings.Split(strings.TrimSpace(requestHost), ":")[0])
+	if reqHostname != "" && originHost == reqHostname && validHostRegex.MatchString(reqHostname) {
+		if !isLocalhostOriginAllowed() && scheme != "https" {
+			return false
+		}
 		return true
 	}
 	for _, f := range forwardedHost {
-		fHost := strings.ToLower(strings.Split(strings.TrimSpace(f), ":")[0])
-		if fHost != "" && originHost == fHost {
+		// Reject comma-separated spoofed X-Forwarded-Host chains; only accept single strict FQDN
+		raw := strings.TrimSpace(f)
+		if raw == "" || strings.Contains(raw, ",") || strings.ContainsAny(raw, " \t\r\n") {
+			continue
+		}
+		fHost := strings.ToLower(strings.Split(raw, ":")[0])
+		if fHost != "" && validHostRegex.MatchString(fHost) && originHost == fHost {
+			if !isLocalhostOriginAllowed() && scheme != "https" {
+				return false
+			}
 			return true
 		}
 	}

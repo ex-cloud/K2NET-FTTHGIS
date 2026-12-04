@@ -222,11 +222,27 @@ public class ProjectQuotaService {
     }
 
     /**
+     * Memperoleh PESSIMISTIC_WRITE row-lock pada tabel organizations sebelum pengecekan kuota
+     * untuk mencegah TOCTOU race condition dari permintaan paralel (BUG-SEC-F6-08).
+     */
+    private void lockOrganizationForQuota(Organization org) {
+        if (org == null || org.getId() == null || entityManager == null) {
+            return;
+        }
+        try {
+            entityManager.find(Organization.class, org.getId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        } catch (Exception ex) {
+            log.debug("Row lock skipped for org {} (non-transactional or unit test context): {}", org.getId(), ex.getMessage());
+        }
+    }
+
+    /**
      * Validasi apakah organisasi diizinkan membuat / mengaktifkan proyek baru
      * Melempar QuotaExceededException (HTTP 409) jika kuota penuh.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public void assertCanActivate(Organization org) {
+        lockOrganizationForQuota(org);
         int effectiveMax = getEffectiveMaxProjects(org);
         long currentActive = getUsedActiveProjects(org.getId());
 
@@ -244,12 +260,13 @@ public class ProjectQuotaService {
     }
 
     /**
-     * Validasi alokasi ODP baru (saat promosi zona dari PLANNING ke CONSTRUCTION/LIVE)
+     * Validasi alokasi ODP baru (saat promosi zona dari PLANNING ke CONSTRUCTION/LIVE atau pembuatan ODP)
      * Melempar QuotaExceededException jika kuota ODP terlampaui.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public void assertCanAllocateOdps(Organization org, int additionalOdps) {
         if (additionalOdps <= 0) return;
+        lockOrganizationForQuota(org);
         int effectiveMax = getEffectiveMaxOdps(org);
         long currentUsed = getUsedBillableOdps(org.getId());
         long projectedUsed = currentUsed + additionalOdps;
@@ -272,8 +289,9 @@ public class ProjectQuotaService {
      * Validasi apakah organisasi diizinkan mengarsipkan proyek
      * Melempar QuotaExceededException (HTTP 409) jika slot arsip penuh.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public void assertCanArchive(Organization org) {
+        lockOrganizationForQuota(org);
         int maxArchived = getEffectiveMaxArchived(org);
         long currentArchived = getUsedArchivedProjects(org.getId());
 
@@ -335,9 +353,10 @@ public class ProjectQuotaService {
      * Validasi pendaftaran OLT baru (Hardware Capacity Check)
      * Melempar QuotaExceededException jika kuota OLT telah tercapai.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public void assertCanCreateOlt(Organization org) {
         if (org == null) return;
+        lockOrganizationForQuota(org);
         int effectiveMax = getEffectiveMaxOlts(org);
         long currentUsed = getUsedOlts(org.getId());
 

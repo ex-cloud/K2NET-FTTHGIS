@@ -261,7 +261,7 @@ public class OrganizationSubscriptionService {
 
         auditLoggingService.logSuspiciousActivity(
                 org.getId(),
-                "super_admin",
+                resolveCurrentActor(),
                 "127.0.0.1",
                 "PLAN_UPGRADE_EXECUTED",
                 "Upgraded to " + targetPlan.getName() + " (" + org.getPlanCycle() + "). DirectOverride=" + request.isDirectOverride() + ". Notes=" + request.getNotes()
@@ -324,7 +324,7 @@ public class OrganizationSubscriptionService {
 
         auditLoggingService.logSuspiciousActivity(
                 org.getId(),
-                "super_admin",
+                resolveCurrentActor(),
                 "127.0.0.1",
                 "PLAN_DOWNGRADE_FORCED",
                 "Downgraded to " + targetPlan.getName() + ". OverQuota=" + willBeOverQuota + ". Reason=" + request.getReason()
@@ -389,6 +389,15 @@ public class OrganizationSubscriptionService {
      */
     @Transactional
     public SubscriptionSummaryResponse applyEmergencyBooster(String slug, EmergencyBoosterRequest request) {
+        if (request.getBoosterOlts() < 0 || request.getBoosterOdps() < 0) {
+            throw new IllegalArgumentException("Nilai booster OLT dan ODP tidak boleh negatif.");
+        }
+        if (request.getBoosterOlts() == 0 && request.getBoosterOdps() == 0) {
+            throw new IllegalArgumentException("Minimal salah satu booster OLT atau ODP harus bernilai positif.");
+        }
+        if (request.getDurationDays() < 0 || request.getDurationDays() > 365) {
+            throw new IllegalArgumentException("Durasi booster harus berada di antara 1 hingga 365 hari.");
+        }
         Organization org = getOrg(slug);
         int durationDays = request.getDurationDays() > 0 ? request.getDurationDays() : 30;
 
@@ -413,7 +422,7 @@ public class OrganizationSubscriptionService {
 
         auditLoggingService.logSuspiciousActivity(
                 org.getId(),
-                "super_admin",
+                resolveCurrentActor(),
                 "127.0.0.1",
                 "EMERGENCY_BOOSTER_APPLIED",
                 "+" + request.getBoosterOlts() + " OLTs, +" + request.getBoosterOdps() + " ODPs for " + durationDays + " days. Reason: " + request.getReason()
@@ -427,6 +436,9 @@ public class OrganizationSubscriptionService {
      */
     @Transactional
     public SubscriptionSummaryResponse extendTrial(String slug, TrialExtendRequest request) {
+        if (request.getAdditionalDays() < 0 || request.getAdditionalDays() > 365) {
+            throw new IllegalArgumentException("Tambahan hari trial harus di antara 1 hingga 365 hari.");
+        }
         Organization org = getOrg(slug);
         int days = request.getAdditionalDays() > 0 ? request.getAdditionalDays() : 7;
 
@@ -443,7 +455,7 @@ public class OrganizationSubscriptionService {
 
         auditLoggingService.logSuspiciousActivity(
                 org.getId(),
-                "super_admin",
+                resolveCurrentActor(),
                 "127.0.0.1",
                 "TRIAL_EXTENDED",
                 "Extended by " + days + " days. Reason: " + request.getReason()
@@ -475,7 +487,7 @@ public class OrganizationSubscriptionService {
 
         auditLoggingService.logSuspiciousActivity(
                 org.getId(),
-                "super_admin",
+                resolveCurrentActor(),
                 "127.0.0.1",
                 "DUNNING_LEVEL_UPDATED",
                 "Dunning level set to " + level + ". Notes: " + request.getNotes()
@@ -485,6 +497,18 @@ public class OrganizationSubscriptionService {
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    private String resolveCurrentActor() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            String email = jwt.getClaimAsString("email");
+            if (email != null && !email.isBlank()) return email;
+            String username = jwt.getClaimAsString("preferred_username");
+            if (username != null && !username.isBlank()) return username;
+            if (jwt.getSubject() != null && !jwt.getSubject().isBlank()) return jwt.getSubject();
+        }
+        return (auth != null && auth.getName() != null && !auth.getName().isBlank()) ? auth.getName() : "system";
+    }
 
     private Organization getOrg(String slug) {
         return organizationRepository.findBySlug(slug)

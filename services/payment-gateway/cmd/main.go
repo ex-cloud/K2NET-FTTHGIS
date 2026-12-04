@@ -98,9 +98,15 @@ func main() {
 		extID, _ := payload["external_id"].(string)
 		status, _ := payload["status"].(string)
 		invoiceID, _ := payload["id"].(string)
+		var webhookAmount float64
+		if a, ok := payload["paid_amount"].(float64); ok && a > 0 {
+			webhookAmount = a
+		} else if a, ok := payload["amount"].(float64); ok && a > 0 {
+			webhookAmount = a
+		}
 
-		if extID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Missing external_id"})
+		if extID == "" || status == "" || invoiceID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Missing required external_id, status, or invoice id"})
 			return
 		}
 
@@ -121,22 +127,35 @@ func main() {
 			return
 		}
 
-		// Active status inquiry against Xendit to prevent payload manipulation
-		if invoiceID != "" {
-			inquiryStatus, err := paymentService.InquireInvoiceStatus(reqCtx, invoiceID)
-			if err == nil && inquiryStatus != "" && inquiryStatus != status {
-				logger.Warn(reqCtx, "Active inquiry status mismatch with webhook payload",
-					zap.String("webhook_status", status),
-					zap.String("inquiry_status", inquiryStatus),
-					zap.String("invoice_id", invoiceID))
-				c.JSON(http.StatusConflict, gin.H{"error": "Status mismatch with upstream gateway"})
-				return
-			}
+		// Active status & amount inquiry against Xendit (fail-closed — BUG-SEC-F6-02)
+		inquiryStatus, inquiryAmount, err := paymentService.InquireInvoiceDetails(reqCtx, invoiceID)
+		if err != nil {
+			idempotencyStore.Release(reqCtx, idempotencyKey)
+			logger.Warn(reqCtx, "Active Xendit invoice inquiry failed (fail-closed)",
+				zap.String("invoice_id", invoiceID),
+				zap.Error(err))
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to verify invoice with upstream payment gateway"})
+			return
+		}
+		if inquiryStatus == "" || inquiryStatus != status {
+			idempotencyStore.Release(reqCtx, idempotencyKey)
+			logger.Warn(reqCtx, "Active inquiry status mismatch with webhook payload",
+				zap.String("webhook_status", status),
+				zap.String("inquiry_status", inquiryStatus),
+				zap.String("invoice_id", invoiceID))
+			c.JSON(http.StatusConflict, gin.H{"error": "Status mismatch with upstream gateway"})
+			return
+		}
+
+		verifiedAmount := inquiryAmount
+		if verifiedAmount <= 0 {
+			verifiedAmount = webhookAmount
 		}
 
 		logger.Info(reqCtx, "Payment webhook received and verified", zap.String("external_id", extID), zap.String("status", status))
 
-		if err := paymentService.ReportPaymentToCore(reqCtx, extID, status); err != nil {
+		if err := paymentService.ReportPaymentToCoreWithAmount(reqCtx, extID, status, verifiedAmount); err != nil {
+			idempotencyStore.Release(reqCtx, idempotencyKey)
 			logger.Error(reqCtx, "Failed to report payment update to Core", zap.Error(err))
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to sync status with core"})
 			return

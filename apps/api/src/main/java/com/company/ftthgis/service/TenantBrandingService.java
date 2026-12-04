@@ -173,6 +173,12 @@ public class TenantBrandingService {
         Organization org = organizationRepository.findById(orgId)
                 .orElseThrow(() -> new NoSuchElementException("Organisasi tidak ditemukan: " + orgId));
 
+        // 🛡️ BUG-SEC-F6-09: Re-check Enterprise / Whitelabel entitlement on DNS verify
+        if (!isWhitelabelAllowed(org)) {
+            throw new AccessDeniedException("Custom domain & whitelabel branding is locked. " +
+                    "Upgrade your plan to Enterprise or activate PKG_TENANT_BRANDING in Marketplace.");
+        }
+
         TenantBranding branding = tenantBrandingRepository.findByOrganizationIdNative(orgId)
                 .orElseThrow(() -> new IllegalStateException("Branding record does not exist for org: " + orgId));
 
@@ -187,8 +193,25 @@ public class TenantBrandingService {
                     .build();
         }
 
+        // Re-validate against platform reserved domains before DNS verification
+        try {
+            validateCustomDomain(domain);
+        } catch (IllegalArgumentException ex) {
+            branding.setDomainStatus("FAILED");
+            tenantBrandingRepository.save(branding);
+            return VerifyDnsResponse.builder()
+                    .verified(false)
+                    .domainStatus("FAILED")
+                    .customDomain(domain)
+                    .message(ex.getMessage())
+                    .cnameTarget(defaultCnameTarget)
+                    .build();
+        }
+
         String resolvedCname = resolveCnameRecord(domain);
-        boolean isMatch = isDnsTargetMatched(domain, resolvedCname);
+        boolean isCnameMatch = isDnsTargetMatched(domain, resolvedCname);
+        boolean isTxtMatch = isDnsTxtOwnershipMatched(domain, branding.getVerificationToken());
+        boolean isMatch = isCnameMatch && isTxtMatch;
 
         if (isMatch) {
             branding.setDomainStatus("ACTIVE");
@@ -199,12 +222,12 @@ public class TenantBrandingService {
 
             syncTraefikDynamicRouter();
 
-            log.info("🌐 CUSTOM DOMAIN VERIFIED: '{}' is now ACTIVE for org '{}'", domain, org.getSlug());
+            log.info("🌐 CUSTOM DOMAIN VERIFIED (CNAME + TXT): '{}' is now ACTIVE for org '{}'", domain, org.getSlug());
             return VerifyDnsResponse.builder()
                     .verified(true)
                     .domainStatus("ACTIVE")
                     .customDomain(domain)
-                    .message("DNS CNAME verification successful. Automated SSL active.")
+                    .message("DNS CNAME & TXT ownership verification successful. Automated SSL active.")
                     .cnameTarget(defaultCnameTarget)
                     .currentResolvedTarget(resolvedCname != null ? resolvedCname : defaultCnameTarget)
                     .build();
@@ -212,12 +235,17 @@ public class TenantBrandingService {
             branding.setDomainStatus("FAILED");
             tenantBrandingRepository.save(branding);
 
+            String failReason = !isCnameMatch
+                    ? "DNS CNAME record does not point to '" + defaultCnameTarget + "'. Currently resolved: "
+                      + (resolvedCname != null ? resolvedCname : "unresolved / NXDOMAIN")
+                    : "DNS TXT ownership record not found. Please add TXT record at '_k2net-verify." + domain
+                      + "' (or '" + domain + "') with value '" + branding.getVerificationToken() + "'.";
+
             return VerifyDnsResponse.builder()
                     .verified(false)
                     .domainStatus("FAILED")
                     .customDomain(domain)
-                    .message("DNS record does not point to '" + defaultCnameTarget + "'. Currently resolved: " +
-                            (resolvedCname != null ? resolvedCname : "unresolved / NXDOMAIN"))
+                    .message(failReason)
                     .cnameTarget(defaultCnameTarget)
                     .currentResolvedTarget(resolvedCname)
                     .build();
@@ -517,31 +545,107 @@ public class TenantBrandingService {
         return cleanCname.equals(cleanTarget) || cleanCname.equals("edge." + baseDomain);
     }
 
-    public String normalizeUrl(String url) {
-        if (url == null || url.isBlank()) return url;
-        if (url.startsWith("/api/v1/public/files/view")) return url;
-
-        // Convert internal minio url e.g. http://minio:9000/bucket/key or http://100.110.205.109:9005/bucket/key
-        if (url.contains(":9000/") || url.contains(":9005/")) {
-            String pathPart = url.substring(url.indexOf("://") + 3);
-            pathPart = pathPart.substring(pathPart.indexOf("/")); // e.g. /tenant-assets/tenants/default/branding/...
-            String[] segments = pathPart.split("/", 3);
-            if (segments.length >= 3) {
-                String bucket = segments[1];
-                String key = segments[2];
-                return "/api/v1/public/files/view?bucket=" + bucket + "&key=" + key;
+    boolean isDnsTxtOwnershipMatched(String domain, String expectedToken) {
+        if (allowTestDomains && domain != null
+                && (domain.endsWith(".test") || domain.endsWith(".local") || domain.equals("test.example.com"))) {
+            return true;
+        }
+        if (domain == null || domain.isBlank() || expectedToken == null || expectedToken.isBlank()) {
+            return false;
+        }
+        String cleanToken = expectedToken.trim();
+        for (String lookupHost : List.of("_k2net-verify." + domain, domain)) {
+            List<String> txtRecords = resolveTxtRecords(lookupHost);
+            for (String rec : txtRecords) {
+                String parsed = TenantSsoDomainService.parseTxtRecordValue(rec);
+                if (cleanToken.equals(parsed) || ("k2net-domain-verification=" + cleanToken).equals(parsed)) {
+                    return true;
+                }
             }
         }
-        return url;
+        return false;
+    }
+
+    protected List<String> resolveTxtRecords(String host) {
+        List<String> results = queryTxtFromProvider(host, null);
+        if (!results.isEmpty()) {
+            return results;
+        }
+        return queryTxtFromProvider(host, "dns://1.1.1.1");
+    }
+
+    private List<String> queryTxtFromProvider(String host, String providerUrl) {
+        List<String> records = new ArrayList<>();
+        DirContext ctx = null;
+        try {
+            Hashtable<String, String> env = new Hashtable<>();
+            env.put("java.naming.factory.initial", "com.sun.jndi.dns.DnsContextFactory");
+            env.put("java.naming.dns.timeout.initial", "2000");
+            env.put("java.naming.dns.timeout.retries", "2");
+            if (providerUrl != null && !providerUrl.isBlank()) {
+                env.put("java.naming.provider.url", providerUrl);
+            }
+            ctx = new InitialDirContext(env);
+            Attributes attrs = ctx.getAttributes(host, new String[]{"TXT"});
+            if (attrs != null) {
+                Attribute txtAttr = attrs.get("TXT");
+                if (txtAttr != null) {
+                    NamingEnumeration<?> e = txtAttr.getAll();
+                    while (e.hasMore()) {
+                        String val = String.valueOf(e.next());
+                        if (!val.isBlank()) {
+                            records.add(val);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("DNS TXT lookup ({}) failed for {}: {}", providerUrl != null ? providerUrl : "default", host, e.getMessage());
+        } finally {
+            if (ctx != null) {
+                try { ctx.close(); } catch (Exception ignored) {}
+            }
+        }
+        return records;
+    }
+
+    public String normalizeUrl(String url) {
+        if (url == null || url.isBlank()) return url;
+        String trimmed = url.trim();
+        if (trimmed.startsWith("/api/v1/public/files/view")) return trimmed;
+
+        // Convert internal minio url e.g. http://minio:9000/bucket/key or http://100.110.205.109:9005/bucket/key
+        if ((trimmed.startsWith("http://") || trimmed.startsWith("https://"))
+                && (trimmed.contains(":9000/") || trimmed.contains(":9005/"))) {
+            String pathPart = trimmed.substring(trimmed.indexOf("://") + 3);
+            int slashIdx = pathPart.indexOf("/");
+            if (slashIdx >= 0) {
+                pathPart = pathPart.substring(slashIdx);
+                String[] segments = pathPart.split("/", 3);
+                if (segments.length >= 3) {
+                    String bucket = segments[1];
+                    String key = segments[2];
+                    return "/api/v1/public/files/view?bucket=" + bucket + "&key=" + key;
+                }
+            }
+        }
+
+        // 🛡️ BUG-SEC-F6-09: Reject dangerous schemes (javascript:, data:, vbscript:, file:) in branding URLs
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("https://") && !lower.startsWith("http://") && !trimmed.startsWith("/")) {
+            throw new IllegalArgumentException("URL aset branding tidak valid. Hanya skema https:// atau path internal yang diizinkan.");
+        }
+        return trimmed;
     }
 
     private TenantBrandingDto mapToDto(TenantBranding b, Organization org, boolean isAllowed) {
         String slug = org != null ? org.getSlug() : "";
         String dnsInstructions = String.format(
-                "Create a DNS CNAME record in your registrar (Cloudflare/GoDaddy/Niagahoster): " +
-                "Name: '%s' pointing to Target: '%s'. Verification token: '%s'",
+                "1) Create a DNS CNAME record: '%s' -> '%s'. " +
+                "2) Create a DNS TXT ownership record at '_k2net-verify.%s' with value '%s'.",
                 b.getCustomDomain() != null ? b.getCustomDomain() : "your-subdomain.com",
                 b.getCnameTarget() != null ? b.getCnameTarget() : defaultCnameTarget,
+                b.getCustomDomain() != null ? b.getCustomDomain() : "your-subdomain.com",
                 b.getVerificationToken()
         );
 

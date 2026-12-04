@@ -1,6 +1,15 @@
 import type { EnrichedOrganization } from "../../../types";
 import type { DocumentTemplateContent } from "./types";
 
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 const DOCUMENT_HTML_STYLES = `
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -144,11 +153,19 @@ export function generateHtmlFromTemplate(
   tpl: DocumentTemplateContent,
   org: EnrichedOrganization
 ): string {
+  const safeTitle = escapeHtml(tpl.title);
+  const safeOrgName = escapeHtml(org.name);
+  const safeOrgSlug = escapeHtml(org.slug);
+  const safeClassification = escapeHtml(tpl.classification);
+  const safeDate = escapeHtml(tpl.date);
+  const safeDocNumber = escapeHtml(tpl.docNumber);
+  const safeEffectivePeriod = tpl.effectivePeriod ? escapeHtml(tpl.effectivePeriod) : "";
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <title>${tpl.title} - ${org.name}</title>
+  <title>${safeTitle} - ${safeOrgName}</title>
   <style>${DOCUMENT_HTML_STYLES}</style>
 </head>
 <body>
@@ -158,32 +175,32 @@ export function generateHtmlFromTemplate(
       <div class="brand-sub">Platform Otomasi Telekomunikasi &amp; Jaringan Fiber Optik</div>
     </div>
     <div style="text-align: right;">
-      <span class="badge">${tpl.classification}</span>
-      <div style="font-size: 10px; color: #6b7280; margin-top: 4px; font-family: monospace;">Tgl: ${tpl.date}</div>
+      <span class="badge">${safeClassification}</span>
+      <div style="font-size: 10px; color: #6b7280; margin-top: 4px; font-family: monospace;">Tgl: ${safeDate}</div>
     </div>
   </div>
 
-  <h1>${tpl.title}</h1>
+  <h1>${safeTitle}</h1>
   <div class="doc-meta">
-    No. Berkas: ${tpl.docNumber} &nbsp;•&nbsp; Tenant: ${org.name} (${org.slug})
-    ${tpl.effectivePeriod ? `<br>Masa Berlaku: ${tpl.effectivePeriod}` : ""}
+    No. Berkas: ${safeDocNumber} &nbsp;•&nbsp; Tenant: ${safeOrgName} (${safeOrgSlug})
+    ${safeEffectivePeriod ? `<br>Masa Berlaku: ${safeEffectivePeriod}` : ""}
   </div>
 
   ${tpl.sections
     .map(
       (sec) => `
     <div class="section">
-      <div class="section-title">${sec.heading}</div>
-      <div class="section-content">${sec.content}</div>
-      ${sec.bullets ? `<ul>${sec.bullets.map((b) => `<li>${b}</li>`).join("")}</ul>` : ""}
+      <div class="section-title">${escapeHtml(sec.heading)}</div>
+      <div class="section-content">${escapeHtml(sec.content)}</div>
+      ${sec.bullets ? `<ul>${sec.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>` : ""}
       ${
         sec.table
           ? `<table>
           <thead>
-            <tr>${sec.table.headers.map((h) => `<th>${h}</th>`).join("")}</tr>
+            <tr>${sec.table.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr>
           </thead>
           <tbody>
-            ${sec.table.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}
+            ${sec.table.rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}
           </tbody>
         </table>`
           : ""
@@ -201,10 +218,10 @@ export function generateHtmlFromTemplate(
         .map(
           (sig) => `
         <div class="sig-block">
-          <div class="sig-role">${sig.role}</div>
-          <div class="sig-name">${sig.name}</div>
-          <div class="sig-entity">${sig.entity}</div>
-          <div style="color: #9ca3af; margin-top: 2px;">Tanggal: ${sig.signatureDate}</div>
+          <div class="sig-role">${escapeHtml(sig.role)}</div>
+          <div class="sig-name">${escapeHtml(sig.name)}</div>
+          <div class="sig-entity">${escapeHtml(sig.entity)}</div>
+          <div style="color: #9ca3af; margin-top: 2px;">Tanggal: ${escapeHtml(sig.signatureDate)}</div>
         </div>
       `
         )

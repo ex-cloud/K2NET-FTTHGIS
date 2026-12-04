@@ -104,10 +104,12 @@ public class ODPService {
             throw new IllegalArgumentException("ODP Code already exists");
         }
 
-        // --- Hardware ODP Capacity Enforcement (Org-wide & Booster-aware) ---
+        // --- Hardware ODP Capacity Enforcement (Pessimistic Lock Anti-TOCTOU — BUG-SEC-F6-08) ---
         UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId != null && projectQuotaService != null && organizationRepository != null) {
-            organizationRepository.findById(orgId).ifPresent(org -> projectQuotaService.assertCanAllocateOdps(org, 1));
+            organizationRepository.findByIdForUpdate(orgId)
+                    .or(() -> organizationRepository.findById(orgId))
+                    .ifPresent(org -> projectQuotaService.assertCanAllocateOdps(org, 1));
         }
 
         // --- ABAC: Geofencing Check ---

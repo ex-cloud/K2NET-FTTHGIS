@@ -16,6 +16,7 @@ import com.company.ftthgis.service.TurnstileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -848,9 +849,14 @@ public class OrganizationMemberService {
 
     private void dispatchInvitationEmail(Organization org, String email, String token) {
         try {
-            String domain = org.getSlug() + ".kdua.net";
-            String inviteUrl = "https://" + domain + "/invite/accept?token=" + token;
-            String subject = "[K2NET] Undangan Bergabung ke Workspace ISP: " + org.getName();
+            String safeSlug = org.getSlug() != null ? org.getSlug().replaceAll("[^a-zA-Z0-9-]", "") : "";
+            String domain = safeSlug + ".kdua.net";
+            String inviteUrl = "https://" + domain + "/invite/accept?token=" + java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8);
+            String safeOrgNameText = org.getName() != null ? org.getName().replaceAll("[\\r\\n]+", " ").trim() : "K2NET Workspace";
+            String escapedOrgName = HtmlUtils.htmlEscape(safeOrgNameText);
+            String escapedDomain = HtmlUtils.htmlEscape(domain);
+            String escapedInviteUrl = HtmlUtils.htmlEscape(inviteUrl);
+            String subject = "[K2NET] Undangan Bergabung ke Workspace ISP: " + safeOrgNameText;
             String html = String.format("""
                 <div style="font-family: sans-serif; background: #09090b; color: #fafafa; padding: 32px; border-radius: 12px; max-width: 540px; margin: 0 auto;">
                     <div style="font-size: 13px; color: #10b981; font-weight: 700; letter-spacing: 1px; margin-bottom: 16px;">K2NET • FTTH GIS ENTERPRISE</div>
@@ -867,7 +873,7 @@ public class OrganizationMemberService {
                         Tautan ini bersifat rahasia dan berlaku selama 48 jam. Jika Anda tidak mengenali pengirim undangan ini, Anda dapat mengabaikan email ini dengan aman.
                     </p>
                 </div>
-                """, org.getName(), domain, inviteUrl);
+                """, escapedOrgName, escapedDomain, escapedInviteUrl);
 
             emailService.sendEmail(email, subject, html);
         } catch (Exception e) {

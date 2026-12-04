@@ -98,8 +98,12 @@ export function useTasksQuery(taskId?: string, scope?: TaskScope): UseTasksQuery
         setError(null);
         const baseUrl = getBackendBaseUrl();
 
-        // Single task mode
+        // Single task mode (validate UUID to prevent unmount transition races like /support/sla -> /tasks/sla)
         if (taskId) {
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId)) {
+            setLoading(false);
+            return;
+          }
           const res = await httpClient(`${baseUrl}/tasks/${taskId}`, {
             token: session.accessToken,
           });

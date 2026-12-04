@@ -9,7 +9,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
+	"os"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,11 +22,17 @@ import (
 	"go.uber.org/zap"
 )
 
+var validXenditInvoiceIDRegex = regexp.MustCompile(`^[A-Za-z0-9_-]{6,128}$`)
+
 type InvoicePayload struct {
 	ExternalID  string  `json:"external_id" binding:"required"`
-	Amount      float64 `json:"amount" binding:"required"`
+	Amount      float64 `json:"amount" binding:"required,gt=0"`
 	Description string  `json:"description"`
 	Email       string  `json:"email"`
+}
+
+func allowSimulatedPayment() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_SIMULATED_PAYMENT")), "true")
 }
 
 type PaymentService struct {
@@ -42,8 +52,18 @@ func NewPaymentService(apiKey, webhookKey, coreURL string) *PaymentService {
 }
 
 func (s *PaymentService) CreateInvoice(ctx context.Context, p InvoicePayload) (string, string, error) {
+	if strings.TrimSpace(p.ExternalID) == "" {
+		return "", "", fmt.Errorf("external_id cannot be empty")
+	}
+	if p.Amount <= 0 || math.IsNaN(p.Amount) || math.IsInf(p.Amount, 0) {
+		return "", "", fmt.Errorf("invoice amount must be strictly positive")
+	}
+
 	if s.apiKey == "" {
-		logger.Warn(ctx, "Xendit API Key not set. Simulating invoice creation!", zap.String("id", p.ExternalID))
+		if !allowSimulatedPayment() {
+			return "", "", fmt.Errorf("xendit API key not configured (fail-closed in production)")
+		}
+		logger.Warn(ctx, "Xendit API Key not set (ALLOW_SIMULATED_PAYMENT=true). Simulating invoice creation!", zap.String("id", p.ExternalID))
 		return "xen_invoice_id_12345", "https://checkout.xendit.co/v2/simulated", nil
 	}
 
@@ -89,22 +109,30 @@ func (s *PaymentService) CreateInvoice(ctx context.Context, p InvoicePayload) (s
 }
 
 func (s *PaymentService) VerifyWebhookToken(token string) bool {
-	if s.webhookKey == "" || token == "" {
+	key := strings.TrimSpace(s.webhookKey)
+	if key == "" || key == "CHANGE_ME_TO_A_STRONG_RANDOM_TOKEN" || token == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(token), []byte(s.webhookKey)) == 1
+	return subtle.ConstantTimeCompare([]byte(token), []byte(key)) == 1
 }
 
 func (s *PaymentService) ReportPaymentToCore(ctx context.Context, extID, status string) error {
+	return s.ReportPaymentToCoreWithAmount(ctx, extID, status, 0)
+}
+
+func (s *PaymentService) ReportPaymentToCoreWithAmount(ctx context.Context, extID, status string, amount float64) error {
 	if s.coreURL == "" {
 		logger.Warn(ctx, "Core System URL not set. Skipping payment reporting.")
 		return nil
 	}
 
-	payload := map[string]string{
+	payload := map[string]interface{}{
 		"external_id": extID,
 		"status":      status,
 		"timestamp":   time.Now().Format(time.RFC3339),
+	}
+	if amount > 0 {
+		payload["amount"] = amount
 	}
 
 	bodyBytes, err := json.Marshal(payload)
@@ -117,7 +145,7 @@ func (s *PaymentService) ReportPaymentToCore(ctx context.Context, extID, status 
 		return err
 	}
 
-	mac := hmac.New(sha256.New, []byte(s.webhookKey))
+	mac := hmac.New(sha256.New, []byte(strings.TrimSpace(s.webhookKey)))
 	mac.Write(bodyBytes)
 	signature := hex.EncodeToString(mac.Sum(nil))
 
@@ -138,21 +166,30 @@ func (s *PaymentService) ReportPaymentToCore(ctx context.Context, extID, status 
 }
 
 // InquireInvoiceStatus performs an active inquiry against Xendit API to verify actual invoice status.
-// This prevents webhook tampering or malicious status forgery.
 func (s *PaymentService) InquireInvoiceStatus(ctx context.Context, invoiceID string) (string, error) {
-	if invoiceID == "" {
-		return "", fmt.Errorf("invoiceID cannot be empty")
+	status, _, err := s.InquireInvoiceDetails(ctx, invoiceID)
+	return status, err
+}
+
+// InquireInvoiceDetails verifies invoice status and paid amount directly against Xendit API (fail-closed BUG-SEC-F6-02).
+func (s *PaymentService) InquireInvoiceDetails(ctx context.Context, invoiceID string) (string, float64, error) {
+	cleanID := strings.TrimSpace(invoiceID)
+	if cleanID == "" || !validXenditInvoiceIDRegex.MatchString(cleanID) {
+		return "", 0, fmt.Errorf("invalid xendit invoice ID format")
 	}
 
 	if s.apiKey == "" {
-		logger.Info(ctx, "Xendit API Key not set. Simulating active invoice inquiry", zap.String("invoice_id", invoiceID))
-		return "PAID", nil
+		if !allowSimulatedPayment() {
+			return "", 0, fmt.Errorf("xendit API key not configured for active inquiry (fail-closed)")
+		}
+		logger.Info(ctx, "Xendit API Key not set (ALLOW_SIMULATED_PAYMENT=true). Simulating active invoice inquiry", zap.String("invoice_id", cleanID))
+		return "PAID", 0, nil
 	}
 
-	apiURL := "https://api.xendit.co/v2/invoices/" + invoiceID
+	apiURL := "https://api.xendit.co/v2/invoices/" + cleanID
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	req.SetBasicAuth(s.apiKey, "")
@@ -160,21 +197,27 @@ func (s *PaymentService) InquireInvoiceStatus(ctx context.Context, invoiceID str
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("xendit inquiry returned HTTP %d", resp.StatusCode)
+		return "", 0, fmt.Errorf("xendit inquiry returned HTTP %d", resp.StatusCode)
 	}
 
 	var result map[string]interface{}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	status, _ := result["status"].(string)
-	return status, nil
+	var amount float64
+	if paidAmt, ok := result["paid_amount"].(float64); ok && paidAmt > 0 {
+		amount = paidAmt
+	} else if invAmt, ok := result["amount"].(float64); ok && invAmt > 0 {
+		amount = invAmt
+	}
+	return status, amount, nil
 }
 
 // IdempotencyStore provides distributed (Redis) and fallback (in-memory) replay protection.
@@ -225,5 +268,18 @@ func (s *IdempotencyStore) IsDuplicateOrMark(ctx context.Context, key string, tt
 
 	s.localCache[key] = now.Add(ttl)
 	return false, nil
+}
+
+// Release removes an idempotency key when downstream processing fails so Xendit retries can succeed.
+func (s *IdempotencyStore) Release(ctx context.Context, key string) {
+	if s == nil {
+		return
+	}
+	if s.rdb != nil {
+		_ = s.rdb.Del(ctx, "payment:idempotency:"+key).Err()
+	}
+	s.mu.Lock()
+	delete(s.localCache, key)
+	s.mu.Unlock()
 }
 

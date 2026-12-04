@@ -7,6 +7,7 @@ import (
 )
 
 func TestPaymentServiceSimulatedInvoice(t *testing.T) {
+	t.Setenv("ALLOW_SIMULATED_PAYMENT", "true")
 	svc := NewPaymentService("", "my-webhook-secret", "http://localhost:9090")
 
 	payload := InvoicePayload{
@@ -90,6 +91,7 @@ func TestIdempotencyStore(t *testing.T) {
 }
 
 func TestInquireInvoiceStatus(t *testing.T) {
+	t.Setenv("ALLOW_SIMULATED_PAYMENT", "true")
 	ctx := context.Background()
 	svc := NewPaymentService("", "my-webhook-secret", "http://localhost:9090")
 

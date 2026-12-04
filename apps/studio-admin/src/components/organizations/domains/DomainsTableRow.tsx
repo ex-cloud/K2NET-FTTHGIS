@@ -158,7 +158,12 @@ export function DomainsTableRow({
         </ContextMenuItem>
 
         <ContextMenuItem
-          onClick={() => window.open(hasCustom ? `https://${org.customDomain}` : getTenantUrl(org.slug), "_blank")}
+          onClick={() => {
+            const target = hasCustom ? `https://${org.customDomain}` : getTenantUrl(org.slug);
+            if (/^https:\/\//i.test(target)) {
+              window.open(target, "_blank", "noopener,noreferrer");
+            }
+          }}
           className="cursor-pointer gap-2 focus:bg-muted"
         >
           <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />

@@ -25,10 +25,15 @@ import org.springframework.web.client.RestTemplate;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
 import com.company.ftthgis.service.LicenseManagementService;
+import com.company.ftthgis.service.TenantPackageSubscriptionService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import java.math.BigDecimal;
 
 @RestController
@@ -44,6 +49,10 @@ public class PaymentController {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final RestTemplate restTemplate;
 
+    @Autowired(required = false)
+    @Lazy
+    private TenantPackageSubscriptionService tenantPackageSubscriptionService;
+
     @Value("${app.gateway.token}")
     private String gatewayToken;
 
@@ -55,9 +64,9 @@ public class PaymentController {
 
     /**
      * Public payment callback endpoint called by the Go payment gateway.
-     * Verified with HMAC-SHA256 signature.
+     * Verified with fail-closed constant-time HMAC-SHA256 signature & DB transaction integrity (BUG-SEC-F6-02).
      */
-    @PostMapping({"/api/v1/payments/callback", "/api/payments/callback"})
+    @PostMapping("/api/v1/payments/callback")
     public ResponseEntity<?> handlePaymentCallback(
             @RequestBody String rawBody,
             @RequestHeader(value = "X-Signature", required = false) String signatureHeader) {
@@ -71,8 +80,8 @@ public class PaymentController {
 
         try {
             Map<String, Object> payload = objectMapper.readValue(rawBody, new TypeReference<Map<String, Object>>() {});
-            String externalId = payload.get("external_id") != null ? payload.get("external_id").toString() : null;
-            String status = payload.get("status") != null ? payload.get("status").toString() : null;
+            String externalId = payload.get("external_id") != null ? payload.get("external_id").toString().trim() : null;
+            String status = payload.get("status") != null ? payload.get("status").toString().trim() : null;
             String paymentMethod = payload.get("payment_method") != null ? payload.get("payment_method").toString() : "XENDIT";
             String paymentChannel = payload.get("payment_channel") != null ? payload.get("payment_channel").toString() : "VIRTUAL_ACCOUNT";
             BigDecimal amount = null;
@@ -82,71 +91,80 @@ public class PaymentController {
                 } catch (Exception ignored) {}
             }
 
+            if (externalId == null || externalId.isBlank() || status == null || status.isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Missing required external_id or status"));
+            }
+
             log.info("Processing verified payment callback: ExternalId={}, Status={}", externalId, status);
 
-            if (externalId != null) {
-                var txOpt = paymentTransactionRepository.findByExternalId(externalId);
-                if (txOpt.isPresent()) {
-                    var tx = txOpt.get();
-                    // Idempotency check: jika transaksi sudah dibayar/settled, abaikan pemrosesan ganda
-                    if (isPaidStatus(tx.getStatus()) && isPaidStatus(status)) {
-                        log.info("⚡ Idempotent callback: Transaction '{}' already settled as {}. Skipping duplicate renewal.", externalId, tx.getStatus());
-                        return ResponseEntity.ok(Map.of(
-                            "status", "already_processed",
-                            "message", "Transaction already settled and license renewed"
-                        ));
-                    }
-                    tx.setStatus(status.toUpperCase());
-                    if (amount != null && (tx.getAmount() == null || tx.getAmount().compareTo(BigDecimal.ZERO) == 0)) {
-                        tx.setAmount(amount);
-                    }
-                    paymentTransactionRepository.save(tx);
-                } else {
-                    String[] parts = externalId.split(":");
-                    String orgSlug = parts.length >= 1 ? parts[0] : "unknown";
-                    String planName = parts.length >= 2 ? parts[1] : "unknown";
-                    PaymentTransaction tx = PaymentTransaction.builder()
-                        .externalId(externalId)
-                        .orgSlug(orgSlug)
-                        .planName(planName)
-                        .amount(amount != null ? amount : BigDecimal.ZERO)
-                        .status(status != null ? status.toUpperCase() : "PENDING")
-                        .build();
-                    paymentTransactionRepository.save(tx);
+            // 🛡️ BUG-SEC-F6-02: Hanya terima callback untuk transaksi yang memang dibuat oleh backend (tolak external_id asing)
+            var txOpt = paymentTransactionRepository.findByExternalId(externalId);
+            if (txOpt.isEmpty()) {
+                log.warn("🚫 Rejected unknown payment callback external_id='{}' (not initiated by backend)", externalId);
+                return ResponseEntity.status(404).body(Map.of("error", "Unknown payment transaction"));
+            }
+
+            var tx = txOpt.get();
+            // Idempotency check: jika transaksi sudah dibayar/settled, abaikan pemrosesan ganda
+            if (isPaidStatus(tx.getStatus()) && isPaidStatus(status)) {
+                log.info("⚡ Idempotent callback: Transaction '{}' already settled as {}. Skipping duplicate renewal.", externalId, tx.getStatus());
+                return ResponseEntity.ok(Map.of(
+                    "status", "already_processed",
+                    "message", "Transaction already settled and license renewed"
+                ));
+            }
+
+            // 🛡️ BUG-SEC-F6-02: Verifikasi kecocokan nominal pembayaran terhadap tagihan transaksi DB
+            if (isPaidStatus(status) && tx.getAmount() != null && tx.getAmount().compareTo(BigDecimal.ZERO) > 0) {
+                if (amount != null && amount.compareTo(tx.getAmount()) < 0) {
+                    log.error("🚫 Payment amount mismatch for '{}': paid={}, expected={}", externalId, amount, tx.getAmount());
+                    return ResponseEntity.badRequest().body(Map.of("error", "Paid amount does not meet expected invoice amount"));
                 }
             }
 
-            if (externalId != null && isPaidStatus(status)) {
-                // Split format: orgSlug:planName:randomUuid
-                String[] parts = externalId.split(":");
-                if (parts.length >= 2) {
-                    String orgSlug = parts[0];
-                    String planName = parts[1];
+            tx.setStatus(status.toUpperCase(Locale.ROOT));
+            if (amount != null && (tx.getAmount() == null || tx.getAmount().compareTo(BigDecimal.ZERO) == 0)) {
+                tx.setAmount(amount);
+            }
+            paymentTransactionRepository.save(tx);
 
-                    log.info("Updating subscription: Organization Slug = {}, Plan = {}", orgSlug, planName);
-                    boolean success = organizationService.upgradeSubscription(orgSlug, planName);
-                    
-                    if (success) {
-                        // Sinkronisasi otomatis penerbitan / perpanjangan lisensi & faktur resmi
-                        try {
-                            log.info("🔑 Automatically issuing/renewing license for orgSlug = {} via payment callback...", orgSlug);
-                            licenseManagementService.issueOrRenewFromPayment(
-                                orgSlug,
-                                planName,
-                                paymentMethod,
-                                paymentChannel,
-                                amount,
-                                externalId
-                            );
-                        } catch (Exception licEx) {
-                            log.error("⚠️ Failed to issue/renew license during payment callback for org '{}': {}", orgSlug, licEx.getMessage(), licEx);
-                        }
-                        return ResponseEntity.ok(Map.of("status", "success", "message", "Subscription updated"));
-                    } else {
-                        return ResponseEntity.status(500).body("Failed to update organization subscription");
+            if (isPaidStatus(status)) {
+                // Marketplace add-on package callback (BUG-SEC-F6-03)
+                if (externalId.startsWith("PKG:")) {
+                    if (tenantPackageSubscriptionService != null
+                            && tenantPackageSubscriptionService.activatePackagesFromVerifiedPayment(externalId, tx.getPlanName())) {
+                        return ResponseEntity.ok(Map.of("status", "success", "message", "Marketplace package activated"));
                     }
+                    return ResponseEntity.status(500).body("Failed to activate marketplace package subscription");
+                }
+
+                // Core subscription upgrade: gunakan orgSlug & planName otoritatif dari DB transaction (bukan parsing string mentah)
+                String orgSlug = tx.getOrgSlug();
+                String planName = tx.getPlanName();
+                if (orgSlug == null || orgSlug.isBlank() || planName == null || planName.isBlank()) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Transaction missing orgSlug or planName"));
+                }
+
+                log.info("Updating subscription: Organization Slug = {}, Plan = {}", orgSlug, planName);
+                boolean success = organizationService.upgradeSubscription(orgSlug, planName);
+
+                if (success) {
+                    try {
+                        log.info("🔑 Automatically issuing/renewing license for orgSlug = {} via payment callback...", orgSlug);
+                        licenseManagementService.issueOrRenewFromPayment(
+                            orgSlug,
+                            planName,
+                            paymentMethod,
+                            paymentChannel,
+                            tx.getAmount(),
+                            externalId
+                        );
+                    } catch (Exception licEx) {
+                        log.error("⚠️ Failed to issue/renew license during payment callback for org '{}': {}", orgSlug, licEx.getMessage(), licEx);
+                    }
+                    return ResponseEntity.ok(Map.of("status", "success", "message", "Subscription updated"));
                 } else {
-                    log.warn("Invalid external_id format: {}", externalId);
+                    return ResponseEntity.status(500).body("Failed to update organization subscription");
                 }
             }
 
@@ -262,25 +280,26 @@ public class PaymentController {
     }
 
     /**
-     * Verifies the signature from the payment-gateway callback.
+     * Verifies the signature from the payment-gateway callback (fail-closed, constant-time).
      */
     private boolean verifySignature(String rawBody, String signatureHeader) {
-        if (webhookKey == null || webhookKey.trim().isEmpty() || "CHANGE_ME_TO_A_STRONG_RANDOM_TOKEN".equals(webhookKey)) {
-            log.warn("⚠️ Webhook Key is empty or placeholder. Allowing callback for local development / testing.");
-            return true;
+        if (webhookKey == null || webhookKey.trim().isEmpty()
+                || "CHANGE_ME_TO_A_STRONG_RANDOM_TOKEN".equals(webhookKey.trim())) {
+            log.error("🚫 Payment webhook key is missing or placeholder. Failing CLOSED for security (BUG-SEC-F6-02).");
+            return false;
         }
 
-        if (signatureHeader == null || signatureHeader.isEmpty()) {
+        if (signatureHeader == null || signatureHeader.isBlank() || rawBody == null) {
             return false;
         }
 
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            SecretKeySpec secretKey = new SecretKeySpec(webhookKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            SecretKeySpec secretKey = new SecretKeySpec(webhookKey.trim().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
             mac.init(secretKey);
-            
+
             byte[] hmacBytes = mac.doFinal(rawBody.getBytes(StandardCharsets.UTF_8));
-            
+
             StringBuilder hexString = new StringBuilder();
             for (byte b : hmacBytes) {
                 String hex = Integer.toHexString(0xff & b);
@@ -289,8 +308,9 @@ public class PaymentController {
                 }
                 hexString.append(hex);
             }
-            String calculatedSignature = hexString.toString();
-            return calculatedSignature.equalsIgnoreCase(signatureHeader);
+            byte[] expected = hexString.toString().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+            byte[] provided = signatureHeader.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+            return MessageDigest.isEqual(expected, provided);
         } catch (Exception e) {
             log.error("HMAC verification failed", e);
             return false;

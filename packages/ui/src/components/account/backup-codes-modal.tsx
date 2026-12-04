@@ -119,10 +119,19 @@ export function BackupCodesModal({
     document.body.removeChild(element);
   };
 
+  const escapeHtml = (val: string) =>
+    val
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+
   const handlePrint = () => {
     if (!newCodes) return;
-    const printWindow = window.open("", "_blank");
+    const printWindow = window.open("", "_blank", "noopener,noreferrer");
     if (printWindow) {
+      const safeTimestamp = escapeHtml(new Date().toLocaleString());
       printWindow.document.write(`
         <html>
           <head>
@@ -138,9 +147,9 @@ export function BackupCodesModal({
           </head>
           <body>
             <h2>K2NET FTTH GIS — EMERGENCY OFFLINE RECOVERY CODES</h2>
-            <p>Generated on ${new Date().toLocaleString()}</p>
+            <p>Generated on ${safeTimestamp}</p>
             <div class="grid">
-              ${newCodes.map((c) => `<div class="code">${c}</div>`).join("")}
+              ${newCodes.map((c) => `<div class="code">${escapeHtml(c)}</div>`).join("")}
             </div>
             <div class="note">
               Each recovery code is valid for single-use authentication. Store in a secure offline vault or physical location.

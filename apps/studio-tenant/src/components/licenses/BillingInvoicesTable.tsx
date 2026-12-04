@@ -172,21 +172,21 @@ export function BillingInvoicesTable({ invoices, isLoading, tenantSlug }: Billin
                       <span>{t("billing.download_pdf")}</span>
                     </Button>
 
-                    {inv.status === "PENDING" && inv.externalInvoiceUrl ? (
+                    {inv.status === "PENDING" && inv.externalInvoiceUrl && /^https:\/\//i.test(inv.externalInvoiceUrl) ? (
                       <Button
                         size="xs"
                         variant="default"
-                        onClick={() => window.open(inv.externalInvoiceUrl || "#", "_blank")}
+                        onClick={() => window.open(inv.externalInvoiceUrl!, "_blank", "noopener,noreferrer")}
                         className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md shadow-xs bg-foreground text-background hover:bg-foreground/90 cursor-pointer"
                       >
                         <ExternalLink className="h-3 w-3" />
                         <span>{t("license.tenant.invoice_action_pay")}</span>
                       </Button>
-                    ) : inv.externalInvoiceUrl ? (
+                    ) : inv.externalInvoiceUrl && /^https:\/\//i.test(inv.externalInvoiceUrl) ? (
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={() => window.open(inv.externalInvoiceUrl || "#", "_blank")}
+                        onClick={() => window.open(inv.externalInvoiceUrl!, "_blank", "noopener,noreferrer")}
                         className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md border-border/80 cursor-pointer"
                       >
                         <ExternalLink className="h-3 w-3" />

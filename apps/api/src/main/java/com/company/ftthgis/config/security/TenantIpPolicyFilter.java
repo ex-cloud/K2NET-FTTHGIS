@@ -82,7 +82,6 @@ public class TenantIpPolicyFilter extends OncePerRequestFilter {
                 || path.startsWith("/uploads/")
                 || path.startsWith("/error")
                 || path.equals("/api/v1/payments/callback")
-                || path.equals("/api/payments/callback")
                 || path.equals("/api/github/webhook");
     }
 

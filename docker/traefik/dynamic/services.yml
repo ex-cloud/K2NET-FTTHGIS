@@ -3,7 +3,8 @@ http:
     secHeaders:
       headers:
         sslRedirect: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        forceSTSHeader: true
         contentTypeNosniff: true
-        browserXssFilter: true
-        customFrameOptionsValue: "SAMEORIGIN"
         referrerPolicy: "strict-origin-when-cross-origin"
