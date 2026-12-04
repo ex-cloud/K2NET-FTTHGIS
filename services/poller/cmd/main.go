@@ -335,7 +335,14 @@ func main() {
 		})
 
 		log.Printf("📡 Health Check and Metrics server started on port %d", healthPort)
-		if err := http.ListenAndServe(fmt.Sprintf(":%d", healthPort), nil); err != nil {
+		pollerSrv := &http.Server{
+			Addr:              fmt.Sprintf(":%d", healthPort),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      60 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		if err := pollerSrv.ListenAndServe(); err != nil {
 			log.Printf("⚠️ Health Check/Metrics server error: %v", err)
 		}
 	}()

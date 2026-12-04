@@ -164,6 +164,15 @@ services:
                 - token
               anonymous: anonymous-stream-consumer
               run_on_preflight: false
+          - name: rate-limiting
+            config:
+              minute: 300
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 1
 
       # --- 3b. Enterprise SCIM 2.0 Provisioning Routes (Scoped Opaque Bearer Token k2_scim_...) ---
       # Must sit above backend-api-route so Kong does NOT reject opaque Okta/Entra SCIM tokens as JWTs.
@@ -254,6 +263,15 @@ services:
               maximum_expiration: 3600
               uri_param_names: []
               run_on_preflight: false
+          - name: rate-limiting
+            config:
+              minute: 600
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 10
 
       # --- 5. Internal Actuator Health Check (Restricted to Internal CIDR) ---
       - name: backend-actuator-health-route
@@ -298,6 +316,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: notify-route
         paths:
@@ -320,6 +347,15 @@ services:
               maximum_expiration: 3600
               uri_param_names: []
               run_on_preflight: false
+          - name: rate-limiting
+            config:
+              minute: 60
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 1
       - name: payment-webhook-route
         paths:
           - /webhooks/payment
@@ -353,6 +389,9 @@ services:
           policy: local
           limit_by: consumer
           fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 1
     routes:
       - name: geocode-route
         paths:
@@ -369,6 +408,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 60
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 25
     routes:
       - name: storage-route
         paths:
@@ -389,6 +437,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: wa-api-route
         paths:
@@ -436,6 +493,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: scheduler-route
         paths:
@@ -452,6 +518,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 30
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: export-route
         paths:
@@ -468,6 +543,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 60
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: olt-route
         paths:
@@ -485,6 +569,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       # Defense-in-depth (BUG-SEC-F1-01): Block external edge POST ingestion to /api/v1/audit/events*
       # Internal services (apps/api, Go gateways, Kong http-log) call http://ftth-audit-gateway:5009 directly.
@@ -515,6 +608,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: poller-route
         paths:
@@ -532,6 +634,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: []
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: task-route
         paths:
@@ -573,6 +684,15 @@ services:
           maximum_expiration: 3600
           uri_param_names: [access_token, jwt, token]
           run_on_preflight: false
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local
+          limit_by: ip
+          fault_tolerant: true
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2
     routes:
       - name: observability-v1-route
         paths:

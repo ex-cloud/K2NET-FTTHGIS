@@ -5,11 +5,13 @@ import com.company.ftthgis.domain.task.entity.TaskScope;
 import com.company.ftthgis.domain.task.event.TaskCreatedEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -25,6 +27,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @Slf4j
 public class TaskNotificationController {
 
+    static final int MAX_EMITTERS = 200;
+
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
     /**
@@ -34,7 +38,12 @@ public class TaskNotificationController {
     @PreAuthorize("hasAuthority('ticket.view') or @tenantSecurity.hasEffectivePermission('ticket.view')")
     public SseEmitter subscribe() {
         log.info("🔌 New SSE subscription request to Task stream");
-        
+
+        if (emitters.size() >= MAX_EMITTERS) {
+            log.warn("🚫 Rejected Task SSE subscription: capacity limit ({}) reached", MAX_EMITTERS);
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Task stream capacity reached");
+        }
+
         // 30 minutes timeout
         SseEmitter emitter = new SseEmitter(30 * 60 * 1000L);
         emitters.add(emitter);

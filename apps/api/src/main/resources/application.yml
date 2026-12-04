@@ -29,6 +29,8 @@ spring:
       connection-timeout: 20000   # 20 seconds
       leak-detection-threshold: 30000 # 30 seconds
       validation-timeout: 5000    # 5 seconds
+      data-source-properties:
+        options: "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000 -c lock_timeout=10000"
 
   jpa:
     open-in-view: false

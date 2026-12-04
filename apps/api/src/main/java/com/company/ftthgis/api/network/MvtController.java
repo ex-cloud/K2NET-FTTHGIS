@@ -29,6 +29,8 @@ public class MvtController {
 
     private static final int MIN_ZOOM = 0;
     private static final int MAX_ZOOM = 22;
+    static final int MAX_FEATURES_PER_TILE_LAYER = 5000;
+    static final int MVT_QUERY_TIMEOUT_MS = 10000;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -105,6 +107,7 @@ public class MvtController {
         sqlBuilder.append(nodeScopeClause);
         sqlBuilder.append("      AND n.geom && bounds.bbox_geom\n");
         sqlBuilder.append("      AND ST_Intersects(n.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("    LIMIT ").append(MAX_FEATURES_PER_TILE_LAYER).append("\n");
         sqlBuilder.append("),\n");
         sqlBuilder.append("mvt_edges AS (\n");
         sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(COALESCE(e.geometry_simple, e.geom), 3857), bounds.tile_geom) AS geom,\n");
@@ -120,11 +123,13 @@ public class MvtController {
         sqlBuilder.append(edgeScopeClause);
         sqlBuilder.append("      AND e.geom && bounds.bbox_geom\n");
         sqlBuilder.append("      AND ST_Intersects(e.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("    LIMIT ").append(MAX_FEATURES_PER_TILE_LAYER).append("\n");
         sqlBuilder.append(")\n");
         sqlBuilder.append("SELECT COALESCE((SELECT ST_AsMvt(mvt_nodes.*, 'nodes') FROM mvt_nodes), ''::bytea) ||\n");
         sqlBuilder.append("       COALESCE((SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges), ''::bytea) AS mvt");
 
         Query query = entityManager.createNativeQuery(sqlBuilder.toString());
+        query.setHint("jakarta.persistence.query.timeout", MVT_QUERY_TIMEOUT_MS);
         query.setParameter(1, z);
         query.setParameter(2, x);
         query.setParameter(3, y);
