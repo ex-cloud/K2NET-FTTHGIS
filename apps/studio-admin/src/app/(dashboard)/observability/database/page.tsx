@@ -234,7 +234,7 @@ export default function DatabaseCachePage() {
     {
       item: "MinIO S3 Sync",
       detail: `Last sync: ${persistence.minioSyncTime}`,
-      note: "db-backups bucket · Tailscale 100.110.205.109",
+      note: "db-backups bucket · Private Mesh S3",
       status: persistence.minioSyncStatus,
     },
     {

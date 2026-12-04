@@ -26,8 +26,12 @@ RUN CGO_ENABLED=1 GOOS=linux go build -ldflags="-w -s" -o /app/bin/service ./sto
 
 FROM alpine:3.20
 # Install libwebp runtime library required by the binary
-RUN apk --no-cache add ca-certificates curl libwebp
+RUN apk --no-cache add ca-certificates curl libwebp && \
+    addgroup -S -g 10001 appuser && \
+    adduser -S -u 10001 -G appuser appuser
 WORKDIR /app
 COPY --from=builder /app/bin/service /app/service
+RUN chown -R appuser:appuser /app
+USER appuser
 EXPOSE 5004
 ENTRYPOINT ["/app/service"]

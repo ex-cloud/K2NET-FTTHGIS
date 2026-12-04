@@ -12,6 +12,15 @@ import { cn } from "@/lib/utils";
 import { getDefaultTenantHost } from "@/lib/domain";
 import type { EnrichedOrganization } from "../types";
 
+interface DnsDiagnosticResult {
+  domain: string;
+  cname?: string;
+  ip?: string;
+  isCnameMatched?: boolean;
+  latencyMs?: number;
+  status?: "OK" | "MISMATCH" | "ERROR";
+}
+
 interface OrgNetworkDomainTabProps {
   organization: EnrichedOrganization;
   onOpenDomainModal: () => void;
@@ -23,32 +32,54 @@ export function OrgNetworkDomainTab({
 }: OrgNetworkDomainTabProps) {
   const { t } = useTranslation();
   const [checkingDns, setCheckingDns] = useState(false);
-  const [testingVpn, setTestingVpn] = useState(false);
+
+  const activeDomain = org.customDomain || getDefaultTenantHost(org.slug);
+  const isSslActive = org.customDomain ? Boolean(org.domainVerified && org.domainSslActive) : true;
 
   const handleCopy = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
     toast.success(t("organizations.copied_to_clipboard", { label }));
   };
 
-  const handleCheckDns = () => {
+  const handleCheckDns = async () => {
     setCheckingDns(true);
-    setTimeout(() => {
+    try {
+      const res = await fetch(
+        `/api/v1/observability/dns-check?domain=${encodeURIComponent(activeDomain)}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) {
+        toast.error(t("organizations.dns_check_failed"), {
+          description: t("organizations.dns_check_failed_desc", { domain: activeDomain }),
+        });
+        return;
+      }
+      const data: DnsDiagnosticResult = await res.json();
+      if (data.isCnameMatched || data.status === "OK") {
+        toast.success(t("organizations.dns_check_success"), {
+          description: t("organizations.dns_check_desc", {
+            domain: activeDomain,
+            latencyMs: data.latencyMs ?? 0,
+          }),
+        });
+      } else if (data.status === "MISMATCH") {
+        toast.warning(t("organizations.dns_check_mismatch"), {
+          description: t("organizations.dns_check_mismatch_desc", {
+            found: data.cname || data.ip || "—",
+          }),
+        });
+      } else {
+        toast.error(t("organizations.dns_check_failed"), {
+          description: t("organizations.dns_check_failed_desc", { domain: activeDomain }),
+        });
+      }
+    } catch {
+      toast.error(t("organizations.dns_check_failed"), {
+        description: t("organizations.dns_check_failed_desc", { domain: activeDomain }),
+      });
+    } finally {
       setCheckingDns(false);
-      const domain = org.customDomain || getDefaultTenantHost(org.slug);
-      toast.success(t("organizations.dns_check_success"), {
-        description: t("organizations.dns_check_desc", { domain }),
-      });
-    }, 1000);
-  };
-
-  const handleTestVpn = () => {
-    setTestingVpn(true);
-    setTimeout(() => {
-      setTestingVpn(false);
-      toast.success(t("organizations.vpn_test_success"), {
-        description: t("organizations.vpn_test_desc"),
-      });
-    }, 1200);
+    }
   };
 
   return (
@@ -103,27 +134,36 @@ export function OrgNetworkDomainTab({
             </span>
             <div className="flex items-center justify-between">
               <span className="font-mono text-xs font-bold text-foreground">
-                {org.customDomain || getDefaultTenantHost(org.slug)}
+                {activeDomain}
               </span>
               <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary font-mono text-[9px]">
-                {org.customDomain ? "CUSTOM" : "DEFAULT"}
+                {org.customDomain
+                  ? t("organizations.domain_type_custom")
+                  : t("organizations.domain_type_default")}
               </Badge>
             </div>
           </div>
 
-          {/* SSL Status */}
+          {/* SSL Status (bound to real org.domainVerified & org.domainSslActive) */}
           <div className="rounded-lg bg-background/80 border border-border/60 p-3 space-y-1">
             <span className="text-[10px] font-mono text-muted-foreground block uppercase">
               {t("organizations.ssl_status_label")}
             </span>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    isSslActive ? "bg-primary animate-pulse" : "bg-muted-foreground",
+                  )}
+                />
                 <span className="font-mono text-xs font-semibold text-foreground">
-                  {t("organizations.ssl_valid")}
+                  {isSslActive ? t("organizations.ssl_valid") : t("organizations.ssl_pending")}
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-muted-foreground">TLS 1.3</span>
+              {isSslActive && (
+                <span className="text-[10px] font-mono text-muted-foreground">TLS 1.3</span>
+              )}
             </div>
           </div>
 
@@ -136,7 +176,7 @@ export function OrgNetworkDomainTab({
               <span className="font-mono text-xs font-bold text-primary">cname.kdua.net</span>
               <ActionTooltip label={t("organizations.copy_cname_tooltip")}>
                 <button
-                  onClick={() => handleCopy("cname.kdua.net", "CNAME Target")}
+                  onClick={() => handleCopy("cname.kdua.net", t("organizations.cname_target_label"))}
                   className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <Copy className="h-3 w-3" />
@@ -147,77 +187,56 @@ export function OrgNetworkDomainTab({
         </div>
       </Card>
 
-      {/* 2. VPN & Tunneling Infrastructure (Tailscale / IPsec) */}
+      {/* 2. VPN & Tunneling Infrastructure (Honest Unconfigured State — Zero Hardcoded Telemetry) */}
       <Card className="p-4 md:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" />
+              <ShieldCheck className="h-4 w-4 text-muted-foreground" />
               <h3 className="text-xs font-bold text-foreground">
                 {t("organizations.vpn_mesh_title")}
               </h3>
-              <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary font-mono text-[9px]">
-                {t("organizations.vpn_mesh_active_badge")}
+              <Badge variant="outline" className="border-border bg-muted/50 text-muted-foreground font-mono text-[9px]">
+                {t("organizations.vpn_mesh_not_configured_badge")}
               </Badge>
             </div>
             <p className="text-[11px] text-muted-foreground">
               {t("organizations.vpn_mesh_subtitle")}
             </p>
           </div>
-
-          <ActionTooltip label={t("organizations.test_handshake_tooltip")} shortcut="P">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleTestVpn}
-              disabled={testingVpn}
-              className="h-7 px-2.5 text-xs font-medium border-border bg-card hover:bg-muted text-foreground gap-1.5 shrink-0 shadow-2xs"
-            >
-              <RefreshCw className={cn("h-3 w-3", testingVpn && "animate-spin text-primary")} />
-              <span>{t("organizations.test_handshake_btn")}</span>
-            </Button>
-          </ActionTooltip>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
-          {/* Virtual IP */}
+        <p className="text-xs text-muted-foreground rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2.5">
+          {t("organizations.vpn_mesh_not_configured_notice")}
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="rounded-lg bg-background/80 border border-border/60 p-3 space-y-1">
             <span className="text-[10px] font-mono text-muted-foreground block uppercase">
               {t("organizations.tunnel_mesh_ip")}
             </span>
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs font-bold text-foreground">100.110.205.109</span>
-              <button
-                onClick={() => handleCopy("100.110.205.109", "Mesh IP")}
-                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                <Copy className="h-3 w-3" />
-              </button>
-            </div>
+            <span className="font-mono text-xs text-muted-foreground block">—</span>
           </div>
 
-          {/* BRAS Gateway */}
           <div className="rounded-lg bg-background/80 border border-border/60 p-3 space-y-1">
             <span className="text-[10px] font-mono text-muted-foreground block uppercase">
               {t("organizations.bras_gateway_node")}
             </span>
-            <span className="font-mono text-xs font-bold text-foreground block">100.64.0.1 (MikroTik CCR)</span>
+            <span className="font-mono text-xs text-muted-foreground block">—</span>
           </div>
 
-          {/* Latency */}
           <div className="rounded-lg bg-background/80 border border-border/60 p-3 space-y-1">
             <span className="text-[10px] font-mono text-muted-foreground block uppercase">
               {t("organizations.tunnel_latency")}
             </span>
-            <span className="font-mono text-xs font-bold text-primary block">14 ms (Jitter 1.2ms)</span>
+            <span className="font-mono text-xs text-muted-foreground block">—</span>
           </div>
 
-          {/* Traffic */}
           <div className="rounded-lg bg-background/80 border border-border/60 p-3 space-y-1">
             <span className="text-[10px] font-mono text-muted-foreground block uppercase">
               {t("organizations.tunnel_bandwidth")}
             </span>
-            <span className="font-mono text-xs font-bold text-foreground block">42.8 Mbps RX / 18.2 Mbps TX</span>
+            <span className="font-mono text-xs text-muted-foreground block">—</span>
           </div>
         </div>
       </Card>

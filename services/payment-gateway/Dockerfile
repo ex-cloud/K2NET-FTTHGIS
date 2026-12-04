@@ -21,8 +21,12 @@ COPY payment-gateway/ ./payment-gateway/
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/service ./payment-gateway/cmd/main.go
 
 FROM alpine:3.20
-RUN apk --no-cache add ca-certificates curl
+RUN apk --no-cache add ca-certificates curl && \
+    addgroup -S -g 10001 appuser && \
+    adduser -S -u 10001 -G appuser appuser
 WORKDIR /app
 COPY --from=builder /app/bin/service /app/service
+RUN chown -R appuser:appuser /app
+USER appuser
 EXPOSE 5002
 ENTRYPOINT ["/app/service"]

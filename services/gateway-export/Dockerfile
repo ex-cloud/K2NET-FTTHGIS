@@ -22,9 +22,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/service ./gateway-export/cmd/main.go
 
 FROM alpine:3.20
-RUN apk --no-cache add ca-certificates curl
+RUN apk --no-cache add ca-certificates curl && \
+    addgroup -S -g 10001 appuser && \
+    adduser -S -u 10001 -G appuser appuser
 WORKDIR /app
 COPY --from=builder /app/bin/service /app/service
-RUN mkdir -p /app/fonts /app/templates
+RUN mkdir -p /app/fonts /app/templates && chown -R appuser:appuser /app
+USER appuser
 EXPOSE 5007
 ENTRYPOINT ["/app/service"]
