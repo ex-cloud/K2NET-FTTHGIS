@@ -1,0 +1,7 @@
+# K2NET FTTH GIS — Vulnerability Disclosure Policy (RFC 9116)
+Contact: mailto:security@kdua.net
+Contact: https://github.com/ex-cloud/K2NET-FTTHGIS/security/advisories/new
+Expires: 2027-12-05T23:59:59.000Z
+Preferred-Languages: en, id
+Canonical: https://kdua.net/.well-known/security.txt
+Policy: https://kdua.net/.well-known/security-policy.txt
