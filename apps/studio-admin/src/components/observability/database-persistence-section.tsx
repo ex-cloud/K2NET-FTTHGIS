@@ -1,7 +1,8 @@
 import React from "react";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Card, CardContent, CardHeader, CardTitle,
-  Badge
+  Badge, DataTable, DataTableColumnHeader,
 } from "@k2net/ui";
 import {
   CheckCircle2, Archive, AlertCircle, HardDrive, Circle
@@ -66,11 +67,78 @@ export function statusBadgeClass(status: string) {
   return "border-border/40 bg-muted/40 text-muted-foreground";
 }
 
+type LargeDbObjectRow = {
+  name: string;
+  type: string;
+  sizeBytes: number;
+  sizeMb: string;
+  pct: string;
+};
+
 export function DatabaseLargeObjectsTable({
   largeWithPct,
 }: {
-  largeWithPct: Array<{ name: string; type: string; sizeBytes: number; sizeMb: string; pct: string }>;
+  largeWithPct: LargeDbObjectRow[];
 }) {
+  const columns = React.useMemo<ColumnDef<LargeDbObjectRow>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Object" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-foreground">{row.original.name}</span>
+        ),
+      },
+      {
+        accessorKey: "type",
+        header: () => <div className="text-center">Type</div>,
+        cell: ({ row }) => (
+          <div className="text-center">
+            <Badge
+              className={`text-[10px] ${
+                row.original.type === "TABLE"
+                  ? "border-primary/20 bg-primary/10 text-primary"
+                  : "border-border/40 bg-muted/40 text-muted-foreground"
+              }`}
+            >
+              {row.original.type}
+            </Badge>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "sizeBytes",
+        header: ({ column }) => (
+          <div className="flex justify-end">
+            <DataTableColumnHeader column={column} title="Size" />
+          </div>
+        ),
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold text-foreground">
+            {row.original.sizeMb} MB
+          </div>
+        ),
+      },
+      {
+        id: "pct",
+        accessorFn: (row) => parseFloat(row.pct) || 0,
+        header: ({ column }) => (
+          <div className="flex justify-end">
+            <DataTableColumnHeader column={column} title="% of DB" />
+          </div>
+        ),
+        cell: ({ row }) => (
+          <div className="text-right text-foreground/75 dark:text-muted-foreground font-mono">
+            {row.original.pct}%
+          </div>
+        ),
+      },
+    ],
+    []
+  );
+
   return (
     <Card>
       <CardHeader className="border-b border-border pb-4">
@@ -84,34 +152,13 @@ export function DatabaseLargeObjectsTable({
         </p>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-border bg-muted/30">
-                <th className="px-4 py-2.5 text-left font-semibold text-foreground/75 dark:text-muted-foreground">Object</th>
-                <th className="px-4 py-2.5 text-center font-semibold text-foreground/75 dark:text-muted-foreground">Type</th>
-                <th className="px-4 py-2.5 text-right font-semibold text-foreground/75 dark:text-muted-foreground">Size</th>
-                <th className="px-4 py-2.5 text-right font-semibold text-foreground/75 dark:text-muted-foreground">% of DB</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {largeWithPct.map((obj, i) => (
-                <tr key={`${obj.name}-${i}`} className="hover:bg-muted/30 transition-colors">
-                  <td className="px-4 py-2.5 font-mono text-foreground">{obj.name}</td>
-                  <td className="px-4 py-2.5 text-center">
-                    <Badge className={`text-[10px] ${obj.type === "TABLE"
-                      ? "border-primary/20 bg-primary/10 text-primary"
-                      : "border-border/40 bg-muted/40 text-muted-foreground"}`}>
-                      {obj.type}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-foreground">{obj.sizeMb} MB</td>
-                  <td className="px-4 py-2.5 text-right text-foreground/75 dark:text-muted-foreground">{obj.pct}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={largeWithPct}
+          density="compact"
+          showPagination={false}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+        />
       </CardContent>
     </Card>
   );

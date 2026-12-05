@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Card, Button, Badge } from "@k2net/ui";
+import type { ColumnDef } from "@tanstack/react-table";
+import { Card, Button, Badge, DataTable, DataTableColumnHeader } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { ShieldCheck, ShieldAlert, RefreshCw } from "lucide-react";
 import type { PlatformModuleItem, OrphanAuditResult } from "@/hooks/usePlatformModules";
@@ -21,6 +22,74 @@ export function ModuleIntegrityAuditView({
 
   const orphanAlertCount =
     (audit?.orphanPermissions?.length || 0) + (audit?.unmappedModules?.length || 0);
+
+  const columns = React.useMemo<ColumnDef<PlatformModuleItem>[]>(
+    () => [
+      {
+        accessorKey: "code",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("modules.table_code")} />
+        ),
+        cell: ({ row }) => (
+          <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/80 font-mono font-semibold text-foreground text-[11px]">
+            {row.original.code}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("modules.table_name")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-semibold text-foreground">{row.original.name}</span>
+        ),
+      },
+      {
+        accessorKey: "scope",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("modules.table_scope")} />
+        ),
+        cell: ({ row }) => (
+          <Badge
+            variant={row.original.scope === "SYSTEM" ? "secondary" : "outline"}
+            className="text-[10px]"
+          >
+            {row.original.scope}
+          </Badge>
+        ),
+      },
+      {
+        id: "permissionsCount",
+        accessorFn: (row) => row.permissions?.length ?? 0,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("modules.table_permissions")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold text-foreground">
+            {row.original.permissions?.length ?? 0}
+          </span>
+        ),
+      },
+      {
+        id: "mappedCodes",
+        header: "Mapped PBAC Codes",
+        cell: ({ row }) => (
+          <div className="flex flex-wrap gap-1 max-w-[500px]">
+            {(row.original.permissions || []).map((p) => (
+              <span
+                key={p.code}
+                className="px-1.5 py-0.5 rounded font-mono text-[10px] bg-muted/80 text-foreground border border-border/80"
+              >
+                {p.code}
+              </span>
+            ))}
+          </div>
+        ),
+      },
+    ],
+    [t]
+  );
 
   return (
     <div className="space-y-6">
@@ -109,51 +178,14 @@ export function ModuleIntegrityAuditView({
         </Card>
       </div>
 
-      <div className="w-full overflow-x-auto border border-border/80 rounded-xl">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-muted/40 border-b border-border/80 sticky top-0 z-10 backdrop-blur-xs">
-            <tr className="font-semibold text-muted-foreground text-[11px] uppercase tracking-wider">
-              <th className="py-2.5 px-4">{t("modules.table_code")}</th>
-              <th className="py-2.5 px-4">{t("modules.table_name")}</th>
-              <th className="py-2.5 px-4">{t("modules.table_scope")}</th>
-              <th className="py-2.5 px-4">{t("modules.table_permissions")}</th>
-              <th className="py-2.5 px-4">Mapped PBAC Codes</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/60">
-            {modules.map((mod) => (
-              <tr key={mod.code} className="hover:bg-muted/30 transition-colors">
-                <td className="py-2.5 px-4 font-mono font-semibold text-foreground">
-                  <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/80 text-[11px]">
-                    {mod.code}
-                  </span>
-                </td>
-                <td className="py-2.5 px-4 font-semibold text-foreground">{mod.name}</td>
-                <td className="py-2.5 px-4">
-                  <Badge variant={mod.scope === "SYSTEM" ? "secondary" : "outline"} className="text-[10px]">
-                    {mod.scope}
-                  </Badge>
-                </td>
-                <td className="py-2.5 px-4 font-mono font-semibold">
-                  {mod.permissions?.length ?? 0}
-                </td>
-                <td className="py-2.5 px-4">
-                  <div className="flex flex-wrap gap-1 max-w-[500px]">
-                    {(mod.permissions || []).map((p) => (
-                      <span
-                        key={p.code}
-                        className="px-1.5 py-0.2 rounded font-mono text-[10px] bg-muted/80 text-foreground border border-border/80"
-                      >
-                        {p.code}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        columns={columns}
+        data={modules}
+        isLoading={isLoading}
+        density="compact"
+        showPagination
+        pageSize={15}
+      />
     </div>
   );
 }

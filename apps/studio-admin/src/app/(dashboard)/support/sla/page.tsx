@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import type { ColumnDef } from "@tanstack/react-table";
 import { Link } from "@/lib/navigation-compat";
 import { useTranslation, type TranslationKey } from "@k2net/i18n";
 import { useSession } from "@/lib/auth-compat";
@@ -15,7 +16,7 @@ import {
   ArrowRight,
   RefreshCw,
 } from "lucide-react";
-import { Card, Button, Badge } from "@k2net/ui";
+import { Card, Button, Badge, DataTable, DataTableColumnHeader } from "@k2net/ui";
 
 type TranslateFn = (key: TranslationKey, params?: Record<string, string | number>) => string;
 
@@ -105,54 +106,6 @@ function buildSlaTiers(metrics: SlaMetrics | null, t: TranslateFn): SlaTierConfi
   ];
 }
 
-interface SlaSeverityRowProps {
-  tier: SlaTierConfig;
-  loading: boolean;
-  hasMetrics: boolean;
-  t: TranslateFn;
-}
-
-function SlaSeverityRow({ tier, loading, hasMetrics, t }: SlaSeverityRowProps) {
-  const isBreached = tier.open > 0 && tier.id === "sev1";
-  return (
-    <tr className="hover:bg-muted/10">
-      <td className={`py-3 px-3 font-semibold ${tier.color} flex items-center gap-1.5`}>
-        <span className={`size-2 rounded-full ${tier.dotColor} inline-block`} />
-        {tier.name}
-      </td>
-      <td className="py-3 px-3 text-foreground/90">
-        <div>{tier.desc}</div>
-        <div className="text-[10px] text-muted-foreground mt-0.5">
-          {t("support.tier_tickets_count", { open: tier.open, total: tier.total })}
-        </div>
-      </td>
-      <td className="py-3 px-3 font-mono text-foreground font-semibold">{tier.initialResponse}</td>
-      <td className="py-3 px-3 font-mono text-foreground font-semibold">{tier.mttr}</td>
-      <td className="py-3 px-3">
-        {loading || !hasMetrics ? (
-          <span className="text-muted-foreground font-mono text-xs">...</span>
-        ) : isBreached ? (
-          <Badge
-            variant="destructive"
-            className="text-[10px] bg-destructive/10 text-destructive border-destructive/20 font-medium"
-          >
-            {t("support.status_open_outage", { count: tier.open })}
-          </Badge>
-        ) : (
-          <Badge
-            variant="default"
-            className="text-[10px] bg-green-500/10 text-green-500 border-green-500/20 font-medium"
-          >
-            {t("support.status_compliant_rate", {
-              rate: tier.complianceRate.toFixed(1),
-            })}
-          </Badge>
-        )}
-      </td>
-    </tr>
-  );
-}
-
 function getResponseSubtitle(metrics: SlaMetrics | null, t: TranslateFn): string {
   if (!metrics) return t("support.loading_metrics");
   if (metrics.openTickets > 0) return t("support.kpi_active_queue_count", { count: metrics.openTickets });
@@ -206,7 +159,95 @@ export default function SupportSlaPage() {
     fetchMetrics();
   }, [fetchMetrics]);
 
-  const tiers = buildSlaTiers(metrics, t);
+  const tiers = useMemo(() => buildSlaTiers(metrics, t), [metrics, t]);
+  const hasMetrics = Boolean(metrics);
+
+  const columns = useMemo<ColumnDef<SlaTierConfig>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("support.col_severity")} />
+        ),
+        cell: ({ row }) => {
+          const tier = row.original;
+          return (
+            <div className={`font-semibold ${tier.color} flex items-center gap-1.5`}>
+              <span className={`size-2 rounded-full ${tier.dotColor} inline-block shrink-0`} />
+              <span>{tier.name}</span>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "desc",
+        header: t("support.col_scope"),
+        cell: ({ row }) => {
+          const tier = row.original;
+          return (
+            <div className="text-foreground/90">
+              <div>{tier.desc}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">
+                {t("support.tier_tickets_count", { open: tier.open, total: tier.total })}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "initialResponse",
+        header: t("support.col_initial_response"),
+        cell: ({ row }) => (
+          <span className="font-mono text-foreground font-semibold">
+            {row.original.initialResponse}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "mttr",
+        header: t("support.col_target_mttr"),
+        cell: ({ row }) => (
+          <span className="font-mono text-foreground font-semibold">
+            {row.original.mttr}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "complianceRate",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("support.col_status")} />
+        ),
+        cell: ({ row }) => {
+          const tier = row.original;
+          const isBreached = tier.open > 0 && tier.id === "sev1";
+          if (loading || !hasMetrics) {
+            return <span className="text-muted-foreground font-mono text-xs">...</span>;
+          }
+          if (isBreached) {
+            return (
+              <Badge
+                variant="destructive"
+                className="text-[10px] bg-destructive/10 text-destructive border-destructive/20 font-medium"
+              >
+                {t("support.status_open_outage", { count: tier.open })}
+              </Badge>
+            );
+          }
+          return (
+            <Badge
+              variant="default"
+              className="text-[10px] bg-green-500/10 text-green-500 border-green-500/20 font-medium"
+            >
+              {t("support.status_compliant_rate", {
+                rate: tier.complianceRate.toFixed(1),
+              })}
+            </Badge>
+          );
+        },
+      },
+    ],
+    [t, loading, hasMetrics]
+  );
 
   return (
     <div className="relative flex flex-col w-full h-full bg-background pt-6 pb-6 gap-6 px-4 md:px-6 overflow-y-auto custom-scrollbar-thin">
@@ -334,30 +375,12 @@ export default function SupportSlaPage() {
           </Badge>
         </div>
 
-        <div className="border border-border/50 rounded-lg overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-muted/30 border-b border-border/50 text-muted-foreground">
-              <tr>
-                <th className="py-2.5 px-3 font-medium">{t("support.col_severity")}</th>
-                <th className="py-2.5 px-3 font-medium">{t("support.col_scope")}</th>
-                <th className="py-2.5 px-3 font-medium">{t("support.col_initial_response")}</th>
-                <th className="py-2.5 px-3 font-medium">{t("support.col_target_mttr")}</th>
-                <th className="py-2.5 px-3 font-medium">{t("support.col_status")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/30">
-              {tiers.map((tier) => (
-                <SlaSeverityRow
-                  key={tier.id}
-                  tier={tier}
-                  loading={loading}
-                  hasMetrics={Boolean(metrics)}
-                  t={t}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={tiers}
+          density="compact"
+          showPagination={false}
+        />
 
         <div className="flex items-center justify-between pt-2">
           <span className="text-xs text-muted-foreground">

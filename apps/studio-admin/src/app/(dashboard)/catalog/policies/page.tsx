@@ -1,5 +1,14 @@
 import * as React from "react";
-import { PageHero, Card, Button, Badge, PageLayout } from "@k2net/ui";
+import type { ColumnDef } from "@tanstack/react-table";
+import {
+  PageHero,
+  Card,
+  Button,
+  Badge,
+  PageLayout,
+  DataTable,
+  DataTableColumnHeader,
+} from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
   ScrollText,
@@ -32,6 +41,57 @@ export default function BillingPoliciesPage() {
   const taxRate = policyMap.get("billing.tax_rate_percentage") ?? policyMap.get("tax_rate_percent") ?? "11.0";
   const timezone = policyMap.get("billing.timezone") ?? "Asia/Jakarta (WIB)";
   const invoiceFormat = policyMap.get("billing.invoice_number_format") ?? policyMap.get("invoice_number_format") ?? "INV/{YYYY}/{MM}/{SEQ:5}";
+
+  type PolicyItem = (typeof policies)[number];
+
+  const columns = React.useMemo<ColumnDef<PolicyItem>[]>(
+    () => [
+      {
+        accessorKey: "policyKey",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("billing.policy_th_key")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold text-foreground text-xs">
+            {row.original.policyKey}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "policyValue",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("billing.policy_th_value")} />
+        ),
+        cell: ({ row }) => (
+          <span className="px-2 py-0.5 rounded-sm bg-muted/40 border border-border/60 text-foreground font-mono font-bold text-xs">
+            {row.original.policyValue}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "description",
+        header: t("billing.policy_th_description"),
+        cell: ({ row }) => (
+          <span className="font-sans text-muted-foreground text-[11px]">
+            {row.original.description || "—"}
+          </span>
+        ),
+      },
+      {
+        id: "status",
+        header: () => <div className="text-right">{t("billing.policy_th_status")}</div>,
+        cell: () => (
+          <div className="text-right">
+            <span className="inline-flex items-center gap-1 text-[10px] text-primary font-sans font-medium">
+              <CheckCircle2 className="size-3" />
+              <span>Enforced</span>
+            </span>
+          </div>
+        ),
+      },
+    ],
+    [t]
+  );
 
   return (
     <PageLayout variant="workspace" spaceY="space-y-6">
@@ -249,56 +309,19 @@ export default function BillingPoliciesPage() {
           </Badge>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-border/80 bg-muted/30 text-muted-foreground text-[11px] font-semibold">
-                <th className="py-2.5 px-3">{t("billing.policy_th_key")}</th>
-                <th className="py-2.5 px-3">{t("billing.policy_th_value")}</th>
-                <th className="py-2.5 px-3">{t("billing.policy_th_description")}</th>
-                <th className="py-2.5 px-3 text-right">{t("billing.policy_th_status")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60 font-mono">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-muted-foreground">
-                    <RefreshCcw className="size-4 animate-spin text-primary mx-auto mb-1" />
-                    <span className="text-xs">{t("common.loading")}</span>
-                  </td>
-                </tr>
-              ) : policies.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-muted-foreground font-sans">
-                    {t("billing.no_policies_found")}
-                  </td>
-                </tr>
-              ) : (
-                policies.map((policy) => (
-                  <tr key={policy.id || policy.policyKey} className="hover:bg-muted/15 transition-colors">
-                    <td className="py-2.5 px-3 font-semibold text-foreground">
-                      {policy.policyKey}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded-sm bg-muted/40 border border-border/60 text-foreground font-bold">
-                        {policy.policyValue}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-sans text-muted-foreground text-[11px]">
-                      {policy.description || "—"}
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <span className="inline-flex items-center gap-1 text-[10px] text-primary font-sans font-medium">
-                        <CheckCircle2 className="size-3" />
-                        <span>Enforced</span>
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={policies}
+          isLoading={isLoading}
+          density="compact"
+          showPagination={policies.length > 10}
+          pageSize={10}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          emptyState={{
+            icon: <ScrollText className="size-8 text-muted-foreground/50" />,
+            title: t("billing.no_policies_found"),
+          }}
+        />
       </div>
     </PageLayout>
   );

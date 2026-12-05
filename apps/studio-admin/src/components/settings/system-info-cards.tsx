@@ -1,7 +1,10 @@
 import * as React from "react";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Badge,
   Skeleton,
+  DataTable,
+  DataTableColumnHeader,
   cn,
 } from "@k2net/ui";
 import {
@@ -434,6 +437,177 @@ export function SystemPatchesChangelogCard({
   const { t } = useTranslation();
   const patches = info?.patchInfo?.recentPatches || [];
 
+  const getTypeBadge = React.useCallback(
+    (type: string) => {
+      switch (type) {
+        case "BASELINE":
+          return (
+            <Badge
+              variant="outline"
+              className="border-primary/30 bg-primary/10 text-primary text-[9px] font-bold px-1.5 py-0"
+            >
+              {t("settings.system_info.tag_baseline")}
+            </Badge>
+          );
+        case "SECURITY":
+          return (
+            <Badge
+              variant="outline"
+              className="border-border bg-muted/60 text-foreground text-[9px] font-bold px-1.5 py-0"
+            >
+              {t("settings.system_info.tag_security")}
+            </Badge>
+          );
+        case "BUGFIX":
+          return (
+            <Badge
+              variant="outline"
+              className="border-border bg-muted/40 text-foreground text-[9px] font-medium px-1.5 py-0"
+            >
+              {t("settings.system_info.tag_bugfix")}
+            </Badge>
+          );
+        case "PERFORMANCE":
+          return (
+            <Badge
+              variant="outline"
+              className="border-border bg-muted/40 text-foreground text-[9px] font-medium px-1.5 py-0"
+            >
+              {t("settings.system_info.tag_performance")}
+            </Badge>
+          );
+        case "MIGRATION":
+          return (
+            <Badge
+              variant="outline"
+              className="border-border bg-muted/40 text-foreground text-[9px] font-medium px-1.5 py-0"
+            >
+              {t("settings.system_info.tag_migration")}
+            </Badge>
+          );
+        default:
+          return (
+            <Badge
+              variant="outline"
+              className="border-border text-foreground bg-muted/30 text-[9px] px-1.5 py-0"
+            >
+              {type}
+            </Badge>
+          );
+      }
+    },
+    [t]
+  );
+
+  type PatchItem = (typeof patches)[number];
+
+  const columns = React.useMemo<ColumnDef<PatchItem>[]>(
+    () => [
+      {
+        accessorKey: "version",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("settings.system_info.col_patch_version")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono font-bold text-foreground whitespace-nowrap">
+            {row.original.version}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "type",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("settings.system_info.col_patch_type")} />
+        ),
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap">{getTypeBadge(row.original.type)}</span>
+        ),
+      },
+      {
+        accessorKey: "component",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("settings.system_info.col_component")} />
+        ),
+        cell: ({ row }) => (
+          <span className="text-foreground font-medium whitespace-nowrap">
+            {row.original.component}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "description",
+        header: t("settings.system_info.col_description"),
+        cell: ({ row }) => (
+          <div className="text-muted-foreground max-w-[280px] truncate" title={row.original.description}>
+            {row.original.description}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "dbMigration",
+        header: t("settings.system_info.col_db_migration"),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+            {row.original.dbMigration || "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "commitHash",
+        header: t("settings.system_info.col_commit"),
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap">
+            <CopyableBadge
+              text={row.original.commitHash}
+              label={t("settings.system_info.commit_hash_label")}
+              className="py-0.5 px-1.5 text-[10px]"
+            />
+          </span>
+        ),
+      },
+      {
+        accessorKey: "releaseDate",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("settings.system_info.col_date")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+            {row.original.releaseDate}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: () => <div className="text-right">{t("settings.system_info.col_status")}</div>,
+        cell: ({ row }) => {
+          const patch = row.original;
+          return (
+            <div className="text-right whitespace-nowrap">
+              <Badge
+                variant="outline"
+                className={cn(
+                  "text-[9px] font-semibold px-1.5 py-0",
+                  patch.status === "ACTIVE"
+                    ? "border-primary/40 bg-primary/10 text-primary"
+                    : patch.status === "DEPLOYED"
+                    ? "border-border bg-muted/30 text-foreground"
+                    : "border-border text-muted-foreground"
+                )}
+              >
+                {patch.status === "ACTIVE"
+                  ? t("settings.system_info.status_active")
+                  : patch.status === "DEPLOYED"
+                  ? t("settings.system_info.status_deployed")
+                  : t("settings.system_info.status_planned")}
+              </Badge>
+            </div>
+          );
+        },
+      },
+    ],
+    [t, getTypeBadge]
+  );
+
   if (loading && !info) {
     return (
       <div className="rounded-lg border border-border/80 bg-card p-3 space-y-2">
@@ -443,134 +617,14 @@ export function SystemPatchesChangelogCard({
     );
   }
 
-  const getTypeBadge = (type: string) => {
-    switch (type) {
-      case "BASELINE":
-        return (
-          <Badge
-            variant="outline"
-            className="border-primary/30 bg-primary/10 text-primary text-[9px] font-bold px-1.5 py-0"
-          >
-            {t("settings.system_info.tag_baseline")}
-          </Badge>
-        );
-      case "SECURITY":
-        return (
-          <Badge
-            variant="outline"
-            className="border-border bg-muted/60 text-foreground text-[9px] font-bold px-1.5 py-0"
-          >
-            {t("settings.system_info.tag_security")}
-          </Badge>
-        );
-      case "BUGFIX":
-        return (
-          <Badge
-            variant="outline"
-            className="border-border bg-muted/40 text-foreground text-[9px] font-medium px-1.5 py-0"
-          >
-            {t("settings.system_info.tag_bugfix")}
-          </Badge>
-        );
-      case "PERFORMANCE":
-        return (
-          <Badge
-            variant="outline"
-            className="border-border bg-muted/40 text-foreground text-[9px] font-medium px-1.5 py-0"
-          >
-            {t("settings.system_info.tag_performance")}
-          </Badge>
-        );
-      case "MIGRATION":
-        return (
-          <Badge
-            variant="outline"
-            className="border-border bg-muted/40 text-foreground text-[9px] font-medium px-1.5 py-0"
-          >
-            {t("settings.system_info.tag_migration")}
-          </Badge>
-        );
-      default:
-        return (
-          <Badge
-            variant="outline"
-            className="border-border text-foreground bg-muted/30 text-[9px] px-1.5 py-0"
-          >
-            {type}
-          </Badge>
-        );
-    }
-  };
-
   return (
-    <div className="rounded-lg border border-border/80 bg-card overflow-hidden shadow-xs">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-muted/30 border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider font-semibold">
-            <tr>
-              <th className="py-2 px-3">{t("settings.system_info.col_patch_version")}</th>
-              <th className="py-2 px-3">{t("settings.system_info.col_patch_type")}</th>
-              <th className="py-2 px-3">{t("settings.system_info.col_component")}</th>
-              <th className="py-2 px-3">{t("settings.system_info.col_description")}</th>
-              <th className="py-2 px-3">{t("settings.system_info.col_db_migration")}</th>
-              <th className="py-2 px-3">{t("settings.system_info.col_commit")}</th>
-              <th className="py-2 px-3">{t("settings.system_info.col_date")}</th>
-              <th className="py-2 px-3 text-right">{t("settings.system_info.col_status")}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/60">
-            {patches.map((patch) => (
-              <tr key={patch.id} className="hover:bg-muted/20 transition-colors">
-                <td className="py-2 px-3 font-mono font-bold text-foreground whitespace-nowrap">
-                  {patch.version}
-                </td>
-                <td className="py-2 px-3 whitespace-nowrap">
-                  {getTypeBadge(patch.type)}
-                </td>
-                <td className="py-2 px-3 text-foreground font-medium whitespace-nowrap">
-                  {patch.component}
-                </td>
-                <td className="py-2 px-3 text-muted-foreground max-w-[280px] truncate" title={patch.description}>
-                  {patch.description}
-                </td>
-                <td className="py-2 px-3 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                  {patch.dbMigration || "—"}
-                </td>
-                <td className="py-2 px-3 whitespace-nowrap">
-                  <CopyableBadge
-                    text={patch.commitHash}
-                    label={t("settings.system_info.commit_hash_label")}
-                    className="py-0.5 px-1.5 text-[10px]"
-                  />
-                </td>
-                <td className="py-2 px-3 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                  {patch.releaseDate}
-                </td>
-                <td className="py-2 px-3 text-right whitespace-nowrap">
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      "text-[9px] font-semibold px-1.5 py-0",
-                      patch.status === "ACTIVE"
-                        ? "border-primary/40 bg-primary/10 text-primary"
-                        : patch.status === "DEPLOYED"
-                        ? "border-border bg-muted/30 text-foreground"
-                        : "border-border text-muted-foreground"
-                    )}
-                  >
-                    {patch.status === "ACTIVE"
-                      ? t("settings.system_info.status_active")
-                      : patch.status === "DEPLOYED"
-                      ? t("settings.system_info.status_deployed")
-                      : t("settings.system_info.status_planned")}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <DataTable
+      columns={columns}
+      data={patches}
+      density="compact"
+      showPagination={patches.length > 10}
+      pageSize={10}
+    />
   );
 }
 

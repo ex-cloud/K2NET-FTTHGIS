@@ -1,5 +1,6 @@
 import React from "react";
-import { Badge } from "@k2net/ui";
+import type { ColumnDef } from "@tanstack/react-table";
+import { Badge, DataTable, DataTableColumnHeader } from "@k2net/ui";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import {
   AreaChart,
@@ -85,58 +86,100 @@ export function ServiceTableView({
   rows: ServiceHealthRow[];
   onServiceClick: (svc: ServiceHealthRow) => void;
 }) {
+  const columns = React.useMemo<ColumnDef<ServiceHealthRow>[]>(
+    () => [
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Status" />
+        ),
+        cell: ({ row }) => {
+          const svc = row.original;
+          return (
+            <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider border border-border">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  svc.status === "up"
+                    ? "bg-primary animate-pulse"
+                    : svc.status === "down"
+                    ? "bg-rose-500"
+                    : "bg-muted-foreground"
+                }`}
+              />
+              {svc.status}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Service Name" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-semibold text-foreground group-hover:text-primary transition-colors text-xs">
+            {row.original.name}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "category",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Category" />
+        ),
+        cell: ({ row }) => (
+          <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">
+            {row.original.category}
+          </span>
+        ),
+      },
+      {
+        id: "trend",
+        header: () => <div className="text-center">Throughput Trend</div>,
+        cell: ({ row }) => (
+          <div className="flex justify-center">
+            <MiniBarChart data={row.original.bars} unit={row.original.unit} />
+          </div>
+        ),
+      },
+      {
+        accessorKey: "rps",
+        header: ({ column }) => (
+          <div className="flex justify-end">
+            <DataTableColumnHeader column={column} title="RPS Value" />
+          </div>
+        ),
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-xs text-foreground font-medium">
+            {row.original.rps}{" "}
+            <span className="text-[10px] text-muted-foreground font-normal">
+              {row.original.unit}
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: "action",
+        header: "",
+        cell: () => (
+          <div className="flex justify-end">
+            <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-40 group-hover:opacity-100 transition-opacity" />
+          </div>
+        ),
+      },
+    ],
+    []
+  );
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse">
-        <thead>
-          <tr className="border-b border-border text-xs font-bold text-muted-foreground uppercase tracking-wider bg-muted/20">
-            <th className="px-5 py-3 w-28">Status</th>
-            <th className="px-5 py-3">Service Name</th>
-            <th className="px-5 py-3">Category</th>
-            <th className="px-5 py-3 text-center w-36">Throughput Trend</th>
-            <th className="px-5 py-3 text-right w-32">RPS Value</th>
-            <th className="px-5 py-3 w-16" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {rows.map((svc) => (
-            <tr
-              key={svc.key}
-              onClick={() => onServiceClick(svc)}
-              className="hover:bg-muted/30 transition-colors cursor-pointer group/row"
-            >
-              <td className="px-5 py-3.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider border">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      svc.status === "up" ? "bg-primary animate-pulse" : svc.status === "down" ? "bg-rose-500" : "bg-muted-foreground"
-                    }`}
-                  />
-                  {svc.status}
-                </span>
-              </td>
-              <td className="px-5 py-3.5 font-semibold text-foreground group-hover/row:text-primary transition-colors text-sm">
-                {svc.name}
-              </td>
-              <td className="px-5 py-3.5 text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                {svc.category}
-              </td>
-              <td className="px-5 py-3.5 align-middle">
-                <div className="flex justify-center">
-                  <MiniBarChart data={svc.bars} unit={svc.unit} />
-                </div>
-              </td>
-              <td className="px-5 py-3.5 text-right font-mono text-xs text-foreground font-medium">
-                {svc.rps} <span className="text-[10px] text-muted-foreground font-normal">{svc.unit}</span>
-              </td>
-              <td className="px-5 py-3.5 text-right">
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-30 group-hover/row:opacity-100 transition-opacity" />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      columns={columns}
+      data={rows}
+      density="compact"
+      showPagination={false}
+      containerClassName="border-0 rounded-none shadow-none bg-transparent"
+      onRowClick={onServiceClick}
+    />
   );
 }
 

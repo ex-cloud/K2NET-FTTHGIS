@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { ColumnDef } from "@tanstack/react-table";
 import { useTranslation } from "@k2net/i18n";
 import {
   Dialog,
@@ -10,6 +11,8 @@ import {
   Button,
   Badge,
   Card,
+  DataTable,
+  DataTableColumnHeader,
 } from "@k2net/ui";
 import {
   Activity,
@@ -89,51 +92,6 @@ function MetricSummaryCard({
         <p className="text-[10px] text-muted-foreground font-mono">{subvalue}</p>
       )}
     </Card>
-  );
-}
-
-function PonPortRow({ port }: { port: OltTelemetryPortMetric }) {
-  const isUp = port.operStatus === "UP";
-
-  return (
-    <tr className="border-b border-border/50 text-xs">
-      <td className="py-2 px-2.5 font-mono font-semibold text-foreground">
-        {port.portName}
-      </td>
-      <td className="py-2 px-2.5">
-        <Badge
-          variant="outline"
-          className={`text-[9px] font-mono uppercase px-1.5 py-0 ${
-            isUp
-              ? "bg-primary/10 text-primary border-primary/20"
-              : "bg-muted/40 text-muted-foreground border-border/60"
-          }`}
-        >
-          {port.operStatus}
-        </Badge>
-      </td>
-      <td className="py-2 px-2.5 font-mono text-muted-foreground">
-        {isUp ? `${port.activeOnts} / ${port.maxOnts}` : "—"}
-      </td>
-      <td className="py-2 px-2.5 font-mono text-foreground">
-        {isUp ? `+${port.txPowerDbm.toFixed(2)} dBm` : "—"}
-      </td>
-      <td className="py-2 px-2.5 font-mono text-foreground">
-        {isUp ? `${port.rxAvgPowerDbm.toFixed(2)} dBm` : "—"}
-      </td>
-      <td className="py-2 px-2.5 text-right">
-        <Badge
-          variant="outline"
-          className={`text-[9px] font-mono px-1.5 py-0 ${
-            port.signalQuality === "EXCELLENT"
-              ? "bg-primary/10 text-primary border-primary/20"
-              : "bg-muted/30 text-muted-foreground border-border/60"
-          }`}
-        >
-          {port.signalQuality}
-        </Badge>
-      </td>
-    </tr>
   );
 }
 
@@ -240,36 +198,120 @@ function TelemetryPortMatrixTable({
   portMetrics?: OltTelemetryPortMetric[];
   noDataLabel: string;
 }) {
-  const hasPorts = Boolean(portMetrics && portMetrics.length > 0);
+  const columns = React.useMemo<ColumnDef<OltTelemetryPortMetric>[]>(
+    () => [
+      {
+        accessorKey: "portName",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Port" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold text-foreground">
+            {row.original.portName}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "operStatus",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Status" />
+        ),
+        cell: ({ row }) => {
+          const isUp = row.original.operStatus === "UP";
+          return (
+            <Badge
+              variant="outline"
+              className={`text-[9px] font-mono uppercase px-1.5 py-0 ${
+                isUp
+                  ? "bg-primary/10 text-primary border-primary/20"
+                  : "bg-muted/40 text-muted-foreground border-border/60"
+              }`}
+            >
+              {row.original.operStatus}
+            </Badge>
+          );
+        },
+      },
+      {
+        accessorKey: "activeOnts",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Active ONTs" />
+        ),
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <span className="font-mono text-muted-foreground">
+              {p.operStatus === "UP" ? `${p.activeOnts} / ${p.maxOnts}` : "—"}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "txPowerDbm",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Tx Power" />
+        ),
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <span className="font-mono text-foreground">
+              {p.operStatus === "UP" ? `+${p.txPowerDbm.toFixed(2)} dBm` : "—"}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "rxAvgPowerDbm",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Rx Power" />
+        ),
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <span className="font-mono text-foreground">
+              {p.operStatus === "UP" ? `${p.rxAvgPowerDbm.toFixed(2)} dBm` : "—"}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "signalQuality",
+        header: () => <div className="text-right">Signal</div>,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="text-right">
+              <Badge
+                variant="outline"
+                className={`text-[9px] font-mono px-1.5 py-0 ${
+                  p.signalQuality === "EXCELLENT"
+                    ? "bg-primary/10 text-primary border-primary/20"
+                    : "bg-muted/30 text-muted-foreground border-border/60"
+                }`}
+              >
+                {p.signalQuality}
+              </Badge>
+            </div>
+          );
+        },
+      },
+    ],
+    []
+  );
 
   return (
-    <div className="rounded-md border border-border/70 overflow-hidden max-h-56 overflow-y-auto">
-      <table className="w-full text-left border-collapse">
-        <thead className="bg-muted/40 text-[10px] font-mono uppercase text-muted-foreground sticky top-0 border-b border-border">
-          <tr>
-            <th className="py-1.5 px-2.5">Port</th>
-            <th className="py-1.5 px-2.5">Status</th>
-            <th className="py-1.5 px-2.5">Active ONTs</th>
-            <th className="py-1.5 px-2.5">Tx Power</th>
-            <th className="py-1.5 px-2.5">Rx Power</th>
-            <th className="py-1.5 px-2.5 text-right">Signal</th>
-          </tr>
-        </thead>
-        <tbody>
-          {hasPorts && portMetrics ? (
-            portMetrics.map((p) => <PonPortRow key={p.portNumber} port={p} />)
-          ) : (
-            <tr>
-              <td
-                colSpan={6}
-                className="py-4 text-center text-muted-foreground"
-              >
-                {noDataLabel}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+    <div className="max-h-60 overflow-y-auto rounded-md border border-border/70">
+      <DataTable
+        columns={columns}
+        data={portMetrics ?? []}
+        density="compact"
+        showPagination={false}
+        containerClassName="border-0 rounded-none shadow-none bg-transparent"
+        emptyState={{
+          icon: <Server className="size-8 text-muted-foreground/50" />,
+          title: noDataLabel,
+        }}
+      />
     </div>
   );
 }
