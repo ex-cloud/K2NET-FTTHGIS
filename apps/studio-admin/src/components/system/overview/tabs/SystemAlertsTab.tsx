@@ -1,7 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "@/lib/navigation-compat";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@k2net/i18n";
+import {
+  Button,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from "@k2net/ui";
 import {
   CheckCircle2,
   Database,
@@ -9,13 +15,11 @@ import {
   ShieldCheck,
   Server,
   RotateCcw,
-  Loader2,
   FolderKanban,
 } from "lucide-react";
 import type { SystemAlertItem } from "../recent-operations-types";
-import { useOverviewTableControls, type FilterPillOption } from "../use-overview-table-controls";
+import type { FilterPillOption } from "../use-overview-table-controls";
 import { OverviewTabToolbar } from "../OverviewTabToolbar";
-import { OverviewSortableHeader } from "../OverviewSortableHeader";
 import { SystemAlertContextMenu } from "../OverviewContextMenu";
 
 interface SystemAlertsTabProps {
@@ -47,7 +51,6 @@ function getSeverityMeta(severity: string) {
   };
 }
 
-/** Mini health pill for the "All Clear" empty state */
 function HealthPill({
   label,
   icon: Icon,
@@ -76,8 +79,9 @@ function HealthPill({
 export function SystemAlertsTab({ items, loading }: SystemAlertsTabProps) {
   const router = useRouter();
   const { t } = useTranslation();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState("ALL");
 
-  // Dynamic filter pills
   const filterOptions = useMemo<FilterPillOption[]>(() => {
     const criticalCount = items.filter((a) => (a.severity ?? "").toLowerCase() === "critical").length;
     const warningCount = items.filter((a) => (a.severity ?? "").toLowerCase() === "warning").length;
@@ -91,34 +95,14 @@ export function SystemAlertsTab({ items, loading }: SystemAlertsTabProps) {
     ];
   }, [items, t]);
 
-  const {
-    searchQuery,
-    setSearchQuery,
-    activeFilter,
-    setActiveFilter,
-    sortField,
-    sortDir,
-    handleSort,
-    visibleItems,
-    totalFilteredCount,
-    totalCount,
-    hasMore,
-    sentinelRef,
-    resetFilters,
-  } = useOverviewTableControls<SystemAlertItem>({
-    items,
-    defaultSortField: "severity",
-    defaultSortDir: "desc",
-    initialLimit: 10,
-    batchSize: 10,
-    filterPredicate: (item, filter) => {
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
       const s = (item.severity ?? "").toUpperCase();
-      if (filter === "CRITICAL") return s === "CRITICAL";
-      if (filter === "WARNING") return s === "WARNING" || s === "WARN";
-      if (filter === "INFO") return s === "INFO";
-      return true;
-    },
-    searchPredicate: (item, q) => {
+      if (activeFilter === "CRITICAL" && s !== "CRITICAL") return false;
+      if (activeFilter === "WARNING" && s !== "WARNING" && s !== "WARN") return false;
+      if (activeFilter === "INFO" && s !== "INFO") return false;
+      if (!q) return true;
       return (
         (item.title ?? "").toLowerCase().includes(q) ||
         (item.service ?? "").toLowerCase().includes(q) ||
@@ -126,50 +110,91 @@ export function SystemAlertsTab({ items, loading }: SystemAlertsTabProps) {
         (item.severity ?? "").toLowerCase().includes(q) ||
         (item.triggerTime ?? "").toLowerCase().includes(q)
       );
-    },
-    sortComparator: (a, b, field, dir) => {
-      let valA: string | number = "";
-      let valB: string | number = "";
+    });
+  }, [items, searchQuery, activeFilter]);
 
-      if (field === "severity") {
-        const getWeight = (s?: string) => {
-          const u = (s ?? "").toUpperCase();
-          if (u === "CRITICAL") return 3;
-          if (u === "WARNING" || u === "WARN") return 2;
-          return 1;
-        };
-        const weightA = getWeight(a.severity);
-        const weightB = getWeight(b.severity);
-        return dir === "asc" ? weightA - weightB : weightB - weightA;
-      } else if (field === "service") {
-        valA = a.service ?? "";
-        valB = b.service ?? "";
-      } else if (field === "title") {
-        valA = a.title ?? "";
-        valB = b.title ?? "";
-      } else if (field === "triggerTime") {
-        valA = a.triggerTime ?? "";
-        valB = b.triggerTime ?? "";
-      }
+  const resetFilters = () => {
+    setSearchQuery("");
+    setActiveFilter("ALL");
+  };
 
-      if (valA < valB) return dir === "asc" ? -1 : 1;
-      if (valA > valB) return dir === "asc" ? 1 : -1;
-      return 0;
-    },
-  });
+  const columns = useMemo<ColumnDef<SystemAlertItem, unknown>[]>(
+    () => [
+      {
+        accessorKey: "severity",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("observability.col_severity")}
+            className="justify-center"
+          />
+        ),
+        cell: ({ row }) => {
+          const meta = getSeverityMeta(row.original.severity);
+          return (
+            <div className="text-center whitespace-nowrap">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border",
+                  meta.badge
+                )}
+              >
+                <span>{meta.emoji}</span>
+                <span>{meta.label}</span>
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "service",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("observability.col_target_service")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-semibold text-foreground block truncate max-w-[200px] group-hover:text-primary transition-colors">
+            {row.original.service}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "title",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("observability.col_alert_desc")} />
+        ),
+        cell: ({ row }) => {
+          const alert = row.original;
+          return (
+            <div>
+              <span className="font-medium text-foreground block truncate max-w-[300px]">
+                {alert.title}
+              </span>
+              <span
+                className="text-[10px] text-muted-foreground block truncate max-w-[320px] mt-0.5"
+                title={alert.message}
+              >
+                {alert.message}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "triggerTime",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("observability.col_time_status")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-muted-foreground font-medium whitespace-nowrap">
+            {row.original.triggerTime || "Active"}
+          </span>
+        ),
+      },
+    ],
+    [t]
+  );
 
-  if (loading && items.length === 0) {
-    return (
-      <div className="space-y-2">
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="h-12 animate-pulse rounded-xl border border-border bg-card/20" />
-        ))}
-      </div>
-    );
-  }
-
-  // Global All-Clear empty state if 0 alerts ever received
-  if (items.length === 0) {
+  if (!loading && items.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card/40 p-8 text-center space-y-4">
         <div className="flex justify-center">
@@ -195,17 +220,8 @@ export function SystemAlertsTab({ items, loading }: SystemAlertsTabProps) {
     );
   }
 
-  const handleRowClick = (alert: SystemAlertItem) => {
-    if (alert.actionUrl) {
-      router.push(alert.actionUrl);
-    } else {
-      router.push("/observability/overview");
-    }
-  };
-
   return (
     <div className="space-y-3">
-      {/* ── Search & Filter Toolbar ── */}
       <OverviewTabToolbar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -213,153 +229,48 @@ export function SystemAlertsTab({ items, loading }: SystemAlertsTabProps) {
         filterOptions={filterOptions}
         activeFilter={activeFilter}
         onFilterChange={setActiveFilter}
-        totalFilteredCount={totalFilteredCount}
-        totalCount={totalCount}
+        totalFilteredCount={filteredItems.length}
+        totalCount={items.length}
         onResetFilters={resetFilters}
       />
 
-      {/* ── Table with Infinite Scroll Container ── */}
-      <div className="rounded-xl border border-border bg-card/10 overflow-hidden flex flex-col">
-        <div className="max-h-[460px] overflow-auto custom-scrollbar-thin">
-          <table className="w-full text-left text-xs border-collapse">
-            {/* Sticky Header */}
-            <thead className="sticky top-0 z-20 bg-background/95 backdrop-blur-md border-b border-border shadow-xs">
-              <tr className="divide-x divide-border/30">
-                <th className="py-2.5 px-3.5 w-28 text-center">
-                  <OverviewSortableHeader
-                    title={t("observability.col_severity")}
-                    field="severity"
-                    currentSortField={sortField}
-                    currentSortDir={sortDir}
-                    onSort={handleSort}
-                    align="center"
-                  />
-                </th>
-                <th className="py-2.5 px-3.5 min-w-[180px]">
-                  <OverviewSortableHeader
-                    title={t("observability.col_target_service")}
-                    field="service"
-                    currentSortField={sortField}
-                    currentSortDir={sortDir}
-                    onSort={handleSort}
-                  />
-                </th>
-                <th className="py-2.5 px-3.5 min-w-[240px]">
-                  <OverviewSortableHeader
-                    title={t("observability.col_alert_desc")}
-                    field="title"
-                    currentSortField={sortField}
-                    currentSortDir={sortDir}
-                    onSort={handleSort}
-                  />
-                </th>
-                <th className="py-2.5 px-3.5 w-32 whitespace-nowrap">
-                  <OverviewSortableHeader
-                    title={t("observability.col_time_status")}
-                    field="triggerTime"
-                    currentSortField={sortField}
-                    currentSortDir={sortDir}
-                    onSort={handleSort}
-                  />
-                </th>
-              </tr>
-            </thead>
-
-            {/* Rows with Right-Click Context Menu & Left-Click Navigation */}
-            <tbody className="divide-y divide-border/30">
-              {visibleItems.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-12 text-center">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <FolderKanban className="size-8 text-muted-foreground/40" />
-                      <p className="text-sm font-semibold text-foreground">
-                        {activeFilter !== "ALL"
-                          ? t("observability.no_alerts_with_status", { status: activeFilter })
-                          : t("observability.no_alerts_match_filter")}
-                      </p>
-                      <p className="text-xs text-muted-foreground max-w-sm">
-                        {searchQuery
-                          ? t("observability.no_alerts_match_query", { query: searchQuery })
-                          : t("observability.all_systems_normal_tol")}
-                      </p>
-                      {(searchQuery || activeFilter !== "ALL") && (
-                        <button
-                          type="button"
-                          onClick={resetFilters}
-                          className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-all cursor-pointer"
-                        >
-                          <RotateCcw className="size-3" />
-                          <span>{t("observability.reset_filter")}</span>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                visibleItems.map((alert) => {
-                  const meta = getSeverityMeta(alert.severity);
-
-                  return (
-                    <SystemAlertContextMenu key={alert.id} item={alert}>
-                      <tr
-                        onClick={() => handleRowClick(alert)}
-                        className="hover:bg-card/90 transition-colors group cursor-pointer divide-x divide-border/20 select-none"
-                      >
-                        {/* Severity Badge */}
-                        <td className="py-3 px-3.5 whitespace-nowrap text-center">
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border",
-                              meta.badge
-                            )}
-                          >
-                            <span>{meta.emoji}</span>
-                            <span>{meta.label}</span>
-                          </span>
-                        </td>
-
-                        {/* Target Service */}
-                        <td className="py-3 px-3.5">
-                          <span className="font-semibold text-foreground block truncate max-w-[200px] group-hover:text-primary transition-colors">
-                            {alert.service}
-                          </span>
-                        </td>
-
-                        {/* Deskripsi Masalah */}
-                        <td className="py-3 px-3.5">
-                          <span className="font-medium text-foreground block truncate max-w-[300px]">
-                            {alert.title}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground block truncate max-w-[320px] mt-0.5" title={alert.message}>
-                            {alert.message}
-                          </span>
-                        </td>
-
-                        {/* Status Waktu */}
-                        <td className="py-3 px-3.5 whitespace-nowrap">
-                          <span className="font-mono text-[11px] text-muted-foreground font-medium">
-                            {alert.triggerTime || "Active"}
-                          </span>
-                        </td>
-                      </tr>
-                    </SystemAlertContextMenu>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-
-          {/* Infinite Scroll Sentinel */}
-          <div ref={sentinelRef} className="py-2 flex items-center justify-center">
-            {hasMore && (
-              <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground font-mono">
-                <Loader2 className="size-3.5 animate-spin text-primary" />
-                <span>{t("observability.loading_next_alerts", { current: visibleItems.length, total: totalFilteredCount })}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        data={filteredItems}
+        isLoading={loading && items.length === 0}
+        skeletonRowCount={4}
+        density="compact"
+        stickyHeader
+        showPagination
+        pageSize={10}
+        initialSorting={[{ id: "severity", desc: true }]}
+        onRowClick={(alert) => router.push(alert.actionUrl || "/observability/overview")}
+        renderRow={(alert, rowEl) => (
+          <SystemAlertContextMenu item={alert}>{rowEl}</SystemAlertContextMenu>
+        )}
+        emptyState={{
+          icon: <FolderKanban className="size-8 text-muted-foreground/40" />,
+          title:
+            activeFilter !== "ALL"
+              ? t("observability.no_alerts_with_status", { status: activeFilter })
+              : t("observability.no_alerts_match_filter"),
+          description: searchQuery
+            ? t("observability.no_alerts_match_query", { query: searchQuery })
+            : t("observability.all_systems_normal_tol"),
+          action:
+            searchQuery || activeFilter !== "ALL" ? (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={resetFilters}
+                className="gap-1.5"
+              >
+                <RotateCcw className="size-3" />
+                <span>{t("observability.reset_filter")}</span>
+              </Button>
+            ) : undefined,
+        }}
+      />
     </div>
   );
 }

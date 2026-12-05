@@ -1,3 +1,4 @@
+import * as React from "react";
 import {
   Trash2,
   RotateCcw,
@@ -19,6 +20,9 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
 } from "@k2net/ui";
 import { PermissionGuard } from "@/hooks/use-permissions";
 import type { TrashItem, TrashStats } from "@/hooks/useTrashCan";
@@ -116,7 +120,7 @@ function getRetentionBadge(days: number) {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono text-muted-foreground border border-border/50">
       <Clock className="h-3 w-3" />
-      {days} hari tersisa
+      {days}d
     </span>
   );
 }
@@ -132,6 +136,160 @@ export function TrashTable({
   onDeleteClick,
 }: TrashTableProps) {
   const { t } = useTranslation();
+
+  const columns = React.useMemo<ColumnDef<TrashItem, unknown>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Entitas & Nama" />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          const itemPath = typeof item.details?.path === "string" ? item.details.path : null;
+          const itemCategory = typeof item.details?.category === "string" ? item.details.category : null;
+          const itemSizeBytes = typeof item.details?.sizeBytes === "number" ? item.details.sizeBytes : null;
+          return (
+            <div className="flex items-start gap-2.5">
+              <div className="p-1.5 rounded-lg bg-muted/60 shrink-0 mt-0.5">
+                {getItemIcon(item.type)}
+              </div>
+              <div className="min-w-0">
+                <div className="font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-2 flex-wrap">
+                  <span className="truncate">{item.name}</span>
+                  {itemCategory ? (
+                    <Badge variant="outline" className="text-[9px] py-0 px-1.5 h-4 font-mono font-normal">
+                      {itemCategory}
+                    </Badge>
+                  ) : null}
+                </div>
+                {itemPath ? (
+                  <div className="text-[10px] font-mono text-muted-foreground break-all mt-0.5 flex items-center gap-1">
+                    <span className="text-primary font-bold">📁</span>
+                    <span>{itemPath}</span>
+                    {itemSizeBytes !== null && (
+                      <span className="text-foreground/75 font-semibold">
+                        ({(itemSizeBytes / (1024 * 1024)).toFixed(1)} MB)
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-[11px] font-mono text-muted-foreground">
+                    ID: {item.identifier || item.id.substring(0, 8)}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "type",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Tipe" />
+        ),
+        cell: ({ row }) => (
+          <div className="whitespace-nowrap">{getTypeBadge(row.original.type)}</div>
+        ),
+      },
+      {
+        accessorKey: "originName",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Asal Tenant" />
+        ),
+        cell: ({ row }) => (
+          <span className="text-foreground/80 font-medium whitespace-nowrap">
+            {row.original.originName}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "deletedAt",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Waktu Dihapus" />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="text-muted-foreground whitespace-nowrap">
+              <div>
+                {item.deletedAt !== "—"
+                  ? new Date(item.deletedAt).toLocaleDateString("id-ID", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "—"}
+              </div>
+              <div className="text-[10px] text-muted-foreground/70">
+                {item.deletedBy}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "daysRemaining",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Retensi" />
+        ),
+        cell: ({ row }) => (
+          <div className="whitespace-nowrap">
+            {getRetentionBadge(row.original.daysRemaining)}
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("common.actions")}
+            className="justify-end"
+          />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="text-right whitespace-nowrap">
+              <PermissionGuard
+                permission="system.trash.manage"
+                fallback={
+                  <span className="text-[10px] text-muted-foreground italic">Read-only</span>
+                }
+              >
+                <div className="flex items-center justify-end gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onRestoreClick(item)}
+                    className="h-6 px-2 text-[11px] gap-1 hover:bg-primary/10 hover:text-primary hover:border-primary/30"
+                  >
+                    <RotateCcw className="size-3" />
+                    Pulihkan
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => onDeleteClick(item)}
+                    className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 gap-1"
+                  >
+                    <Trash2 className="size-3" />
+                    {t("common.delete")}
+                  </Button>
+                </div>
+              </PermissionGuard>
+            </div>
+          );
+        },
+      },
+    ],
+    [t, onRestoreClick, onDeleteClick]
+  );
+
   return (
     <Card className="bg-card border-border shadow-xs">
       <CardHeader className="p-4 border-b border-border/40 space-y-4">
@@ -176,142 +334,24 @@ export function TrashTable({
       </CardHeader>
 
       <CardContent className="p-0">
-        {items.length === 0 ? (
-          <div className="py-16 text-center flex flex-col items-center justify-center space-y-3">
-            <div className="p-4 rounded-full bg-muted/50 text-muted-foreground">
-              <Trash2 className="h-8 w-8" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">
-                {t("common.trash_empty_bin")}
-              </p>
-              <p className="text-xs text-muted-foreground max-w-sm">
-                {t("common.trash_empty_bin_desc")}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border/50 bg-muted/30 text-muted-foreground uppercase tracking-wider font-mono text-[10px]">
-                  <th className="py-3 px-4 font-semibold">Entitas &amp; Nama</th>
-                  <th className="py-3 px-4 font-semibold">Tipe</th>
-                  <th className="py-3 px-4 font-semibold">Asal Tenant</th>
-                  <th className="py-3 px-4 font-semibold">Waktu Dihapus</th>
-                  <th className="py-3 px-4 font-semibold">Retensi</th>
-                  <th className="py-3 px-4 font-semibold text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/30">
-                {items.map((item) => {
-                  const itemPath = typeof item.details?.path === "string" ? item.details.path : null;
-                  const itemCategory = typeof item.details?.category === "string" ? item.details.category : null;
-                  const itemSizeBytes = typeof item.details?.sizeBytes === "number" ? item.details.sizeBytes : null;
-
-                  return (
-                    <tr
-                      key={`${item.type}-${item.id}`}
-                      className="hover:bg-muted/20 transition-colors group"
-                    >
-                      <td className="py-3 px-4">
-                        <div className="flex items-start gap-2.5">
-                          <div className="p-1.5 rounded-lg bg-muted/60 shrink-0 mt-0.5">
-                            {getItemIcon(item.type)}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-2 flex-wrap">
-                              <span className="truncate">{item.name}</span>
-                              {itemCategory ? (
-                                <Badge variant="outline" className="text-[9px] py-0 px-1.5 h-4 font-mono font-normal">
-                                  {itemCategory}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            {itemPath ? (
-                              <div className="text-[10px] font-mono text-muted-foreground break-all mt-0.5 flex items-center gap-1">
-                                <span className="text-primary font-bold">📁</span>
-                                <span>{itemPath}</span>
-                                {itemSizeBytes !== null && (
-                                  <span className="text-foreground/75 font-semibold">
-                                    ({(itemSizeBytes / (1024 * 1024)).toFixed(1)} MB)
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="text-[11px] font-mono text-muted-foreground">
-                                ID: {item.identifier || item.id.substring(0, 8)}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {getTypeBadge(item.type)}
-                      </td>
-
-                    <td className="py-3 px-4 text-foreground/80 font-medium whitespace-nowrap">
-                      {item.originName}
-                    </td>
-
-                    <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">
-                      <div>
-                        {item.deletedAt !== "—"
-                          ? new Date(item.deletedAt).toLocaleDateString("id-ID", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "—"}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground/70">
-                        oleh: {item.deletedBy}
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      {getRetentionBadge(item.daysRemaining)}
-                    </td>
-
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <PermissionGuard
-                        permission="system.trash.manage"
-                        fallback={
-                          <span className="text-[10px] text-muted-foreground italic">Read-only</span>
-                        }
-                      >
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => onRestoreClick(item)}
-                            className="h-7 px-2 text-xs gap-1 hover:bg-primary/10 hover:text-primary hover:border-primary/30"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            Pulihkan
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => onDeleteClick(item)}
-                            className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            {t("common.delete")}
-                          </Button>
-                        </div>
-                      </PermissionGuard>
-                    </td>
-                  </tr>
-                );
-              })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable
+          columns={columns}
+          data={items}
+          density="compact"
+          stickyHeader
+          showPagination
+          pageSize={10}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          emptyState={{
+            icon: (
+              <div className="p-4 rounded-full bg-muted/50 text-muted-foreground">
+                <Trash2 className="h-8 w-8" />
+              </div>
+            ),
+            title: t("common.trash_empty_bin"),
+            description: t("common.trash_empty_bin_desc"),
+          }}
+        />
       </CardContent>
     </Card>
   );

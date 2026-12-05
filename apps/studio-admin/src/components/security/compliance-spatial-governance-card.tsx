@@ -1,5 +1,21 @@
+import { useMemo } from "react";
 import { Globe, CheckCircle2 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@k2net/ui";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from "@k2net/ui";
+
+export interface SpatialGovernanceSummaryRow {
+  organization: string;
+  totalProjects: number;
+  totalMembers: number;
+}
 
 export interface SpatialGovernanceReport {
   projectsWithAbacCount: number;
@@ -7,11 +23,7 @@ export interface SpatialGovernanceReport {
   legacyNullProjectNodes: number;
   legacyNullProjectEdges: number;
   legacyDataClean: boolean;
-  organizationSummaries: {
-    organization: string;
-    totalProjects: number;
-    totalMembers: number;
-  }[];
+  organizationSummaries: SpatialGovernanceSummaryRow[];
   checkedAt: string;
 }
 
@@ -19,7 +31,48 @@ interface ComplianceSpatialGovernanceCardProps {
   spatialReport: SpatialGovernanceReport | null;
 }
 
-export function ComplianceSpatialGovernanceCard({ spatialReport }: ComplianceSpatialGovernanceCardProps) {
+export function ComplianceSpatialGovernanceCard({
+  spatialReport,
+}: ComplianceSpatialGovernanceCardProps) {
+  const columns = useMemo<ColumnDef<SpatialGovernanceSummaryRow, unknown>[]>(
+    () => [
+      {
+        accessorKey: "organization",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Organisasi Tenant" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-medium text-foreground">{row.original.organization}</span>
+        ),
+      },
+      {
+        accessorKey: "totalProjects",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Total Project Terdaftar" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-sky-400">{row.original.totalProjects} project</span>
+        ),
+      },
+      {
+        accessorKey: "totalMembers",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title="Total Anggota Ditugaskan"
+            className="justify-end"
+          />
+        ),
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-bold text-foreground">
+            {row.original.totalMembers} member
+          </div>
+        ),
+      },
+    ],
+    []
+  );
+
   return (
     <Card glowingEffect className="bg-card/40 border-border shadow-xl backdrop-blur-sm">
       <CardHeader className="border-b border-border/40">
@@ -101,28 +154,14 @@ export function ComplianceSpatialGovernanceCard({ spatialReport }: ComplianceSpa
             <span className="text-xs font-semibold text-foreground block">
               Distribusi ABAC per Organisasi Tenant (Agregat Metadata):
             </span>
-            <div className="border border-border rounded-xl overflow-hidden max-h-[200px] overflow-y-auto custom-scrollbar">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-muted/60 border-b border-border text-muted-foreground font-semibold">
-                  <tr>
-                    <th className="p-2.5">Organisasi Tenant</th>
-                    <th className="p-2.5">Total Project Terdaftar</th>
-                    <th className="p-2.5 text-right">Total Anggota Ditugaskan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {spatialReport.organizationSummaries.map((os, idx) => (
-                    <tr key={idx} className="hover:bg-muted/30">
-                      <td className="p-2.5 font-medium text-foreground">{os.organization}</td>
-                      <td className="p-2.5 font-mono text-sky-400">{os.totalProjects} project</td>
-                      <td className="p-2.5 text-right font-mono font-bold text-foreground">
-                        {os.totalMembers} member
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={columns}
+              data={spatialReport.organizationSummaries}
+              density="compact"
+              stickyHeader
+              showPagination={spatialReport.organizationSummaries.length > 10}
+              pageSize={10}
+            />
           </div>
         )}
       </CardContent>

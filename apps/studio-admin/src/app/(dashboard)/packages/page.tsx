@@ -148,7 +148,7 @@ export default function PackagesPage() {
       params.delete("category");
     }
     const qs = params.toString() ? `?${params.toString()}` : "";
-    router.push(`/packages${qs}`);
+    router.push(`/catalog/packages${qs}`);
   };
 
   const setStatusFilter = (status: string) => {
@@ -159,7 +159,7 @@ export default function PackagesPage() {
       params.delete("status");
     }
     const qs = params.toString() ? `?${params.toString()}` : "";
-    router.push(`/packages${qs}`);
+    router.push(`/catalog/packages${qs}`);
   };
 
   const setLifecycleFilter = (lifecycle: string) => {
@@ -170,7 +170,7 @@ export default function PackagesPage() {
       params.delete("lifecycle");
     }
     const qs = params.toString() ? `?${params.toString()}` : "";
-    router.push(`/packages${qs}`);
+    router.push(`/catalog/packages${qs}`);
   };
 
   return (

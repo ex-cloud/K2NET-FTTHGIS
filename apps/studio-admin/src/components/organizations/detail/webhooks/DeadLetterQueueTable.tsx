@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Badge,
   Button,
   Card,
   ActionTooltip,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
 } from "@k2net/ui";
 import {
   AlertOctagon,
@@ -38,47 +41,160 @@ export function DeadLetterQueueTable({
   const [selectedLog, setSelectedLog] = useState<DeadLetterLog | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
 
-  const handleReplay = async (id: string) => {
-    try {
-      setReplayingId(id);
-      await onReplayWebhook(id);
-      onRefreshDlq();
-    } finally {
-      setReplayingId(null);
-    }
-  };
+  const handleReplay = useCallback(
+    async (id: string) => {
+      try {
+        setReplayingId(id);
+        await onReplayWebhook(id);
+        onRefreshDlq();
+      } finally {
+        setReplayingId(null);
+      }
+    },
+    [onReplayWebhook, onRefreshDlq]
+  );
 
-  const renderStatusBadge = (log: DeadLetterLog) => {
-    if (log.status === "RETRYING") {
-      return (
-        <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono text-[9px] gap-1">
-          <Clock className="h-2.5 w-2.5 animate-spin" />
-          RETRYING ({log.retryCount}/{log.maxRetries})
-        </Badge>
-      );
-    }
-    if (log.status === "FAILED_DLQ" || log.status === "EXHAUSTED") {
-      return (
-        <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive font-mono text-[9px] gap-1">
-          <AlertOctagon className="h-2.5 w-2.5" />
-          DEAD LETTER (DLQ)
-        </Badge>
-      );
-    }
-    if (log.status === "DELIVERED") {
-      return (
-        <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary font-mono text-[9px] gap-1">
-          <CheckCircle2 className="h-2.5 w-2.5" />
-          RECOVERED
-        </Badge>
-      );
-    }
-    return (
-      <Badge variant="outline" className="border-border text-muted-foreground font-mono text-[9px]">
-        {log.status}
-      </Badge>
-    );
-  };
+  const columns = useMemo<ColumnDef<DeadLetterLog, unknown>[]>(
+    () => [
+      {
+        accessorKey: "eventType",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Event" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold text-foreground">
+            {row.original.eventType}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "targetUrl",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Target URL" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] block max-w-[220px] truncate text-foreground">
+            {row.original.targetUrl}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Status / Retries" />
+        ),
+        cell: ({ row }) => {
+          const log = row.original;
+          if (log.status === "RETRYING") {
+            return (
+              <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono text-[9px] gap-1">
+                <Clock className="h-2.5 w-2.5 animate-spin" />
+                RETRYING ({log.retryCount}/{log.maxRetries})
+              </Badge>
+            );
+          }
+          if (log.status === "FAILED_DLQ" || log.status === "EXHAUSTED") {
+            return (
+              <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive font-mono text-[9px] gap-1">
+                <AlertOctagon className="h-2.5 w-2.5" />
+                DEAD LETTER (DLQ)
+              </Badge>
+            );
+          }
+          if (log.status === "DELIVERED") {
+            return (
+              <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary font-mono text-[9px] gap-1">
+                <CheckCircle2 className="h-2.5 w-2.5" />
+                RECOVERED
+              </Badge>
+            );
+          }
+          return (
+            <Badge variant="outline" className="border-border text-muted-foreground font-mono text-[9px]">
+              {log.status}
+            </Badge>
+          );
+        },
+      },
+      {
+        accessorKey: "errorMessage",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Last Error" />
+        ),
+        cell: ({ row }) => {
+          const log = row.original;
+          return (
+            <span className="text-[11px] font-mono text-destructive block max-w-[200px] truncate">
+              {log.errorMessage || (log.httpStatus ? `HTTP ${log.httpStatus}` : "Timeout")}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "nextRetryAt",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Next Retry" />
+        ),
+        cell: ({ row }) => (
+          <span className="text-[10px] text-muted-foreground font-mono">
+            {row.original.nextRetryAt
+              ? new Date(row.original.nextRetryAt).toLocaleTimeString()
+              : t("organizations.webhook_dlq_status_done")}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Actions" className="justify-end" />
+        ),
+        cell: ({ row }) => {
+          const log = row.original;
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setSelectedLog(log)}
+                className="h-6 px-2 text-[11px] border-border text-foreground hover:bg-muted gap-1 cursor-pointer"
+              >
+                <Eye className="size-3" />
+                <span>Detail</span>
+              </Button>
+              {canManage ? (
+                <Button
+                  size="xs"
+                  onClick={() => handleReplay(log.id)}
+                  disabled={replayingId === log.id}
+                  className="h-6 px-2 text-[11px] bg-primary text-primary-foreground hover:bg-primary/90 gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="size-3" />
+                  <span>{replayingId === log.id ? "Replaying..." : "Replay"}</span>
+                </Button>
+              ) : (
+                <ActionTooltip label={t("organizations.readonly_no_manage_perm")}>
+                  <span className="inline-block">
+                    <Button
+                      size="xs"
+                      disabled
+                      className="h-6 px-2 text-[11px] bg-muted text-muted-foreground opacity-50 cursor-not-allowed gap-1"
+                    >
+                      <ShieldAlert className="size-3" />
+                      <span>Replay</span>
+                    </Button>
+                  </span>
+                </ActionTooltip>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [canManage, replayingId, handleReplay, t]
+  );
 
   return (
     <Card className="p-5 space-y-4 bg-card border-border shadow-xs">
@@ -112,92 +228,21 @@ export function DeadLetterQueueTable({
         </Button>
       </div>
 
-      {loadingDlq ? (
-        <div className="p-6 text-center text-xs text-muted-foreground animate-pulse">
-          Checking Dead Letter Queue...
-        </div>
-      ) : dlqLogs.length === 0 ? (
-        <div className="p-6 rounded-lg border border-dashed border-border bg-background/50 text-center space-y-2">
-          <CheckCircle2 className="h-6 w-6 text-primary mx-auto" />
-          <div className="text-xs font-medium text-foreground">No Dead Letter Queue Entries</div>
-          <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-            {t("organizations.dlq_all_healthy")}
-          </p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-border/80 bg-background/30">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border/80">
-              <tr>
-                <th className="py-2.5 px-3">Event</th>
-                <th className="py-2.5 px-3">Target URL</th>
-                <th className="py-2.5 px-3">Status / Retries</th>
-                <th className="py-2.5 px-3">Last Error</th>
-                <th className="py-2.5 px-3">Next Retry</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {dlqLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-muted/20 transition-colors">
-                  <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
-                    {log.eventType}
-                  </td>
-                  <td className="py-2.5 px-3 font-mono text-[11px] max-w-[220px] truncate text-foreground">
-                    {log.targetUrl}
-                  </td>
-                  <td className="py-2.5 px-3">{renderStatusBadge(log)}</td>
-                  <td className="py-2.5 px-3 text-[11px] font-mono text-destructive max-w-[200px] truncate">
-                    {log.errorMessage || (log.httpStatus ? `HTTP ${log.httpStatus}` : "Timeout")}
-                  </td>
-                  <td className="py-2.5 px-3 text-[10px] text-muted-foreground font-mono">
-                    {log.nextRetryAt
-                      ? new Date(log.nextRetryAt).toLocaleTimeString()
-                      : t("organizations.webhook_dlq_status_done")}
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSelectedLog(log)}
-                        className="h-6 px-2 text-[10px] border-border text-foreground hover:bg-muted gap-1 cursor-pointer"
-                      >
-                        <Eye className="h-2.5 w-2.5" />
-                        <span>Detail</span>
-                      </Button>
-                      {canManage ? (
-                        <Button
-                          size="sm"
-                          onClick={() => handleReplay(log.id)}
-                          disabled={replayingId === log.id}
-                          className="h-6 px-2 text-[10px] bg-primary text-primary-foreground hover:bg-primary/90 gap-1 cursor-pointer"
-                        >
-                          <RotateCcw className="h-2.5 w-2.5" />
-                          <span>{replayingId === log.id ? "Replaying..." : "Replay"}</span>
-                        </Button>
-                      ) : (
-                        <ActionTooltip label={t("organizations.readonly_no_manage_perm")}>
-                          <span className="inline-block">
-                            <Button
-                              size="sm"
-                              disabled
-                              className="h-6 px-2 text-[10px] bg-muted text-muted-foreground opacity-50 cursor-not-allowed gap-1"
-                            >
-                              <ShieldAlert className="h-2.5 w-2.5" />
-                              <span>Replay</span>
-                            </Button>
-                          </span>
-                        </ActionTooltip>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        columns={columns}
+        data={dlqLogs}
+        isLoading={loadingDlq}
+        skeletonRowCount={4}
+        density="compact"
+        stickyHeader
+        showPagination={dlqLogs.length > 10}
+        pageSize={10}
+        emptyState={{
+          icon: <CheckCircle2 className="h-6 w-6 text-primary" />,
+          title: "No Dead Letter Queue Entries",
+          description: t("organizations.dlq_all_healthy"),
+        }}
+      />
 
       <DlqDetailModal
         selectedLog={selectedLog}

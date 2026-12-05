@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Plus, Trash2, Copy, Sparkles, ShieldAlert as ShieldIcon } from "lucide-react";
 import {
   Button,
@@ -9,9 +9,11 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Skeleton,
   ActionTooltip,
   UniversalContextMenu,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
   type ContextMenuGroupConfig,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
@@ -97,6 +99,59 @@ export function AlertsFirewallCard({
     },
   ];
 
+  const columns = useMemo<ColumnDef<BlockedIpDto, unknown>[]>(
+    () => [
+      {
+        accessorKey: "ipAddressOrCidr",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="IP/CIDR" />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-foreground">
+            {row.original.ipAddressOrCidr}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "reason",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Reason" />
+        ),
+        cell: ({ row }) => (
+          <span
+            className="text-[11px] text-muted-foreground block max-w-[140px] truncate"
+            title={row.original.reason}
+          >
+            {row.original.reason}
+          </span>
+        ),
+      },
+      {
+        id: "action",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Action" className="justify-end" />
+        ),
+        cell: ({ row }) => (
+          <div className="text-right">
+            <ActionTooltip label={t("security.delete_role")} shortcut="Del">
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => handleUnblockIp(row.original.id)}
+                className="h-6 w-6 p-0 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
+              >
+                <Trash2 className="size-3" />
+              </Button>
+            </ActionTooltip>
+          </div>
+        ),
+      },
+    ],
+    [t, handleUnblockIp]
+  );
+
   return (
     <Card glowingEffect className="bg-card/30 border-border shadow-xl backdrop-blur-sm">
       <CardHeader className="border-b border-border">
@@ -138,9 +193,9 @@ export function AlertsFirewallCard({
               type="submit"
               size="sm"
               disabled={isBlockingIp}
-              className="w-full text-xs h-8 font-medium transition-all shadow-xs gap-1.5 rounded-md cursor-pointer"
+              className="w-full text-xs h-7 font-medium transition-all shadow-xs gap-1.5 rounded-md cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" /> Block Network IP
+              <Plus className="size-3.5" /> Block Network IP
             </Button>
           </ActionTooltip>
         </form>
@@ -150,50 +205,25 @@ export function AlertsFirewallCard({
             Active Rules ({blockedIps.length})
           </Label>
 
-          {loadingBlockedIps ? (
-            <div className="space-y-2">
-              <Skeleton className="h-10 w-full bg-muted" />
-              <Skeleton className="h-10 w-full bg-muted" />
-            </div>
-          ) : blockedIps.length === 0 ? (
-            <div className="text-center p-4 border border-dashed border-border rounded-lg bg-background/20 text-muted-foreground text-xs">
-              No IP blocking rules configured.
-            </div>
-          ) : (
-            <div className="max-h-[300px] overflow-y-auto custom-scrollbar border border-border rounded-lg bg-background/40">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border bg-muted/20 text-muted-foreground">
-                    <th className="p-2 font-medium">IP/CIDR</th>
-                    <th className="p-2 font-medium">Reason</th>
-                    <th className="p-2 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {blockedIps.map((rule) => (
-                    <UniversalContextMenu key={rule.id} groups={getFirewallContextMenuGroups(rule)}>
-                      <tr className="border-b border-border/40 text-muted-foreground hover:bg-muted/10 cursor-context-menu">
-                        <td className="p-2 font-mono text-[10px] text-foreground">{rule.ipAddressOrCidr}</td>
-                        <td className="p-2 text-[10px] text-muted-foreground max-w-[120px] truncate" title={rule.reason}>
-                          {rule.reason}
-                        </td>
-                        <td className="p-2 text-right">
-                          <ActionTooltip label={t("security.delete_role")} shortcut="Del">
-                            <button
-                              onClick={() => handleUnblockIp(rule.id)}
-                              className="text-rose-400 hover:text-rose-300 p-1 transition-all cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </ActionTooltip>
-                        </td>
-                      </tr>
-                    </UniversalContextMenu>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <DataTable
+            columns={columns}
+            data={blockedIps}
+            isLoading={loadingBlockedIps}
+            skeletonRowCount={3}
+            density="compact"
+            stickyHeader
+            showPagination={blockedIps.length > 10}
+            pageSize={10}
+            containerClassName="rounded-lg border-border bg-background/40 shadow-none"
+            renderRow={(rule, rowEl) => (
+              <UniversalContextMenu groups={getFirewallContextMenuGroups(rule)}>
+                {rowEl}
+              </UniversalContextMenu>
+            )}
+            emptyState={{
+              title: "No IP blocking rules configured.",
+            }}
+          />
         </div>
       </CardContent>
     </Card>

@@ -7,6 +7,9 @@ import {
   DialogDescription,
   Badge,
   Button,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
   cn,
 } from "@k2net/ui";
 import {
@@ -71,24 +74,27 @@ export function LogsColdArchiveModal({
     }
   }, [open, loadData]);
 
-  const handleCopy = (text: string, key: string, label: string) => {
+  const handleCopy = React.useCallback((text: string, key: string, label: string) => {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     toast.success(`Copied ${label} to clipboard.`);
     setTimeout(() => setCopiedKey(null), 2000);
-  };
+  }, []);
 
-  const handleExplorePartition = (archive: AuditArchiveMeta) => {
-    if (archive.startDate && archive.endDate) {
-      setTimeRange(`custom:${archive.startDate}_${archive.endDate}`);
-      toast.success(
-        `Time range set to partition ${archive.partition} (${archive.startDate.slice(0, 10)} → ${archive.endDate.slice(0, 10)})`
-      );
-      onOpenChange(false);
-    } else {
-      toast.info(`Partition ${archive.partition} selected.`);
-    }
-  };
+  const handleExplorePartition = React.useCallback(
+    (archive: AuditArchiveMeta) => {
+      if (archive.startDate && archive.endDate) {
+        setTimeRange(`custom:${archive.startDate}_${archive.endDate}`);
+        toast.success(
+          `Time range set to partition ${archive.partition} (${archive.startDate.slice(0, 10)} → ${archive.endDate.slice(0, 10)})`
+        );
+        onOpenChange(false);
+      } else {
+        toast.info(`Partition ${archive.partition} selected.`);
+      }
+    },
+    [setTimeRange, onOpenChange]
+  );
 
   const filteredList = React.useMemo(() => {
     return archives.filter((a) => {
@@ -102,6 +108,130 @@ export function LogsColdArchiveModal({
       );
     });
   }, [archives, tableFilter, searchQuery]);
+
+  const columns = React.useMemo<ColumnDef<AuditArchiveMeta, unknown>[]>(
+    () => [
+      {
+        accessorKey: "partition",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Partition & Date Span" />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div>
+              <div className="font-mono font-semibold text-foreground">
+                {item.partition}
+              </div>
+              {item.startDate && item.endDate && (
+                <div className="text-[10px] text-muted-foreground font-sans flex items-center gap-1 mt-0.5">
+                  <Calendar className="w-2.5 h-2.5 text-muted-foreground shrink-0" />
+                  <span>
+                    {item.startDate.slice(0, 10)} → {item.endDate.slice(0, 10)}
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "parentTable",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Parent Table" />
+        ),
+        cell: ({ row }) => (
+          <Badge variant="outline" className="text-[10px] font-mono bg-muted/40 text-foreground border-border">
+            {row.original.parentTable}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: "totalRows",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Rows" className="justify-end" />
+        ),
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold text-foreground">
+            {row.original.totalRows.toLocaleString()}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "fileSizeBytes",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Size" className="justify-end" />
+        ),
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-muted-foreground">
+            {(row.original.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
+          </div>
+        ),
+      },
+      {
+        accessorKey: "sha256Checksum",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="SHA-256 Checksum" />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="flex items-center gap-1.5 font-mono">
+              <span className="text-[10px] text-muted-foreground truncate max-w-[120px]" title={item.sha256Checksum}>
+                {item.sha256Checksum.slice(0, 12)}...{item.sha256Checksum.slice(-6)}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleCopy(item.sha256Checksum, item.partition, "SHA-256 checksum")}
+                className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                title="Copy SHA-256 Checksum"
+              >
+                {copiedKey === item.partition ? (
+                  <Check className="w-3 h-3 text-foreground" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "wormRetentionDays",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="WORM Status" />
+        ),
+        cell: ({ row }) => (
+          <Badge variant="outline" className="text-[9px] font-mono bg-muted/40 text-muted-foreground border-border gap-1 py-0 px-1.5">
+            <Lock className="w-2.5 h-2.5" />
+            <span>{row.original.wormRetentionDays}d WORM</span>
+          </Badge>
+        ),
+      },
+      {
+        id: "action",
+        enableSorting: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Action" className="justify-end" />
+        ),
+        cell: ({ row }) => (
+          <div className="text-right">
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => handleExplorePartition(row.original)}
+              className="h-6 text-[11px] gap-1 px-2 border-border text-foreground hover:bg-muted rounded-md font-sans cursor-pointer"
+            >
+              <span>Explore Range</span>
+              <ExternalLink className="size-3 text-muted-foreground" />
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [copiedKey, handleCopy, handleExplorePartition]
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -224,101 +354,22 @@ export function LogsColdArchiveModal({
 
         {/* Table Content */}
         <div className="flex-1 overflow-auto p-4 custom-scrollbar-thin">
-          {filteredList.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
-              <Archive className="w-7 h-7 mb-2 text-muted-foreground/40 stroke-1" />
-              <p className="text-xs font-semibold text-foreground">No cold storage archives found</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 max-w-sm">
-                Partitions older than 90 days are automatically archived on the 1st of each month via <code className="font-mono text-foreground bg-muted/50 px-1 py-0.5 rounded border border-border/60">archive-audit-logs.sh</code>.
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-lg border border-border overflow-hidden bg-card">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border/80 bg-muted/40 text-[10px] uppercase font-semibold tracking-wider text-muted-foreground">
-                    <th className="py-1.5 px-2.5">Partition & Date Span</th>
-                    <th className="py-1.5 px-2.5">Parent Table</th>
-                    <th className="py-1.5 px-2.5 text-right">Rows</th>
-                    <th className="py-1.5 px-2.5 text-right">Size</th>
-                    <th className="py-1.5 px-2.5">SHA-256 Checksum</th>
-                    <th className="py-1.5 px-2.5">WORM Status</th>
-                    <th className="py-1.5 px-2.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40 font-mono text-[11px]">
-                  {filteredList.map((item) => (
-                    <tr key={item.partition} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-2 px-2.5">
-                        <div className="font-semibold text-foreground flex items-center gap-1.5">
-                          <span>{item.partition}</span>
-                        </div>
-                        {item.startDate && item.endDate && (
-                          <div className="text-[10px] text-muted-foreground font-sans flex items-center gap-1 mt-0.5">
-                            <Calendar className="w-2.5 h-2.5 text-muted-foreground shrink-0" />
-                            <span>{item.startDate.slice(0, 10)} → {item.endDate.slice(0, 10)}</span>
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="py-2 px-2.5">
-                        <Badge variant="outline" className="text-[10px] font-mono bg-muted/40 text-foreground border-border">
-                          {item.parentTable}
-                        </Badge>
-                      </td>
-
-                      <td className="py-2 px-2.5 text-right font-semibold text-foreground">
-                        {item.totalRows.toLocaleString()}
-                      </td>
-
-                      <td className="py-2 px-2.5 text-right text-muted-foreground">
-                        {(item.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
-                      </td>
-
-                      <td className="py-2 px-2.5">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-muted-foreground truncate max-w-[120px]" title={item.sha256Checksum}>
-                            {item.sha256Checksum.slice(0, 12)}...{item.sha256Checksum.slice(-6)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(item.sha256Checksum, item.partition, "SHA-256 checksum")}
-                            className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                            title="Copy SHA-256 Checksum"
-                          >
-                            {copiedKey === item.partition ? (
-                              <Check className="w-3 h-3 text-foreground" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                          </button>
-                        </div>
-                      </td>
-
-                      <td className="py-2 px-2.5">
-                        <Badge variant="outline" className="text-[9px] font-mono bg-muted/40 text-muted-foreground border-border gap-1 py-0 px-1.5">
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>{item.wormRetentionDays}d WORM</span>
-                        </Badge>
-                      </td>
-
-                      <td className="py-2 px-2.5 text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleExplorePartition(item)}
-                          className="h-6 text-[10px] gap-1 px-2 border-border text-foreground hover:bg-muted hover:text-foreground rounded-md font-sans cursor-pointer"
-                        >
-                          <span>Explore Range</span>
-                          <ExternalLink className="w-2.5 h-2.5 text-muted-foreground" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <DataTable
+            columns={columns}
+            data={filteredList}
+            isLoading={loading}
+            skeletonRowCount={4}
+            density="compact"
+            stickyHeader
+            showPagination={filteredList.length > 10}
+            pageSize={10}
+            emptyState={{
+              icon: <Archive className="w-7 h-7 text-muted-foreground/40 stroke-1" />,
+              title: "No cold storage archives found",
+              description:
+                "Partitions older than 90 days are automatically archived on the 1st of each month via archive-audit-logs.sh.",
+            }}
+          />
         </div>
 
         {/* Footer */}
@@ -340,4 +391,3 @@ export function LogsColdArchiveModal({
     </Dialog>
   );
 }
-

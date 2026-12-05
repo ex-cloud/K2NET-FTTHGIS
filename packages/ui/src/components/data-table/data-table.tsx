@@ -17,6 +17,7 @@ export interface DataTableEmptyState {
   title?: string;
   description?: string;
   icon?: React.ReactNode;
+  action?: React.ReactNode;
 }
 
 export interface DataTableProps<TData, TValue> {
@@ -32,6 +33,7 @@ export interface DataTableProps<TData, TValue> {
   pageSizeOptions?: number[];
   initialSorting?: SortingState;
   onRowClick?: (row: TData) => void;
+  renderRow?: (row: TData, rowElement: React.ReactElement) => React.ReactNode;
   className?: string;
   containerClassName?: string;
 }
@@ -49,6 +51,7 @@ export function DataTable<TData, TValue>({
   pageSizeOptions = [10, 20, 50, 100],
   initialSorting = [],
   onRowClick,
+  renderRow,
   className,
   containerClassName,
 }: DataTableProps<TData, TValue>) {
@@ -142,25 +145,37 @@ export function DataTable<TData, TValue>({
                       {emptyState.description}
                     </p>
                   )}
+                  {emptyState?.action && (
+                    <div className="pt-2 flex justify-center">{emptyState.action}</div>
+                  )}
                 </td>
               </tr>
             ) : (
-              table.getRowModel().rows.map((row) => (
-                <tr
-                  key={row.id}
-                  onClick={() => onRowClick?.(row.original)}
-                  className={cn(
-                    "transition-colors group hover:bg-muted/30",
-                    onRowClick && "cursor-pointer"
-                  )}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className={cn(cellPadding, "align-middle")}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
-                </tr>
-              ))
+              table.getRowModel().rows.map((row) => {
+                const rowElement = (
+                  <tr
+                    key={row.id}
+                    onClick={() => onRowClick?.(row.original)}
+                    className={cn(
+                      "transition-colors group hover:bg-muted/30",
+                      onRowClick && "cursor-pointer"
+                    )}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <td key={cell.id} className={cn(cellPadding, "align-middle")}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                );
+                return renderRow ? (
+                  <React.Fragment key={row.id}>
+                    {renderRow(row.original, rowElement)}
+                  </React.Fragment>
+                ) : (
+                  rowElement
+                );
+              })
             )}
           </tbody>
         </table>
