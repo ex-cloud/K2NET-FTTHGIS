@@ -106,11 +106,16 @@ export function useTaskNotifications() {
           if (ticketRes.status === 429) {
             isConnectingRef.current = false;
             if (reconnectCountRef.current < maxReconnects) {
+              const retryHeader = Number(ticketRes.headers.get("Retry-After"));
+              const retryMs =
+                Number.isFinite(retryHeader) && retryHeader > 0
+                  ? Math.min(Math.max(retryHeader * 1000, 30000), 120000)
+                  : Math.min(30000 * Math.pow(2, reconnectCountRef.current), 120000);
               if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
               reconnectTimeoutRef.current = setTimeout(() => {
                 reconnectCountRef.current += 1;
                 connect();
-              }, 30000);
+              }, retryMs);
             }
             return;
           }

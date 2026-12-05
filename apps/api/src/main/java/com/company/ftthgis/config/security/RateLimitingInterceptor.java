@@ -116,6 +116,9 @@ public class RateLimitingInterceptor implements HandlerInterceptor {
      * Check if path is auth endpoint
      */
     private boolean isAuthEndpoint(String path) {
+        if (path.endsWith("/auth/stream-ticket")) {
+            return false;
+        }
         return path.contains("/auth") || 
                path.contains("/login") || 
                path.contains("/password-reset") ||

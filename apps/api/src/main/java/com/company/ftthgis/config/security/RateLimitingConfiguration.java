@@ -50,7 +50,8 @@ public class RateLimitingConfiguration {
      * Protects against brute force password attacks
      */
     public Bucket getAuthBucket(String key) {
-        return cache.computeIfAbsent(key, k -> {
+        String cacheKey = "auth:" + key;
+        return cache.computeIfAbsent(cacheKey, k -> {
             Bandwidth minuteLimit = Bandwidth.classic(authRequestsPerMinute, Refill.greedy(authRequestsPerMinute, Duration.ofMinutes(1)));
             Bandwidth hourLimit = Bandwidth.classic(authRequestsPerHour, Refill.greedy(authRequestsPerHour, Duration.ofHours(1)));
             log.debug("🔐 Created auth rate limit bucket for key: {} ({} req/min, {} req/hour)", 
@@ -68,7 +69,8 @@ public class RateLimitingConfiguration {
      * Protects against accidental/intentional abuse of system admin operations
      */
     public Bucket getAdminBucket(String key) {
-        return cache.computeIfAbsent(key, k -> {
+        String cacheKey = "admin:" + key;
+        return cache.computeIfAbsent(cacheKey, k -> {
             Bandwidth minuteLimit = Bandwidth.classic(Math.max(adminRequestsPerMinute, 60), Refill.greedy(Math.max(adminRequestsPerMinute, 60), Duration.ofMinutes(1)));
             log.debug("⚙️ Created admin rate limit bucket for key: {} ({} req/min)", 
                      key, Math.max(adminRequestsPerMinute, 60));
@@ -84,7 +86,8 @@ public class RateLimitingConfiguration {
      * Standard rate limiting for normal API usage
      */
     public Bucket getApiBucket(String key) {
-        return cache.computeIfAbsent(key, k -> {
+        String cacheKey = "api:" + key;
+        return cache.computeIfAbsent(cacheKey, k -> {
             Bandwidth minuteLimit = Bandwidth.classic(Math.max(apiRequestsPerMinute, 120), Refill.greedy(Math.max(apiRequestsPerMinute, 120), Duration.ofMinutes(1)));
             log.debug("📊 Created API rate limit bucket for key: {} ({} req/min)", 
                      key, Math.max(apiRequestsPerMinute, 120));

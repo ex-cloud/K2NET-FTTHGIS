@@ -70,6 +70,7 @@ public class RateLimitingFilter implements Filter {
         if (!uri.startsWith("/api/") || 
             gatewayTokenHeader != null ||
             uri.endsWith("/map-updates") || 
+            uri.endsWith("/tasks/stream") ||
             uri.contains("/security/device/") || 
             uri.contains("/actuator/") ||
             uri.contains("/system/devops-stats") ||
@@ -154,9 +155,13 @@ public class RateLimitingFilter implements Filter {
     }
 
     /**
-     * Check if path is auth endpoint
+     * Check if path is auth endpoint (brute-force sensitive credential flows).
+     * Authenticated SSE ticket minting (/auth/stream-ticket) uses the standard API bucket instead.
      */
     private boolean isAuthEndpoint(String path) {
+        if (path.endsWith("/auth/stream-ticket")) {
+            return false;
+        }
         return path.contains("/auth") || 
                path.contains("/login") || 
                path.contains("/password-reset") ||

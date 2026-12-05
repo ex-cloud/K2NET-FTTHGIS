@@ -2,22 +2,31 @@ package com.company.ftthgis.security;
 
 import com.company.ftthgis.api.network.MapNotificationController;
 import com.company.ftthgis.api.network.MvtController;
+import com.company.ftthgis.config.security.RateLimitingConfiguration;
+import com.company.ftthgis.config.security.RateLimitingFilter;
 import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
 import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.config.tenant.TenantContext;
 import com.company.ftthgis.domain.task.controller.TaskNotificationController;
+import com.company.ftthgis.service.AuditLoggingService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,7 +34,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -114,5 +125,79 @@ class Fase7L7ResilienceSecurityTest {
         assertThat(yaml).contains("statement_timeout=30000");
         assertThat(yaml).contains("idle_in_transaction_session_timeout=60000");
         assertThat(yaml).contains("lock_timeout=10000");
+    }
+
+    @Test
+    void rateLimitingConfiguration_isolatesAuthAdminAndApiBucketsPerClient() {
+        RateLimitingConfiguration config = new RateLimitingConfiguration();
+        ReflectionTestUtils.setField(config, "rateLimitingEnabled", true);
+        ReflectionTestUtils.setField(config, "authRequestsPerMinute", 2);
+        ReflectionTestUtils.setField(config, "authRequestsPerHour", 10);
+        ReflectionTestUtils.setField(config, "adminRequestsPerMinute", 60);
+        ReflectionTestUtils.setField(config, "apiRequestsPerMinute", 120);
+
+        String clientKey = "user:super-admin-bucket-isolation-test";
+
+        // Exhaust the strict auth bucket (2/min)
+        assertThat(config.tryConsumeAuthToken(clientKey)).isTrue();
+        assertThat(config.tryConsumeAuthToken(clientKey)).isTrue();
+        assertThat(config.tryConsumeAuthToken(clientKey)).isFalse();
+
+        // Admin and API buckets for the same client MUST remain completely unaffected
+        assertThat(config.tryConsumeAdminToken(clientKey)).isTrue();
+        assertThat(config.tryConsumeApiToken(clientKey)).isTrue();
+    }
+
+    @Test
+    void rateLimitingFilter_exemptsTaskSseAndRoutesStreamTicketToApiBucket() throws Exception {
+        RateLimitingConfiguration config = new RateLimitingConfiguration();
+        ReflectionTestUtils.setField(config, "rateLimitingEnabled", true);
+        ReflectionTestUtils.setField(config, "authRequestsPerMinute", 2);
+        ReflectionTestUtils.setField(config, "authRequestsPerHour", 10);
+        ReflectionTestUtils.setField(config, "adminRequestsPerMinute", 60);
+        ReflectionTestUtils.setField(config, "apiRequestsPerMinute", 120);
+
+        AuditLoggingService auditLoggingService = mock(AuditLoggingService.class);
+        RateLimitingFilter filter = new RateLimitingFilter(config, auditLoggingService);
+        ReflectionTestUtils.setField(filter, "rateLimitingEnabled", true);
+
+        FilterChain chain = mock(FilterChain.class);
+
+        // Exhaust auth bucket for 10.0.0.99 first
+        assertThat(config.tryConsumeAuthToken("ip:10.0.0.99")).isTrue();
+        assertThat(config.tryConsumeAuthToken("ip:10.0.0.99")).isTrue();
+        assertThat(config.tryConsumeAuthToken("ip:10.0.0.99")).isFalse();
+
+        // /api/v1/auth/stream-ticket must use API bucket (NOT blocked by exhausted auth bucket)
+        MockHttpServletRequest ticketReq = new MockHttpServletRequest("POST", "/api/v1/auth/stream-ticket");
+        ticketReq.setRemoteAddr("10.0.0.99");
+        MockHttpServletResponse ticketRes = new MockHttpServletResponse();
+        filter.doFilter(ticketReq, ticketRes, chain);
+        assertThat(ticketRes.getStatus()).isEqualTo(200);
+
+        // /api/v1/tasks/stream must be exempted from RateLimitingFilter (capped by TaskNotificationController)
+        MockHttpServletRequest streamReq = new MockHttpServletRequest("GET", "/api/v1/tasks/stream");
+        streamReq.setRemoteAddr("10.0.0.99");
+        MockHttpServletResponse streamRes = new MockHttpServletResponse();
+        filter.doFilter(streamReq, streamRes, chain);
+        assertThat(streamRes.getStatus()).isEqualTo(200);
+
+        verify(chain, times(2)).doFilter(any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void taskNotificationController_heartbeatPrunesDeadEmitters() throws Exception {
+        TaskNotificationController controller = new TaskNotificationController();
+        SseEmitter deadEmitter = mock(SseEmitter.class);
+        doThrow(new IOException("Broken pipe")).when(deadEmitter).send(any(SseEmitter.SseEventBuilder.class));
+
+        List<SseEmitter> emitters = (List<SseEmitter>) ReflectionTestUtils.getField(controller, "emitters");
+        assertThat(emitters).isNotNull();
+        emitters.add(deadEmitter);
+        assertThat(emitters).hasSize(1);
+
+        controller.sendHeartbeat();
+        assertThat(emitters).isEmpty();
     }
 }

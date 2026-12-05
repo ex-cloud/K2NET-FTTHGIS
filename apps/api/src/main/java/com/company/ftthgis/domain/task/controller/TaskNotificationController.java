@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -63,6 +64,29 @@ public class TaskNotificationController {
         }
 
         return emitter;
+    }
+
+    /**
+     * Periodic SSE keep-alive heartbeat every 25s to prevent idle proxy timeouts
+     * (Cloudflare / Traefik / Kong 60s read idle window) and eagerly prune dead emitters.
+     */
+    @Scheduled(fixedRate = 25000)
+    public void sendHeartbeat() {
+        if (emitters.isEmpty()) {
+            return;
+        }
+        List<SseEmitter> deadEmitters = new CopyOnWriteArrayList<>();
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().comment("keepalive"));
+            } catch (IOException | IllegalStateException e) {
+                deadEmitters.add(emitter);
+            }
+        }
+        if (!deadEmitters.isEmpty()) {
+            log.debug("Pruned {} dead task SSE emitters during heartbeat", deadEmitters.size());
+            emitters.removeAll(deadEmitters);
+        }
     }
 
     /**
