@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 
 import { Card } from "@k2net/ui";
 import { Move } from "lucide-react";
@@ -39,6 +39,7 @@ export function OverviewInfrastructureMap({
 }: OverviewInfrastructureMapProps) {
   const [collapsed, setCollapsed] = useState(true);
   const [activeGatewayId, setActiveGatewayId] = useState<string | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   const toggleCollapse = () => {
     setCollapsed((val) => !val);
@@ -49,6 +50,7 @@ export function OverviewInfrastructureMap({
     zoom,
     setZoom,
     pan,
+    setPan,
     isPanning,
     nodePositions,
     draggingNodeId,
@@ -60,15 +62,55 @@ export function OverviewInfrastructureMap({
     handleResetAll,
   } = useInfrastructureCanvas(onSelectNode, setActiveGatewayId, toggleCollapse);
 
-  // Auto-fit initial zoom for mobile screens (< 640px) so the full 3-tier
-  // architecture diagram is visible without panning on first load.
+  // Compute bounding-box fit zoom & pan so the entire graph (collapsed or expanded)
+  // is always dead-center with balanced breathing room and zero edge clipping.
+  const fitToViewport = useCallback(
+    (isCollapsed: boolean) => {
+      const el = stageRef.current;
+      if (!el) return;
+      const vw = el.clientWidth;
+      const vh = el.clientHeight;
+      if (vw <= 0 || vh <= 0) return;
+
+      const canvasCenterX = 460;
+      const canvasCenterY = 250;
+      const padX = 56;
+      const padY = 56;
+
+      // Bounding box of visible nodes in canvas coordinates (920 x 500)
+      const contentW = isCollapsed ? 760 : 940;
+      const contentH = isCollapsed ? 390 : 430;
+      const contentCenterX = isCollapsed ? 365 : 452;
+      const contentCenterY = 250;
+
+      const rawZoom = Math.min((vw - padX) / contentW, (vh - padY) / contentH, 0.92);
+      const nextZoom = Math.max(0.45, Math.min(1, Number(rawZoom.toFixed(2))));
+      const nextPanX = Math.round((canvasCenterX - contentCenterX) * nextZoom);
+      const nextPanY = Math.round((canvasCenterY - contentCenterY) * nextZoom);
+
+      setZoom(nextZoom);
+      setPan({ x: nextPanX, y: nextPanY });
+    },
+    [setZoom, setPan]
+  );
+
+  // Auto-center & auto-fit on initial mount, whenever Go Gateways expands/collapses,
+  // and on viewport resize.
   useEffect(() => {
-    const isMobile = window.matchMedia("(max-width: 639px)").matches;
-    if (isMobile) {
-      setZoom(0.6);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    fitToViewport(collapsed);
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      fitToViewport(collapsed);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [collapsed, fitToViewport]);
+
+  const handleResetView = useCallback(() => {
+    handleResetAll();
+    requestAnimationFrame(() => fitToViewport(collapsed));
+  }, [handleResetAll, fitToViewport, collapsed]);
 
 
   const statusMap = useMemo<Record<string, NodeStatus>>(() => {
@@ -142,13 +184,14 @@ export function OverviewInfrastructureMap({
         <MapToolbar
           zoom={zoom}
           onZoomIn={() => setZoom((z) => Math.min(Number((z + 0.15).toFixed(2)), 1.8))}
-          onZoomOut={() => setZoom((z) => Math.max(Number((z - 0.15).toFixed(2)), 0.5))}
-          onResetZoom={() => setZoom(1)}
-          onResetAll={handleResetAll}
+          onZoomOut={() => setZoom((z) => Math.max(Number((z - 0.15).toFixed(2)), 0.45))}
+          onResetZoom={() => fitToViewport(collapsed)}
+          onResetAll={handleResetView}
         />
 
         {/* Viewport Canvas Stage */}
         <div
+          ref={stageRef}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
@@ -173,7 +216,9 @@ export function OverviewInfrastructureMap({
 
           {/* Interactive Transform Canvas Layer */}
           <div
-            className="relative w-[920px] h-[500px] transform-gpu will-change-transform"
+            className={`relative w-[920px] h-[500px] shrink-0 transform-gpu will-change-transform ${
+              isPanning || draggingNodeId ? "" : "transition-transform duration-300 ease-out"
+            }`}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
               transformOrigin: "center center",

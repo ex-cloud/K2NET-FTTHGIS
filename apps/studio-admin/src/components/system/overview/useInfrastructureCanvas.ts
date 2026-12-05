@@ -139,6 +139,7 @@ export function useInfrastructureCanvas(
     zoom,
     setZoom,
     pan,
+    setPan,
     isPanning,
     nodePositions,
     draggingNodeId,
