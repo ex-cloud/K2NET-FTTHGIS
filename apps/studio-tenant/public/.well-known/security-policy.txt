@@ -1,5 +1,5 @@
 ================================================================================
-K2NET FTTH GIS — VULNERABILITY DISCLOSURE POLICY (VDP) & RULES OF ENGAGEMENT
+K2NET FTTH GIS - VULNERABILITY DISCLOSURE POLICY (VDP) & RULES OF ENGAGEMENT
 Kebijakan Pengungkapan Kerentanan & Aturan Keterlibatan (EN / ID)
 Effective Date / Berlaku Sejak: 2026-12-05
 ================================================================================
@@ -36,10 +36,10 @@ To protect live ISP infrastructure and customer data, researchers MUST NOT:
 
 4. TARGET RESPONSE SLA / TARGET WAKTU TANGGAP
 --------------------------------------------------------------------------------
-- P1 Critical (CVSS 9.0–10.0) : Acknowledgement <= 4 hours  | Target Fix <= 24 hours
-- P2 High     (CVSS 7.0–8.9)  : Acknowledgement <= 24 hours | Target Fix <= 72 hours
-- P3 Medium   (CVSS 4.0–6.9)  : Acknowledgement <= 72 hours | Target Fix <= 14 days
-- P4 Low      (CVSS 0.1–3.9)  : Acknowledgement <= 7 days   | Target Fix <= 30 days
+- P1 Critical (CVSS 9.0-10.0) : Acknowledgement <= 4 hours  | Target Fix <= 24 hours
+- P2 High     (CVSS 7.0-8.9)  : Acknowledgement <= 24 hours | Target Fix <= 72 hours
+- P3 Medium   (CVSS 4.0-6.9)  : Acknowledgement <= 72 hours | Target Fix <= 14 days
+- P4 Low      (CVSS 0.1-3.9)  : Acknowledgement <= 7 days   | Target Fix <= 30 days
 
 5. GOOD-FAITH SAFE HARBOR / JAMINAN SAFE HARBOR
 --------------------------------------------------------------------------------
