@@ -11,6 +11,8 @@ import {
 import { useSystemOverviewData } from "@/hooks/useSystemOverviewData";
 import { useDbObservability } from "@/hooks/useDbObservability";
 import { useSession } from "@/lib/auth-compat";
+import { useTranslation } from "@k2net/i18n";
+import { Link } from "@/lib/navigation-compat";
 import { DatabaseChartsSection } from "@/components/observability/database-charts-section";
 import {
   formatBytes,
@@ -226,30 +228,13 @@ export default function DatabaseCachePage() {
     ? Math.round((diskInfo.usedBytes / diskInfo.totalBytes) * 100)
     : 0;
 
+  const { t } = useTranslation();
   const persistenceRows = [
     {
       item: "Last Migration",
       detail: `${persistence.migrationVersion} — ${persistence.migrationStatus === "UNKNOWN" ? "Fetching…" : persistence.migrationApplied}`,
       note: "Flyway managed · auto-versioned",
       status: persistence.migrationStatus,
-    },
-    {
-      item: "Backup Schedule",
-      detail: `pg_dump NIGHTLY · Last: ${persistence.backupLastRun}`,
-      note: `Next: ${persistence.backupNextRun}`,
-      status: persistence.backupStatus,
-    },
-    {
-      item: "MinIO S3 Sync",
-      detail: `Last sync: ${persistence.minioSyncTime}`,
-      note: "db-backups bucket · Private Mesh S3",
-      status: persistence.minioSyncStatus,
-    },
-    {
-      item: "Nextcloud Offsite",
-      detail: `rclone sync · Last: ${persistence.nextcloudSyncTime}`,
-      note: "cloud.kdua.net · FTTH-GIS-Backups",
-      status: persistence.nextcloudStatus,
     },
     {
       item: "Redis Keyspace",
@@ -304,6 +289,16 @@ export default function DatabaseCachePage() {
         persistenceError={persistenceError}
         loadingPersistence={loadingPersistence}
       />
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+        <span>{t("observability.dr_moved_notice")}</span>
+        <Link
+          href="/observability/scheduler"
+          className="font-medium text-primary underline underline-offset-2 shrink-0"
+        >
+          {t("observability.dr_open_scheduler_link")} →
+        </Link>
+      </div>
 
       {error && (
         <div className="flex items-center gap-2 text-xs text-amber-500 border border-amber-500/20 bg-amber-500/5 rounded-lg px-4 py-3">

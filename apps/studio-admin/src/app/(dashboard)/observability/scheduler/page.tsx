@@ -8,6 +8,7 @@ import { useSchedulerStatus } from "@/hooks/useSchedulerStatus";
 import { SchedulerKpiCards } from "./components/scheduler-kpi-cards";
 import { SchedulerJobsTable } from "./components/scheduler-jobs-table";
 import { SchedulerArtifactsTable } from "./components/scheduler-artifacts-table";
+import { DisasterRecoverySection } from "@/components/observability/compute-charts";
 
 // ─── Security: ALLOWED script keys (IaC scripts must NEVER appear here) ───────
 const SCRIPT_WHITELIST = new Set([
@@ -90,6 +91,9 @@ export default function SchedulerPage() {
         loading={loading}
         deleteArtifact={deleteArtifact}
       />
+
+      {/* ── Section C: 3-Layer Offsite Disaster Recovery (Single Source of Truth) ── */}
+      <DisasterRecoverySection backup={devopsBackupInfo ?? {}} />
 
       {/* ── Footer ── */}
       <div className="flex items-center justify-between pt-1 pb-4">

@@ -70,6 +70,9 @@ export interface DevopsBackupInfo {
   nextcloudStatus: string;
   nextcloudSyncTime: string;
   nextBackupTime: string;
+  dbBackups?: { totalSize?: number; totalFiles?: number | string };
+  codeBackups?: { totalSize?: number; totalFiles?: number | string };
+  dockerBackups?: { totalSize?: number; totalFiles?: number | string };
 }
 
 interface SchedulerCacheData {
@@ -108,6 +111,9 @@ function parseDevopsBackupInfo(devopsData: Record<string, unknown>): DevopsBacku
     nextcloudStatus: (lb.nextcloudStatus as string) ?? "UNKNOWN",
     nextcloudSyncTime: (lb.nextcloudSyncTime as string) ?? "—",
     nextBackupTime: (lb.nextBackupTime as string) ?? "—",
+    dbBackups: lb.dbBackups as DevopsBackupInfo["dbBackups"],
+    codeBackups: lb.codeBackups as DevopsBackupInfo["codeBackups"],
+    dockerBackups: lb.dockerBackups as DevopsBackupInfo["dockerBackups"],
   };
 }
 

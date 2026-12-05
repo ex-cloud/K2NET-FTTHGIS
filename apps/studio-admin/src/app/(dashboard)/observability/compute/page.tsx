@@ -16,8 +16,8 @@ import {
 } from "@/components/observability/compute-metric-cards";
 import {
   ComputeChartsSection,
-  DisasterRecoverySection,
 } from "@/components/observability/compute-charts";
+import { Link } from "@/lib/navigation-compat";
 import {
   ComputeServicesSection,
   ComputeIntegritySection,
@@ -100,6 +100,7 @@ function ComputeKpiGrid({
 }
 
 export default function ComputeHostPage() {
+  const { t } = useTranslation();
   const {
     charts,
     loadAvg,
@@ -184,7 +185,16 @@ export default function ComputeHostPage() {
 
         <ComputeChartsSection charts={charts} />
 
-        <DisasterRecoverySection backup={backup} />
+        {/* Cross-link to Single Source of Truth for Backup & Disaster Recovery */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+          <span>{t("observability.dr_moved_notice")}</span>
+          <Link
+            href="/observability/scheduler"
+            className="font-medium text-primary underline underline-offset-2 shrink-0"
+          >
+            {t("observability.dr_open_scheduler_link")} →
+          </Link>
+        </div>
       </PageLayout>
     </SystemHealthWrapper>
   );

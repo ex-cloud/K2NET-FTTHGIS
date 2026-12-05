@@ -31,6 +31,7 @@ func main() {
 	telemetry.InitTelemetry("observability-gateway")
 
 	col := collector.NewCollector(cfg)
+	col.StartSampler(ctx)
 	handler := delivery.NewHTTPHandler(col)
 
 	gin.SetMode(gin.ReleaseMode)

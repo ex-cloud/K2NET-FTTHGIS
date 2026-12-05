@@ -248,5 +248,19 @@
   "compute_refresh_tooltip": "Refresh Host Metrics",
   "compute_refresh_btn": "Refresh",
   "compute_service_status": "Service Status",
-  "compute_connecting": "Connecting..."
+  "compute_connecting": "Connecting...",
+  "db_chart_connections_title": "PostgreSQL Connection Pool",
+  "db_chart_connections_source": "Live · pg_stat_activity",
+  "db_chart_cache_hit_title": "PostgreSQL Buffer Cache Hit Ratio",
+  "db_chart_cache_hit_source": "Live · pg_stat_database",
+  "db_chart_storage_title": "Database & WAL Storage Trend",
+  "db_chart_storage_source": "Live · pg_database_size",
+  "db_series_active": "Active",
+  "db_series_idle": "Idle",
+  "db_series_idle_in_tx": "Idle in Tx",
+  "db_series_cache_hit": "Cache Hit %",
+  "db_series_total_db": "Total DB (MB)",
+  "db_series_wal": "WAL (MB)",
+  "dr_moved_notice": "3-Layer Backup & Disaster Recovery (Local, MinIO S3, Nextcloud WebDAV) is centralized in Scheduled Cron Jobs.",
+  "dr_open_scheduler_link": "Open Backup & Cron Scheduler"
 }

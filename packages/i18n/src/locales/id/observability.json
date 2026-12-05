@@ -248,5 +248,19 @@
   "compute_refresh_tooltip": "Segarkan Metrik Host",
   "compute_refresh_btn": "Segarkan",
   "compute_service_status": "Status Layanan",
-  "compute_connecting": "Menghubungkan..."
+  "compute_connecting": "Menghubungkan...",
+  "db_chart_connections_title": "Kolam Koneksi PostgreSQL",
+  "db_chart_connections_source": "Langsung · pg_stat_activity",
+  "db_chart_cache_hit_title": "Rasio Buffer Cache Hit PostgreSQL",
+  "db_chart_cache_hit_source": "Langsung · pg_stat_database",
+  "db_chart_storage_title": "Tren Ukuran Database & WAL",
+  "db_chart_storage_source": "Langsung · pg_database_size",
+  "db_series_active": "Aktif",
+  "db_series_idle": "Idle",
+  "db_series_idle_in_tx": "Idle di Tx",
+  "db_series_cache_hit": "Cache Hit %",
+  "db_series_total_db": "Total DB (MB)",
+  "db_series_wal": "WAL (MB)",
+  "dr_moved_notice": "Backup & Pemulihan Bencana 3-Lapis (Lokal, MinIO S3, Nextcloud WebDAV) terpusat di Jadwal Tugas Otomatis (Cron).",
+  "dr_open_scheduler_link": "Buka Backup & Cron Scheduler"
 }

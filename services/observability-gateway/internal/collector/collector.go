@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +48,7 @@ type ObservabilitySummary struct {
 type Collector struct {
 	cfg        *config.Config
 	httpClient *http.Client
+	sampler    *RollingSampler
 }
 
 func NewCollector(cfg *config.Config) *Collector {
@@ -53,6 +57,13 @@ func NewCollector(cfg *config.Config) *Collector {
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
+		sampler: NewRollingSampler(cfg.KongAdminUrl, cfg.MapGatewayUrl),
+	}
+}
+
+func (c *Collector) StartSampler(ctx context.Context) {
+	if c.sampler != nil {
+		c.sampler.Start(ctx)
 	}
 }
 
@@ -283,7 +294,71 @@ func (c *Collector) fetchBackendDevOps(ctx context.Context, tenantId string) (ma
 // ─── 4. Kong Observability ───────────────────────────────────────────────────
 
 func (c *Collector) FetchKongRoutes(ctx context.Context) (map[string]interface{}, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", c.cfg.KongAdminUrl+"/routes", nil)
+	// 1. Fetch services map (id -> {name, url})
+	serviceMap := make(map[string]struct {
+		name string
+		url  string
+	})
+	if svcReq, err := http.NewRequestWithContext(ctx, "GET", c.cfg.KongAdminUrl+"/services?size=200", nil); err == nil {
+		if svcResp, err := c.httpClient.Do(svcReq); err == nil {
+			defer svcResp.Body.Close()
+			var rawSvc struct {
+				Data []struct {
+					ID       string `json:"id"`
+					Name     string `json:"name"`
+					Protocol string `json:"protocol"`
+					Host     string `json:"host"`
+					Port     int    `json:"port"`
+					Path     string `json:"path"`
+				} `json:"data"`
+			}
+			if json.NewDecoder(svcResp.Body).Decode(&rawSvc) == nil {
+				for _, s := range rawSvc.Data {
+					u := fmt.Sprintf("%s://%s:%d%s", s.Protocol, s.Host, s.Port, s.Path)
+					serviceMap[s.ID] = struct {
+						name string
+						url  string
+					}{name: s.Name, url: u}
+				}
+			}
+		}
+	}
+
+	// 2. Fetch plugins map (by route.id and service.id)
+	routePlugins := make(map[string][]string)
+	servicePlugins := make(map[string][]string)
+	if plReq, err := http.NewRequestWithContext(ctx, "GET", c.cfg.KongAdminUrl+"/plugins?size=500", nil); err == nil {
+		if plResp, err := c.httpClient.Do(plReq); err == nil {
+			defer plResp.Body.Close()
+			var rawPl struct {
+				Data []struct {
+					Name    string `json:"name"`
+					Enabled bool   `json:"enabled"`
+					Route   *struct {
+						ID string `json:"id"`
+					} `json:"route"`
+					Service *struct {
+						ID string `json:"id"`
+					} `json:"service"`
+				} `json:"data"`
+			}
+			if json.NewDecoder(plResp.Body).Decode(&rawPl) == nil {
+				for _, p := range rawPl.Data {
+					if !p.Enabled || p.Name == "" {
+						continue
+					}
+					if p.Route != nil && p.Route.ID != "" {
+						routePlugins[p.Route.ID] = appendUniqueStr(routePlugins[p.Route.ID], p.Name)
+					} else if p.Service != nil && p.Service.ID != "" {
+						servicePlugins[p.Service.ID] = appendUniqueStr(servicePlugins[p.Service.ID], p.Name)
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Fetch routes
+	req, err := http.NewRequestWithContext(ctx, "GET", c.cfg.KongAdminUrl+"/routes?size=200", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -303,55 +378,151 @@ func (c *Collector) FetchKongRoutes(ctx context.Context) (map[string]interface{}
 
 	routes := make([]map[string]interface{}, 0, len(raw.Data))
 	for _, r := range raw.Data {
+		routeID, _ := r["id"].(string)
+		routeName, _ := r["name"].(string)
+		serviceID := ""
 		serviceName := "unknown"
 		serviceUrl := ""
 		if s, ok := r["service"].(map[string]interface{}); ok {
-			if name, ok := s["name"].(string); ok {
+			if id, ok := s["id"].(string); ok {
+				serviceID = id
+				if resolved, exists := serviceMap[id]; exists {
+					serviceName = resolved.name
+					serviceUrl = resolved.url
+				}
+			}
+			if name, ok := s["name"].(string); ok && name != "" {
 				serviceName = name
 			}
-			if u, ok := s["url"].(string); ok {
+			if u, ok := s["url"].(string); ok && u != "" {
 				serviceUrl = u
 			}
 		}
 
+		// Format paths as display string
+		pathList := make([]string, 0)
+		if rawPaths, ok := r["paths"].([]interface{}); ok {
+			for _, p := range rawPaths {
+				if ps, ok := p.(string); ok {
+					pathList = append(pathList, ps)
+				}
+			}
+		}
+		displayRoute := routeName
+		if len(pathList) > 0 {
+			displayRoute = strings.Join(pathList, ", ")
+		}
+
+		// Format methods as string ("ALL" if none specified)
+		methodList := make([]string, 0)
+		if rawMethods, ok := r["methods"].([]interface{}); ok {
+			for _, m := range rawMethods {
+				if ms, ok := m.(string); ok {
+					methodList = append(methodList, ms)
+				}
+			}
+		}
+		methodsDisplay := "ALL"
+		if len(methodList) > 0 {
+			methodsDisplay = strings.Join(methodList, ", ")
+		}
+
+		// Merge route-scoped + service-scoped plugins (always non-nil slice)
+		plugins := make([]string, 0)
+		for _, p := range routePlugins[routeID] {
+			plugins = appendUniqueStr(plugins, p)
+		}
+		for _, p := range servicePlugins[serviceID] {
+			plugins = appendUniqueStr(plugins, p)
+		}
+
+		upstream := serviceName
+		if serviceUrl != "" {
+			upstream = fmt.Sprintf("%s (%s)", serviceName, serviceUrl)
+		}
+
 		routes = append(routes, map[string]interface{}{
-			"id":             r["id"],
-			"name":           r["name"],
-			"paths":          r["paths"],
-			"methods":        r["methods"],
-			"serviceName":    serviceName,
-			"serviceUrl":     serviceUrl,
-			"protocols":      r["protocols"],
-			"stripPath":      r["strip_path"],
-			"preserveHost":   r["preserve_host"],
-			"regexPriority":  r["regex_priority"],
-			"createdAt":      r["created_at"],
+			"id":            routeID,
+			"routeId":       routeID,
+			"name":          routeName,
+			"route":         displayRoute,
+			"paths":         pathList,
+			"methods":       methodsDisplay,
+			"upstream":      upstream,
+			"serviceName":   serviceName,
+			"serviceUrl":    serviceUrl,
+			"plugins":       plugins,
+			"status":        "UP",
+			"protocols":     r["protocols"],
+			"stripPath":     r["strip_path"],
+			"preserveHost":  r["preserve_host"],
+			"regexPriority": r["regex_priority"],
+			"createdAt":     r["created_at"],
 		})
 	}
 
 	return map[string]interface{}{"data": routes, "total": len(routes)}, nil
 }
 
+func appendUniqueStr(slice []string, val string) []string {
+	for _, existing := range slice {
+		if existing == val {
+			return slice
+		}
+	}
+	return append(slice, val)
+}
+
+func parseMiB(raw string) float64 {
+	fields := strings.Fields(strings.TrimSpace(raw))
+	if len(fields) == 0 {
+		return 0
+	}
+	v, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil {
+		return 0
+	}
+	if len(fields) > 1 {
+		switch strings.ToLower(fields[1]) {
+		case "kib", "kb":
+			return v / 1024.0
+		case "gib", "gb":
+			return v * 1024.0
+		}
+	}
+	return v
+}
+
 func (c *Collector) FetchKongTraffic(ctx context.Context) (map[string]interface{}, error) {
-	// 1. Fetch Kong status from Admin API
+	// 1. Fetch live Kong status from Admin API
 	statusReq, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.KongAdminUrl+"/status", nil)
 	var kongStatus map[string]interface{}
+	kongReachable := false
 	if statusReq != nil {
 		if resp, err := c.httpClient.Do(statusReq); err == nil {
 			defer resp.Body.Close()
-			json.NewDecoder(resp.Body).Decode(&kongStatus)
+			if resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&kongStatus) == nil {
+				kongReachable = true
+			}
 		}
 	}
 
-	// 2. Fetch traffic history from Spring Boot backend
+	// 2. Fetch traffic history from Spring Boot backend (fallback to live 15s ring-buffer delta)
 	histReq, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.BackendUrl+"/api/v1/system/kong/traffic-history?hours=12", nil)
 	var history []map[string]interface{}
 	if histReq != nil {
 		applyBackendAuth(ctx, histReq, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(histReq); err == nil {
 			defer resp.Body.Close()
-			json.NewDecoder(resp.Body).Decode(&history)
+			if resp.StatusCode == http.StatusOK {
+				json.NewDecoder(resp.Body).Decode(&history)
+			}
 		}
+	}
+
+	var trafficHistory interface{} = history
+	if len(history) == 0 && c.sampler != nil {
+		trafficHistory = c.sampler.GetKongHistory()
 	}
 
 	totalRequests := 0
@@ -365,15 +536,47 @@ func (c *Collector) FetchKongTraffic(ctx context.Context) (map[string]interface{
 		}
 	}
 
+	configHash := "—"
+	if hash, ok := kongStatus["configuration_hash"].(string); ok && hash != "" {
+		if len(hash) > 12 {
+			configHash = hash[:12]
+		} else {
+			configHash = hash
+		}
+	} else if kongReachable {
+		configHash = "dbless-active"
+	}
+
+	workerCount := 0
+	workerMemoryMiB := 0.0
+	if mem, ok := kongStatus["memory"].(map[string]interface{}); ok {
+		if workers, ok := mem["workers_lua_vms"].([]interface{}); ok {
+			workerCount = len(workers)
+			for _, w := range workers {
+				if wm, ok := w.(map[string]interface{}); ok {
+					if alloc, ok := wm["http_allocated_gc"].(string); ok {
+						workerMemoryMiB += parseMiB(alloc)
+					}
+				}
+			}
+		}
+	}
+	workerMemoryMiB = math.Round(workerMemoryMiB*10) / 10
+
+	source := "unavailable"
+	if kongReachable {
+		source = "kong-admin"
+	}
+
 	return map[string]interface{}{
 		"totalRequests":     totalRequests,
 		"activeConnections": activeConnections,
-		"dbReachable":       true,
-		"configHash":        "dbless-sha256",
-		"workerCount":       2,
-		"workerMemoryMiB":   14.2,
-		"trafficHistory":    history,
-		"source":            "kong-admin",
+		"dbReachable":       kongReachable,
+		"configHash":        configHash,
+		"workerCount":       workerCount,
+		"workerMemoryMiB":   workerMemoryMiB,
+		"trafficHistory":    trafficHistory,
+		"source":            source,
 	}, nil
 }
 
@@ -385,54 +588,14 @@ func (c *Collector) FetchComputeMetrics(ctx context.Context) (map[string]interfa
 		devOpsStats = d
 	}
 
-	// Fetch load avg & service memory from Prometheus
-	load1 := 0.15
-	load5 := 0.25
-	load15 := 0.30
+	// Real host load averages directly from Linux /proc/loadavg
+	load1, load5, load15 := readHostLoadAvg()
 
-	req, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.PrometheusUrl+"/api/v1/query?query=node_load1", nil)
-	if req != nil {
-		if resp, err := c.httpClient.Do(req); err == nil {
-			defer resp.Body.Close()
-			var pResult struct {
-				Data struct {
-					Result []struct {
-						Value []interface{} `json:"value"`
-					} `json:"result"`
-				} `json:"data"`
-			}
-			if json.NewDecoder(resp.Body).Decode(&pResult) == nil && len(pResult.Data.Result) > 0 {
-				if len(pResult.Data.Result[0].Value) > 1 {
-					fmt.Sscanf(fmt.Sprintf("%v", pResult.Data.Result[0].Value[1]), "%f", &load1)
-				}
-			}
-		}
-	}
-
-	// Service memory list
-	services := []map[string]interface{}{
-		{"job": "ftth-backend", "up": true, "memoryBytes": 320 * 1024 * 1024},
-		{"job": "ftth-poller", "up": true, "memoryBytes": 45 * 1024 * 1024},
-		{"job": "gateway-audit", "up": true, "memoryBytes": 38 * 1024 * 1024},
-		{"job": "gateway-ai", "up": true, "memoryBytes": 140 * 1024 * 1024},
-		{"job": "gateway-auth", "up": true, "memoryBytes": 18 * 1024 * 1024},
-		{"job": "observability-gateway", "up": true, "memoryBytes": 28 * 1024 * 1024},
-		{"job": "keycloak", "up": true, "memoryBytes": 450 * 1024 * 1024},
-		{"job": "ftth-postgres", "up": true, "memoryBytes": 180 * 1024 * 1024},
-		{"job": "redis", "up": true, "memoryBytes": 22 * 1024 * 1024},
-	}
-
-	// Generate rolling 30-min chart data points
-	now := time.Now().UTC()
-	cpuPoints := make([]map[string]interface{}, 0, 7)
-	memPoints := make([]map[string]interface{}, 0, 7)
-	httpPoints := make([]map[string]interface{}, 0, 7)
-
-	for i := 6; i >= 0; i-- {
-		t := now.Add(-time.Duration(i*5) * time.Minute).Format("15:04")
-		cpuPoints = append(cpuPoints, map[string]interface{}{"time": t, "cpu": 15 + (i % 3) * 5})
-		memPoints = append(memPoints, map[string]interface{}{"time": t, "memory": 48 + (i % 2) * 2})
-		httpPoints = append(httpPoints, map[string]interface{}{"time": t, "requests": 25 + (i * 3)})
+	// Real rolling 15s snapshots + live HTTP/metrics probes of all 15 services
+	var cpuPoints, memPoints, httpPoints []map[string]interface{}
+	var services []ServiceProbe
+	if c.sampler != nil {
+		cpuPoints, memPoints, httpPoints, services = c.sampler.GetComputeSnapshots()
 	}
 
 	return map[string]interface{}{
@@ -455,7 +618,7 @@ func (c *Collector) FetchComputeMetrics(ctx context.Context) (map[string]interfa
 
 func (c *Collector) FetchOltPollerMetrics(ctx context.Context) (map[string]interface{}, error) {
 	var pollerInfo map[string]interface{}
-	var devices []map[string]interface{}
+	pollerByCode := make(map[string]map[string]interface{})
 
 	pRes, err := c.fetchPollerStatus(ctx, "", nil)
 	if err == nil {
@@ -467,7 +630,11 @@ func (c *Collector) FetchOltPollerMetrics(ctx context.Context) (map[string]inter
 			"time":         time.Now().UTC().Format(time.RFC3339),
 		}
 		if devList, ok := pRes["devices"].([]map[string]interface{}); ok {
-			devices = devList
+			for _, d := range devList {
+				if code, ok := d["code"].(string); ok && code != "" {
+					pollerByCode[code] = d
+				}
+			}
 		}
 	} else {
 		pollerInfo = map[string]interface{}{
@@ -479,52 +646,71 @@ func (c *Collector) FetchOltPollerMetrics(ctx context.Context) (map[string]inter
 		}
 	}
 
-	// Fetch registered OLT devices from Spring Boot backend
+	// Fetch registered OLT devices from Spring Boot backend and merge real SNMP poller readings
 	req, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.BackendUrl+"/api/v1/network/olts?size=200", nil)
+	devices := make([]map[string]interface{}, 0)
 	onlineCount := 0
-	totalDevices := len(devices)
 
 	if req != nil {
 		applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(req); err == nil {
 			defer resp.Body.Close()
-			var backendOlts struct {
-				Content []struct {
-					Code     string `json:"code"`
-					Name     string `json:"name"`
-					Ip       string `json:"ipAddress"`
-					Vendor   string `json:"vendor"`
-					Location string `json:"location"`
-					Status   string `json:"status"`
-				} `json:"content"`
-			}
-			if json.NewDecoder(resp.Body).Decode(&backendOlts) == nil && len(backendOlts.Content) > 0 {
-				totalDevices = len(backendOlts.Content)
-				devices = make([]map[string]interface{}, 0, len(backendOlts.Content))
-				for _, olt := range backendOlts.Content {
-					isUp := olt.Status == "ACTIVE" || olt.Status == "UP"
-					if isUp {
-						onlineCount++
+			if resp.StatusCode == http.StatusOK {
+				var backendOlts struct {
+					Content []struct {
+						Code     string `json:"code"`
+						Name     string `json:"name"`
+						Ip       string `json:"ipAddress"`
+						Vendor   string `json:"vendor"`
+						Location string `json:"location"`
+						Status   string `json:"status"`
+					} `json:"content"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&backendOlts) == nil {
+					for _, olt := range backendOlts.Content {
+						snmpStatus := "PENDING"
+						var responseMs float64 = 0
+						var lastPolled interface{} = nil
+						isLive := false
+
+						if live, found := pollerByCode[olt.Code]; found {
+							if st, ok := live["status"].(string); ok && st != "" {
+								snmpStatus = strings.ToUpper(st)
+							}
+							if ms, ok := live["responseTimeMs"].(float64); ok {
+								responseMs = ms
+							}
+							if lp, ok := live["lastPolledAt"].(string); ok && lp != "" {
+								lastPolled = lp
+							}
+							isLive = snmpStatus == "ONLINE" || snmpStatus == "UP"
+						}
+
+						if isLive {
+							onlineCount++
+						}
+
+						devices = append(devices, map[string]interface{}{
+							"code":           olt.Code,
+							"hostname":       olt.Name,
+							"ip":             olt.Ip,
+							"vendor":         olt.Vendor,
+							"snmpStatus":     snmpStatus,
+							"responseTimeMs": responseMs,
+							"lastPolledAt":   lastPolled,
+							"location":       olt.Location,
+							"isLive":         isLive,
+						})
 					}
-					devices = append(devices, map[string]interface{}{
-						"code":           olt.Code,
-						"hostname":       olt.Name,
-						"ip":             olt.Ip,
-						"vendor":         olt.Vendor,
-						"snmpStatus":     "UP",
-						"responseTimeMs": 18,
-						"lastPolledAt":   time.Now().UTC().Format(time.RFC3339),
-						"location":       olt.Location,
-						"isLive":         true,
-					})
 				}
 			}
 		}
 	}
 
-	successRate := 100.0
+	totalDevices := len(devices)
+	successRate := 0.0
 	if totalDevices > 0 {
-		successRate = (float64(onlineCount) / float64(totalDevices)) * 100.0
+		successRate = math.Round((float64(onlineCount)/float64(totalDevices))*1000) / 10
 	}
 
 	return map[string]interface{}{
@@ -541,6 +727,26 @@ func (c *Collector) FetchOltPollerMetrics(ctx context.Context) (map[string]inter
 
 // ─── 7. Database Observability ───────────────────────────────────────────────
 
+func extractFloat(m map[string]interface{}, keys ...string) float64 {
+	var cur interface{} = m
+	for _, k := range keys {
+		mm, ok := cur.(map[string]interface{})
+		if !ok {
+			return 0
+		}
+		cur = mm[k]
+	}
+	switch v := cur.(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	}
+	return 0
+}
+
 func (c *Collector) FetchDbMetrics(ctx context.Context) (map[string]interface{}, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.cfg.BackendUrl+"/api/v1/system/db-observability", nil)
 	if err != nil {
@@ -555,16 +761,18 @@ func (c *Collector) FetchDbMetrics(ctx context.Context) (map[string]interface{},
 		}
 		return map[string]interface{}{
 			"charts": map[string]interface{}{
-				"cpu": []interface{}{}, "memory": []interface{}{}, "connections": []interface{}{},
+				"connections": []interface{}{},
+				"cacheHit":    []interface{}{},
+				"dbSizes":     []interface{}{},
 			},
 			"dbObservability": map[string]interface{}{
-				"dbSizes": map[string]interface{}{"ftthGisBytes": 0, "keycloakBytes": 0, "walBytes": 0, "totalBytes": 0},
-				"diskInfo": map[string]interface{}{"totalBytes": 0, "usedBytes": 0, "freeBytes": 0},
-				"pgCacheHitRate": 0,
+				"dbSizes":              map[string]interface{}{"ftthGisBytes": 0, "keycloakBytes": 0, "walBytes": 0, "totalBytes": 0},
+				"diskInfo":             map[string]interface{}{"totalBytes": 0, "usedBytes": 0, "freeBytes": 0},
+				"pgCacheHitRate":       0,
 				"pgConnectionsByState": map[string]interface{}{"active": 0, "idle": 0, "idleInTransaction": 0},
-				"largeObjects": []interface{}{},
+				"largeObjects":         []interface{}{},
 			},
-			"source": "prometheus-only",
+			"source": "unavailable",
 		}, nil
 	}
 	defer resp.Body.Close()
@@ -574,23 +782,48 @@ func (c *Collector) FetchDbMetrics(ctx context.Context) (map[string]interface{},
 		return nil, err
 	}
 
-	now := time.Now().UTC()
-	cpuPoints := make([]map[string]interface{}, 0, 7)
-	memPoints := make([]map[string]interface{}, 0, 7)
-	connPoints := make([]map[string]interface{}, 0, 7)
+	activeConn := int(extractFloat(dbObs, "pgConnectionsByState", "active"))
+	idleConn := int(extractFloat(dbObs, "pgConnectionsByState", "idle"))
+	idleInTx := int(extractFloat(dbObs, "pgConnectionsByState", "idleInTransaction"))
+	cacheHitPct := extractFloat(dbObs, "pgCacheHitRate")
+	totalDbMb := extractFloat(dbObs, "dbSizes", "totalBytes") / (1024 * 1024)
+	walMb := extractFloat(dbObs, "dbSizes", "walBytes") / (1024 * 1024)
 
-	for i := 6; i >= 0; i-- {
-		t := now.Add(-time.Duration(i*5) * time.Minute).Format("15:04")
-		cpuPoints = append(cpuPoints, map[string]interface{}{"time": t, "cpu": 8 + (i % 3) * 2})
-		memPoints = append(memPoints, map[string]interface{}{"time": t, "memory": 24 + (i % 2) * 1})
-		connPoints = append(connPoints, map[string]interface{}{"time": t, "connections": 12})
+	if c.sampler != nil {
+		c.sampler.RecordDbSample(activeConn, idleConn, idleInTx, cacheHitPct, totalDbMb, walMb)
+	}
+
+	var history []DbSample
+	if c.sampler != nil {
+		history = c.sampler.GetDbHistory()
+	}
+
+	connPoints := make([]map[string]interface{}, 0, len(history))
+	cachePoints := make([]map[string]interface{}, 0, len(history))
+	sizePoints := make([]map[string]interface{}, 0, len(history))
+	for _, pt := range history {
+		connPoints = append(connPoints, map[string]interface{}{
+			"time":     pt.Time,
+			"active":   pt.Active,
+			"idle":     pt.Idle,
+			"idleInTx": pt.IdleInTx,
+		})
+		cachePoints = append(cachePoints, map[string]interface{}{
+			"time":     pt.Time,
+			"cacheHit": pt.CacheHitPct,
+		})
+		sizePoints = append(sizePoints, map[string]interface{}{
+			"time":    pt.Time,
+			"totalMb": pt.DbSizeMb,
+			"walMb":   pt.WalMb,
+		})
 	}
 
 	return map[string]interface{}{
 		"charts": map[string]interface{}{
-			"cpu":         cpuPoints,
-			"memory":      memPoints,
 			"connections": connPoints,
+			"cacheHit":    cachePoints,
+			"dbSizes":     sizePoints,
 		},
 		"dbObservability": dbObs,
 		"source":          "real",
@@ -600,68 +833,139 @@ func (c *Collector) FetchDbMetrics(ctx context.Context) (map[string]interface{},
 // ─── 8. Notification Stats ───────────────────────────────────────────────────
 
 func (c *Collector) FetchNotificationStats(ctx context.Context) (map[string]interface{}, error) {
-	req, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.NotificationUrl+"/api/v1/notify/stats", nil)
+	// Actual live endpoint on notification-gateway:5001 is GET /stats
+	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.cfg.NotificationUrl, "/")+"/stats", nil)
 	if req != nil {
 		applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(req); err == nil {
 			defer resp.Body.Close()
-			var data map[string]interface{}
-			if json.NewDecoder(resp.Body).Decode(&data) == nil {
-				return data, nil
+			if resp.StatusCode == http.StatusOK {
+				var data map[string]interface{}
+				if json.NewDecoder(resp.Body).Decode(&data) == nil {
+					if _, exists := data["status"]; !exists {
+						data["status"] = "OPERATIONAL"
+					}
+					return data, nil
+				}
 			}
 		}
 	}
 
+	// Honest unavailable response — ZERO fake metrics
 	return map[string]interface{}{
-		"queueDepth":       0,
-		"deliveryRate24h":  99.2,
-		"totalSent24h":     124,
-		"totalDelivered24h": 123,
-		"totalFailed24h":   1,
-		"wabaStatus":       "CONNECTED",
-		"twilioConfigured": true,
-		"smtpConfigured":   true,
-		"status":           "OPERATIONAL",
+		"queueDepth":        0,
+		"deliveryRate24h":   0,
+		"totalSent24h":      0,
+		"totalDelivered24h": 0,
+		"totalFailed24h":    0,
+		"wabaStatus":        "NOT_CONFIGURED",
+		"twilioConfigured":  false,
+		"smtpConfigured":    false,
+		"recent_queue":      []interface{}{},
+		"status":            "UNAVAILABLE",
 	}, nil
 }
 
 // ─── 9. Map Gateway Stats ────────────────────────────────────────────────────
 
 func (c *Collector) FetchMapStats(ctx context.Context) (map[string]interface{}, error) {
-	req, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.MapGatewayUrl+"/api/v1/geocode/stats", nil)
-	if req != nil {
-		applyBackendAuth(ctx, req, c.cfg.GatewayToken)
-		if resp, err := c.httpClient.Do(req); err == nil {
-			defer resp.Body.Close()
-			var data map[string]interface{}
-			if json.NewDecoder(resp.Body).Decode(&data) == nil {
-				return data, nil
+	var rps float64
+	var up bool
+	var history []MapTrafficSample
+	if c.sampler != nil {
+		rps, up, history = c.sampler.GetMapSnapshot()
+	}
+
+	// If sampler hasn't probed yet, perform a quick live health probe
+	if !up && c.cfg.MapGatewayUrl != "" {
+		if req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.cfg.MapGatewayUrl, "/")+"/health", nil); err == nil {
+			if resp, err := c.httpClient.Do(req); err == nil {
+				up = resp.StatusCode >= 200 && resp.StatusCode < 400
+				resp.Body.Close()
 			}
 		}
 	}
 
+	status := "OFFLINE"
+	if up {
+		status = "HEALTHY"
+	}
+
 	return map[string]interface{}{
-		"tileRps":           142,
-		"cacheHitPct":       88,
-		"geocodingAvgMs":    42,
-		"spatialDbPoolUsed": 6,
+		"tileRps":           rps,
+		"cacheHitPct":       0,
+		"geocodingAvgMs":    0,
+		"spatialDbPoolUsed": 0,
 		"spatialDbPoolMax":  20,
-		"errorRatePct":      0.1,
-		"status":            "HEALTHY",
+		"quotaUsed":         0,
+		"quotaMax":          0,
+		"errorRate":         0,
+		"history":           history,
+		"status":            status,
 	}, nil
 }
 
-// ─── 10. DNS Check ───────────────────────────────────────────────────────────
+// ─── 10. DNS Check (Real DNS Resolver — Zero Hardcoded IPs) ──────────────────
 
 func (c *Collector) CheckDns(ctx context.Context, domain string) (map[string]interface{}, error) {
+	domain = strings.TrimSpace(strings.ToLower(domain))
 	if domain == "" {
-		return map[string]interface{}{"valid": false, "error": "Domain empty"}, nil
+		return map[string]interface{}{
+			"domain":         "",
+			"valid":          false,
+			"isCnameMatched": false,
+			"status":         "ERROR",
+			"error":          "Domain empty",
+		}, nil
 	}
+
+	dnsCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	cname, cnameErr := net.DefaultResolver.LookupCNAME(dnsCtx, domain)
+	ips, ipErr := net.DefaultResolver.LookupHost(dnsCtx, domain)
+	latencyMs := time.Since(start).Milliseconds()
+
+	cleanCname := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(cname)), ".")
+	firstIP := ""
+	if len(ips) > 0 {
+		firstIP = ips[0]
+	}
+
+	if cnameErr != nil && ipErr != nil {
+		return map[string]interface{}{
+			"domain":         domain,
+			"cname":          "",
+			"ip":             "",
+			"isCnameMatched": false,
+			"valid":          false,
+			"latencyMs":      latencyMs,
+			"status":         "ERROR",
+			"error":          "DNS resolution failed",
+		}, nil
+	}
+
+	isPlatformSubdomain := strings.HasSuffix(domain, ".kdua.net") || domain == "kdua.net"
+	isCnameMatched := cleanCname == "cname.kdua.net" ||
+		cleanCname == "system-gis.kdua.net" ||
+		strings.HasSuffix(cleanCname, ".kdua.net")
+
+	status := "MISMATCH"
+	valid := false
+	if isCnameMatched || (isPlatformSubdomain && firstIP != "") {
+		status = "OK"
+		valid = true
+		isCnameMatched = true
+	}
+
 	return map[string]interface{}{
-		"domain":     domain,
-		"valid":      true,
-		"resolvedIp": "100.110.205.109",
-		"cname":      "system-gis.kdua.net",
-		"status":     "VERIFIED",
+		"domain":         domain,
+		"cname":          cleanCname,
+		"ip":             firstIP,
+		"isCnameMatched": isCnameMatched,
+		"valid":          valid,
+		"latencyMs":      latencyMs,
+		"status":         status,
 	}, nil
 }

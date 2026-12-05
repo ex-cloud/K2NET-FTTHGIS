@@ -324,14 +324,14 @@ function ApiGatewayRoutesTable({
                 key={r.routeId ?? r.route}
                 className="grid grid-cols-[160px_1fr_80px_1fr_100px] px-5 py-3 hover:bg-muted/20 transition-colors items-center gap-2"
               >
-                <p className="text-xs font-mono text-foreground truncate">{r.route}</p>
+                <p className="text-xs font-mono text-foreground truncate">{r.route || "—"}</p>
                 <p className="text-xs text-muted-foreground font-mono truncate">
-                  {r.upstream}
+                  {r.upstream || "—"}
                 </p>
-                <p className="text-xs text-muted-foreground font-mono">{r.methods}</p>
+                <p className="text-xs text-muted-foreground font-mono">{r.methods || "ALL"}</p>
                 <div className="flex flex-wrap gap-1">
-                  {r.plugins.length > 0 ? (
-                    r.plugins.map((p) => (
+                  {(r.plugins ?? []).length > 0 ? (
+                    (r.plugins ?? []).map((p) => (
                       <Badge
                         key={p}
                         className="text-[9px] font-mono border-border bg-muted/60 text-muted-foreground flex items-center gap-0.5"
@@ -344,7 +344,7 @@ function ApiGatewayRoutesTable({
                     <span className="text-[10px] text-muted-foreground/50 italic">—</span>
                   )}
                 </div>
-                <RouteStatusDot status={r.status} />
+                <RouteStatusDot status={r.status || "UP"} />
               </div>
             ))
           )}

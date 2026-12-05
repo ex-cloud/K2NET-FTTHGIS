@@ -43,15 +43,12 @@ export interface DbObservabilityData {
 
 export interface DbMetricsResponse {
   charts: {
-    cpu: ChartPoint[];
-    memory: ChartPoint[];
-    network: ChartPoint[];
-    iops: ChartPoint[];
-    diskThroughput: ChartPoint[];
     connections: ChartPoint[];
+    cacheHit: ChartPoint[];
+    dbSizes: ChartPoint[];
   };
   dbObservability: DbObservabilityData;
-  source: "real" | "prometheus-only";
+  source: "real" | "unavailable" | "prometheus-only";
 }
 
 // ─── Defaults ─────────────────────────────────────────────────────────────────
@@ -135,12 +132,9 @@ export function useDbObservability(pollIntervalMs = 30_000) {
 
   // Derived values with safe defaults
   const charts = data?.charts ?? {
-    cpu: [],
-    memory: [],
-    network: [],
-    iops: [],
-    diskThroughput: [],
     connections: [],
+    cacheHit: [],
+    dbSizes: [],
   };
   const dbObservability = data?.dbObservability ?? DEFAULT_OBSERVABILITY;
   const source = data?.source ?? "prometheus-only";
