@@ -365,6 +365,7 @@ services:
       - EXPORT_GATEWAY_URL=http://ftth-export-gateway:5007
       - OLT_GATEWAY_URL=http://ftth-olt-gateway:5008
       - AUDIT_GATEWAY_URL=http://ftth-audit-gateway:5009
+      - AI_GATEWAY_URL=http://ftth-ai-gateway:5012
       - FRONTEND_URL=${FRONTEND_URL}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}

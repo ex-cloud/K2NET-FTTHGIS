@@ -93,7 +93,7 @@ export async function getGatewayStatus(): Promise<StatusResponse> {
  * Flow: Browser (JWT) → Kong → Spring Boot GatewayConfigController
  *       → {gateway}:500x/api/v1/config (X-Gateway-Token, internal Docker)
  *
- * Valid keys: notification, payment, map, storage, whatsapp, scheduler, export, olt, audit
+ * Valid keys: notification, payment, map, storage, whatsapp, scheduler, export, olt, audit, ai
  */
 export async function getGatewayConfigByKey(
   gatewayKey: string

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
   testAiProviderConnection,
@@ -19,6 +19,7 @@ export function useAiConfigProviders(config: Record<string, string>) {
   const [providerModels, setProviderModels] = useState<Record<string, ModelCatalogItem[]>>({});
   const [loadingModels, setLoadingModels] = useState<Record<string, boolean>>({});
   const [detectedLiveMap, setDetectedLiveMap] = useState<Record<string, boolean>>({});
+  const initializedRef = useRef(false);
 
   const loadModelsForProvider = useCallback(
     async (provider: string, apiKey?: string, baseUrl?: string) => {
@@ -39,6 +40,8 @@ export function useAiConfigProviders(config: Record<string, string>) {
   );
 
   useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
     loadModelsForProvider("gemini", config["GEMINI_API_KEY"]);
     loadModelsForProvider("openai", config["OPENAI_API_KEY"]);
     loadModelsForProvider("deepseek", config["DEEPSEEK_API_KEY"], config["DEEPSEEK_BASE_URL"]);

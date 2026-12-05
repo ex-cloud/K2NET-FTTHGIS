@@ -2,21 +2,35 @@
 K2NET FTTH AI Gateway — Gateway Configuration CRUD Handler
 Provides GET /api/v1/config and POST /api/v1/config compatible with K2NET Monorepo Standard.
 """
-from fastapi import APIRouter, HTTPException, Depends, Header
+import hmac
+import logging
+import os
+import re
+from fastapi import APIRouter, HTTPException, Header, status
 from app.models.schemas import (
     ConfigResponse,
     ConfigEntry,
     ConfigUpdateRequest,
     ConfigUpdateResponse,
 )
-from app.api.dependencies import verify_gateway_and_tenant, TenantContext
 from app.core.config import settings
-import logging
-import os
-import re
 
 router = APIRouter(prefix="/api/v1/config", tags=["AI Gateway Configuration"])
 logger = logging.getLogger(__name__)
+ENV_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+
+
+def _verify_internal_gateway_token(x_gateway_token: str | None) -> None:
+    """Fail-closed constant-time verification for internal Spring Boot / Kong proxy requests."""
+    expected_token = (settings.GATEWAY_INTERNAL_TOKEN or "").strip()
+    if not expected_token:
+        return
+    provided_token = (x_gateway_token or "").strip()
+    if not provided_token or not hmac.compare_digest(provided_token, expected_token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Invalid or missing internal gateway token",
+        )
 
 
 def _censor_value(key: str, value: str) -> str:
@@ -101,10 +115,11 @@ def _parse_env_file(env_path: str) -> list[ConfigEntry]:
                     
                     if k in key_sections:
                         sec = key_sections[k]
+                        censored_val = _censor_value(k, v)
                         entries.append(ConfigEntry(
                             key=k,
-                            value=v,
-                            censored=_censor_value(k, v),
+                            value=censored_val,
+                            censored=censored_val,
                             section=sec,
                         ))
                         found_keys.add(k)
@@ -135,10 +150,11 @@ def _parse_env_file(env_path: str) -> list[ConfigEntry]:
     
     for k, v, sec in defaults:
         if k not in found_keys and v:
+            censored_val = _censor_value(k, str(v))
             entries.append(ConfigEntry(
                 key=k,
-                value=str(v),
-                censored=_censor_value(k, str(v)),
+                value=censored_val,
+                censored=censored_val,
                 section=sec,
             ))
 
@@ -149,56 +165,71 @@ def _write_env_file(env_path: str, updates: dict[str, str]) -> int:
     """Write updated configuration values back to .env file."""
     if not updates:
         return 0
-        
+
+    sanitized_updates: dict[str, str] = {}
+    for raw_key, raw_val in updates.items():
+        clean_key = (raw_key or "").strip().upper()
+        if not ENV_KEY_PATTERN.match(clean_key):
+            continue
+        clean_val = str(raw_val or "").replace("\r", "").replace("\n", "").strip()
+        if clean_key in ("DEFAULT_LLM_PROVIDER", "FALLBACK_LLM_PROVIDER") and clean_val:
+            clean_val = clean_val.lower()
+        sanitized_updates[clean_key] = clean_val
+
+    if not sanitized_updates:
+        return 0
+
     lines = []
     if os.path.exists(env_path):
         with open(env_path, "r", encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
-            
+
     updated_lines = []
-    remaining_updates = dict(updates)
-    
+    remaining_updates = dict(sanitized_updates)
+
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             updated_lines.append(line)
             continue
-            
+
         k, _ = stripped.split("=", 1)
         k = k.strip()
         if k in remaining_updates:
             new_val = remaining_updates.pop(k)
-            # If value is masked or empty, don't overwrite if it was a censored placeholder
+            # If value is masked, don't overwrite stored secret
             if "••••" in new_val:
                 updated_lines.append(line)
             else:
                 updated_lines.append(f"{k}={new_val}\n")
         else:
             updated_lines.append(line)
-            
+
     # Append any new keys
     for k, v in remaining_updates.items():
         if "••••" not in v:
             updated_lines.append(f"{k}={v}\n")
-            
+
     try:
         with open(env_path, "w", encoding="utf-8") as f:
             f.writelines(updated_lines)
     except Exception as e:
         logger.warning(f"Could not persist config to disk {env_path}: {e}. Applying to runtime settings only.")
-        
+
     # Hot-reload in runtime settings
-    for k, v in updates.items():
+    applied_count = 0
+    for k, v in sanitized_updates.items():
         if "••••" in v:
             continue
+        applied_count += 1
         if hasattr(settings, k):
             try:
                 setattr(settings, k, int(v) if k in ("RAG_CHUNK_SIZE", "RAG_CHUNK_OVERLAP", "RAG_RETRIEVAL_LIMIT", "EMBEDDING_DIMENSION", "PORT") else v)
                 os.environ[k] = v
             except Exception:
                 pass
-                
-    return len(updates)
+
+    return applied_count
 
 
 @router.get("", response_model=ConfigResponse)
@@ -208,6 +239,7 @@ async def get_ai_gateway_config(
     """
     Mengambil konfigurasi aktif AI Gateway dengan API Key yang disensor secara aman.
     """
+    _verify_internal_gateway_token(x_gateway_token)
     env_path = _get_env_path()
     entries = _parse_env_file(env_path)
     
@@ -228,6 +260,7 @@ async def update_ai_gateway_config(
     """
     Menyimpan pembaruan konfigurasi AI Provider, Model, dan Parameter RAG ke file .env dan runtime.
     """
+    _verify_internal_gateway_token(x_gateway_token)
     env_path = _get_env_path()
     keys_count = _write_env_file(env_path, payload.updates)
     

@@ -349,10 +349,13 @@ async def list_provider_models(
     """
     prov = provider.lower()
     detected_live = False
+    clean_api_key = (api_key or "").strip()
+    if "••••" in clean_api_key:
+        clean_api_key = ""
 
     # ── 1. GOOGLE GEMINI ───────────────────────────────────────────────────────
     if prov == "gemini":
-        effective_key = api_key or settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        effective_key = clean_api_key or settings.GEMINI_API_KEY or settings.GOOGLE_API_KEY or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         models_list = list(GEMINI_MASTER_CATALOG)
 
         if effective_key and not effective_key.startswith("AIzaSy••••"):
@@ -387,7 +390,7 @@ async def list_provider_models(
 
     # ── 2. OPENAI ─────────────────────────────────────────────────────────────
     elif prov == "openai":
-        effective_key = api_key or settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY")
+        effective_key = clean_api_key or settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY")
         models_list = list(OPENAI_MASTER_CATALOG)
 
         if effective_key and not effective_key.startswith("sk-••••"):

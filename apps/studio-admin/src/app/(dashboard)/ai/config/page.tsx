@@ -12,16 +12,16 @@ export default function AiConfigPage() {
   const router = useRouter();
   const { t } = useTranslation();
 
-  // Engine Configuration State
+  // Engine Configuration State (canonical uppercase keys matching gateway-ai config)
   const [config, setConfig] = useState<Record<string, string>>({
-    default_llm_provider: "GEMINI",
-    gemini_model: "gemini-2.5-flash",
-    openai_model: "gpt-4o-mini",
-    ollama_base_url: "http://host.docker.internal:11434",
-    ollama_model: "deepseek-r1:7b",
-    rag_max_chunks: "5",
-    rag_min_similarity: "0.25",
-    enable_auto_fallback: "true",
+    DEFAULT_LLM_PROVIDER: "gemini",
+    FALLBACK_LLM_PROVIDER: "openai",
+    GEMINI_CHAT_MODEL: "gemini-2.5-flash",
+    OPENAI_CHAT_MODEL: "gpt-4o-mini",
+    OLLAMA_BASE_URL: "http://host.docker.internal:11434/v1",
+    OLLAMA_CHAT_MODEL: "llama3.2",
+    RAG_CHUNK_SIZE: "500",
+    RAG_CHUNK_OVERLAP: "50",
   });
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);

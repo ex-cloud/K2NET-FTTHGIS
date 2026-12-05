@@ -91,6 +91,7 @@ app:
     export-url: ${EXPORT_GATEWAY_URL:http://localhost:5007}
     olt-url: ${OLT_GATEWAY_URL:http://localhost:5008}
     audit-url: ${AUDIT_GATEWAY_URL:http://localhost:5009}
+    ai-url: ${AI_GATEWAY_URL:http://localhost:5012}
     webhook-key: ${XENDIT_WEBHOOK_KEY:}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://minio:9000}

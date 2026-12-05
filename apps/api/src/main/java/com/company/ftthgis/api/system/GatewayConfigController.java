@@ -24,7 +24,7 @@ import java.util.Map;
  *  GET  /api/v1/system/gateway-config/{gatewayKey}                — read config (censored)
  *  POST /api/v1/system/gateway-config/{gatewayKey}                — update config keys
  *
- * Valid gatewayKey values: notification, payment, map, storage, whatsapp, scheduler, export, olt, audit
+ * Valid gatewayKey values: notification, payment, map, storage, whatsapp, scheduler, export, olt, audit, ai
  */
 import lombok.RequiredArgsConstructor;
 
@@ -66,6 +66,9 @@ public class GatewayConfigController {
     @Value("${app.gateway.audit-url:http://ftth-audit-gateway:5009}")
     private String auditUrl;
 
+    @Value("${app.gateway.ai-url:http://ftth-ai-gateway:5012}")
+    private String aiUrl;
+
     private final RestTemplate restTemplate;
     private final com.company.ftthgis.service.SystemSettingService systemSettingService;
 
@@ -84,6 +87,7 @@ public class GatewayConfigController {
             case "export"       -> exportUrl;
             case "olt"          -> oltUrl;
             case "audit"        -> auditUrl;
+            case "ai"           -> aiUrl;
             default             -> null;
         };
     }
