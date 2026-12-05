@@ -17,7 +17,10 @@ import { ModuleDetailDrawer } from "@/components/modules/ModuleDetailDrawer";
 import { ModuleDirectoryTable } from "@/components/modules/ModuleDirectoryTable";
 import { ModuleFeatureTogglesView } from "@/components/modules/ModuleFeatureTogglesView";
 import { ModuleEntitlementsMatrixView } from "@/components/modules/ModuleEntitlementsMatrixView";
-import { ModuleIntegrityAuditView } from "@/components/modules/ModuleIntegrityAuditView";
+import {
+  ModuleIntegrityAuditSummary,
+  ModuleIntegrityAuditView,
+} from "@/components/modules/ModuleIntegrityAuditView";
 import { ModuleKpiGrid } from "@/components/modules/ModuleKpiGrid";
 import { ModuleToolbar } from "@/components/modules/ModuleToolbar";
 import {
@@ -217,12 +220,21 @@ export default function PlatformModulesPage() {
       metaChips={metaChips}
       actions={headerActions}
       kpiGrid={
-        <ModuleKpiGrid
-          modules={modules}
-          audit={audit}
-          isLoading={isLoading}
-          isAuditLoading={isAuditLoading}
-        />
+        urlTab === "audit" ? (
+          <ModuleIntegrityAuditSummary
+            modules={modules}
+            audit={audit}
+            isLoading={isAuditLoading}
+            onRefresh={() => refetchAudit()}
+          />
+        ) : (
+          <ModuleKpiGrid
+            modules={modules}
+            audit={audit}
+            isLoading={isLoading}
+            isAuditLoading={isAuditLoading}
+          />
+        )
       }
       toolbar={
         <ModuleToolbar
@@ -259,10 +271,8 @@ export default function PlatformModulesPage() {
 
       {urlTab === "audit" && (
         <ModuleIntegrityAuditView
-          modules={modules}
-          audit={audit}
+          modules={filteredModules}
           isLoading={isAuditLoading}
-          onRefresh={() => refetchAudit()}
         />
       )}
 

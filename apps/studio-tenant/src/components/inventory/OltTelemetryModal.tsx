@@ -352,9 +352,9 @@ export function OltTelemetryModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl bg-card border-border shadow-xl">
-        <DialogHeader className="space-y-1.5 pb-3 border-b border-border">
-          <div className="flex items-center justify-between gap-2">
+      <DialogContent className="sm:max-w-3xl w-[95vw] bg-card border-border shadow-xl overflow-hidden">
+        <DialogHeader className="space-y-1.5 pb-3 border-b border-border min-w-0">
+          <div className="flex items-center justify-between gap-2 pr-8">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
                 {t("inventory.telemetry_title")}
@@ -403,7 +403,7 @@ export function OltTelemetryModal({
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <div className="space-y-4 py-2 text-xs">
+          <div className="space-y-4 py-2 text-xs min-w-0">
             <TelemetryMetricsGrid
               telemetry={telemetry}
               labels={{
