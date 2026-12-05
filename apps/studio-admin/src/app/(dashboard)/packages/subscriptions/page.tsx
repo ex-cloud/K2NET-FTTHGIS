@@ -1,5 +1,13 @@
 import * as React from "react";
-import { PageHero, Card, Button, Input, PageLayout } from "@k2net/ui";
+import {
+  PageHero,
+  Button,
+  Input,
+  PageLayout,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
   FolderKanban,
@@ -13,7 +21,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { Link } from "@/lib/navigation-compat";
-import { useAllPackageSubscriptions } from "@/hooks/usePlatformPackages";
+import {
+  useAllPackageSubscriptions,
+  type TenantPackageSubscriptionItem,
+} from "@/hooks/usePlatformPackages";
 
 function formatDate(isoStr?: string): string {
   if (!isoStr) return "—";
@@ -56,40 +67,189 @@ export default function PackageSubscriptionsPage() {
     });
   }, [subscriptions, statusFilter, searchQuery]);
 
+  const columns = React.useMemo<ColumnDef<TenantPackageSubscriptionItem, unknown>[]>(
+    () => [
+      {
+        accessorKey: "organizationName",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_tenant")}
+          />
+        ),
+        cell: ({ row }) => {
+          const sub = row.original;
+          return (
+            <div className="flex flex-col">
+              <span className="font-semibold text-foreground">
+                {sub.organizationName || sub.organizationSlug || "—"}
+              </span>
+              <span className="text-[10px] text-muted-foreground font-mono">
+                {sub.organizationSlug || sub.organizationId}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "packageCode",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_package")}
+          />
+        ),
+        cell: ({ row }) => {
+          const sub = row.original;
+          return (
+            <div className="flex flex-col">
+              <span className="font-semibold text-foreground">
+                {sub.packageName || sub.packageCode}
+              </span>
+              <code className="text-[10px] text-muted-foreground font-mono">
+                {sub.packageCode}
+              </code>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_status")}
+          />
+        ),
+        cell: ({ row }) => {
+          const status = row.original.status || "ACTIVE";
+          let badgeClass = "bg-muted/20 text-muted-foreground border-border";
+          let StatusIcon = Clock;
+
+          if (status === "ACTIVE") {
+            badgeClass = "bg-foreground/10 text-foreground border-foreground/20";
+            StatusIcon = CheckCircle2;
+          } else if (status === "GRACE_PERIOD") {
+            badgeClass = "bg-amber-500/10 text-amber-500 border-amber-500/20";
+            StatusIcon = AlertTriangle;
+          } else if (status === "EXPIRED" || status === "REVOKED") {
+            badgeClass = "bg-rose-500/10 text-rose-500 border-rose-500/20";
+            StatusIcon = XCircle;
+          }
+
+          return (
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase border ${badgeClass}`}
+            >
+              <StatusIcon className="h-3 w-3" />
+              {t(`packages.sub_status.${status}`)}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "billingType",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_billing")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {t(`packages.billing_type.${row.original.billingType || "MONTHLY_RECURRING"}`)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "activatedAt",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_activated")}
+          />
+        ),
+        cell: ({ row }) => (
+          <div className="flex items-center gap-1.5 font-mono text-[11px] text-foreground">
+            <Calendar className="h-3 w-3 text-muted-foreground" />
+            {formatDate(row.original.activatedAt)}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "expiresAt",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_expires")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {formatDate(row.original.expiresAt)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "autoRenew",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("packages.subscriptions.col_auto_renew")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-[11px]">
+            {row.original.autoRenew ? (
+              <span className="text-foreground font-semibold">
+                {t("packages.subscriptions.auto_renew_active")}
+              </span>
+            ) : (
+              <span className="text-muted-foreground">
+                {t("packages.subscriptions.auto_renew_inactive")}
+              </span>
+            )}
+          </span>
+        ),
+      },
+    ],
+    [t]
+  );
+
   return (
     <PageLayout variant="workspace" spaceY="space-y-6">
       {/* Header */}
       <PageHero
         bordered={false}
         className="pb-0"
-          eyebrow={t("packages.hero_eyebrow")}
-          title={t("packages.subscriptions.title")}
-          icon={FolderKanban}
-          subtitle={t("packages.subscriptions.subtitle")}
-          actions={
-            <div className="flex items-center gap-2">
-              <Link to="/packages">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 px-2.5 text-xs font-medium gap-1.5 rounded-md"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  {t("packages.subscriptions.btn_back_to_catalog")}
-                </Button>
-              </Link>
+        eyebrow={t("packages.hero_eyebrow")}
+        title={t("packages.subscriptions.title")}
+        icon={FolderKanban}
+        subtitle={t("packages.subscriptions.subtitle")}
+        actions={
+          <div className="flex items-center gap-2">
+            <Link to="/packages">
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                onClick={() => refetch()}
-                className="h-7 px-2 text-xs font-medium gap-1 rounded-md text-muted-foreground hover:text-foreground"
+                className="h-7 px-2.5 text-xs font-medium gap-1.5 rounded-md"
               >
-                <RefreshCcw className="h-3.5 w-3.5" />
-                {t("packages.btn_refresh")}
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {t("packages.subscriptions.btn_back_to_catalog")}
               </Button>
-            </div>
-          }
-        />
+            </Link>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => refetch()}
+              className="h-7 px-2 text-xs font-medium gap-1 rounded-md text-muted-foreground hover:text-foreground"
+            >
+              <RefreshCcw className="h-3.5 w-3.5" />
+              {t("packages.btn_refresh")}
+            </Button>
+          </div>
+        }
+      />
 
       {/* Toolbar: Search & Filter */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 w-full">
@@ -118,107 +278,20 @@ export default function PackageSubscriptionsPage() {
 
       {/* Subscriptions Data Table */}
       <div className="w-full">
-        <Card className="rounded-lg border border-border overflow-hidden bg-card">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 font-mono text-[11px] text-muted-foreground uppercase border-b border-border">
-                <tr>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_tenant")}</th>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_package")}</th>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_status")}</th>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_billing")}</th>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_activated")}</th>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_expires")}</th>
-                  <th className="px-4 py-3">{t("packages.subscriptions.col_auto_renew")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
-                      {t("packages.subscriptions.loading_text")}
-                    </td>
-                  </tr>
-                ) : filteredSubs.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
-                      {t("packages.subscriptions.empty_text")}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredSubs.map((sub) => {
-                    const status = sub.status || "ACTIVE";
-                    let badgeClass = "bg-muted/20 text-muted-foreground border-border";
-                    let StatusIcon = Clock;
-
-                    if (status === "ACTIVE") {
-                      badgeClass = "bg-foreground/10 text-foreground border-foreground/20";
-                      StatusIcon = CheckCircle2;
-                    } else if (status === "GRACE_PERIOD") {
-                      badgeClass = "bg-amber-500/10 text-amber-500 border-amber-500/20";
-                      StatusIcon = AlertTriangle;
-                    } else if (status === "EXPIRED" || status === "REVOKED") {
-                      badgeClass = "bg-rose-500/10 text-rose-500 border-rose-500/20";
-                      StatusIcon = XCircle;
-                    }
-
-                    return (
-                      <tr key={sub.id} className="hover:bg-muted/10 transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col">
-                            <span className="font-semibold text-foreground">
-                              {sub.organizationName || sub.organizationSlug || "Tenant"}
-                            </span>
-                            <span className="text-[10px] text-muted-foreground font-mono">
-                              {sub.organizationSlug || sub.organizationId}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col">
-                            <span className="font-semibold text-foreground">
-                              {sub.packageName || sub.packageCode}
-                            </span>
-                            <code className="text-[10px] text-muted-foreground font-mono">
-                              {sub.packageCode}
-                            </code>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase border ${badgeClass}`}
-                          >
-                            <StatusIcon className="h-3 w-3" />
-                            {t(`packages.sub_status.${status}`)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
-                          {t(`packages.billing_type.${sub.billingType || "MONTHLY_RECURRING"}`)}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-foreground">
-                          <div className="flex items-center gap-1.5">
-                            <Calendar className="h-3 w-3 text-muted-foreground" />
-                            {formatDate(sub.activatedAt)}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
-                          {formatDate(sub.expiresAt)}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px]">
-                          {sub.autoRenew ? (
-                            <span className="text-foreground font-semibold">{t("packages.subscriptions.auto_renew_active")}</span>
-                          ) : (
-                            <span className="text-muted-foreground">{t("packages.subscriptions.auto_renew_inactive")}</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <DataTable
+          columns={columns}
+          data={filteredSubs}
+          isLoading={isLoading}
+          skeletonRowCount={6}
+          density="compact"
+          stickyHeader
+          showPagination
+          pageSize={10}
+          emptyState={{
+            icon: <FolderKanban className="size-6 opacity-40" />,
+            title: t("packages.subscriptions.empty_text"),
+          }}
+        />
       </div>
     </PageLayout>
   );

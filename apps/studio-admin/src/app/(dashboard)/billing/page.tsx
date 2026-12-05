@@ -1,5 +1,14 @@
 import * as React from "react";
-import { PageHero, Card, Button, PageLayout, Badge } from "@k2net/ui";
+import {
+  PageHero,
+  Card,
+  Button,
+  PageLayout,
+  Badge,
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
   DollarSign,
@@ -73,6 +82,79 @@ export default function BillingOverviewPage() {
     }
     return counts;
   }, [subscriptions]);
+
+  const recentSubscriptions = React.useMemo(
+    () => subscriptions.slice(0, 5),
+    [subscriptions]
+  );
+
+  const recentSubColumns = React.useMemo<ColumnDef<TenantSubscriptionItem, unknown>[]>(
+    () => [
+      {
+        accessorKey: "organizationName",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("billing.th_tenant")} />
+        ),
+        cell: ({ row }) => {
+          const sub = row.original;
+          return (
+            <div>
+              <div className="font-semibold text-foreground">
+                {sub.organizationName || sub.organizationSlug}
+              </div>
+              <div className="flex items-center gap-1 mt-0.5">
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {sub.organizationSlug}
+                </span>
+                {sub.test && (
+                  <Badge
+                    variant="outline"
+                    className="text-[9px] px-1 py-0 border-amber-500/40 text-amber-500 bg-amber-500/10"
+                  >
+                    {t("billing.badge_test")}
+                  </Badge>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "planName",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("billing.th_plan")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-foreground font-medium">
+            {row.original.planName}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("billing.th_status")} />
+        ),
+        cell: ({ row }) => <LifecycleStatusBadge status={row.original.status} />,
+      },
+      {
+        accessorKey: "priceMonthly",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("billing.monthly_rate")}
+            className="justify-end"
+          />
+        ),
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-medium text-foreground">
+            {formatIdr(row.original.priceMonthly)}
+          </div>
+        ),
+      },
+    ],
+    [t]
+  );
 
   return (
     <PageLayout variant="workspace" spaceY="space-y-6">
@@ -303,56 +385,19 @@ export default function BillingOverviewPage() {
             </Button>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-border/80 text-muted-foreground text-[11px] font-semibold">
-                  <th className="py-2 px-2.5">{t("billing.th_tenant")}</th>
-                  <th className="py-2 px-2.5">{t("billing.th_plan")}</th>
-                  <th className="py-2 px-2.5">{t("billing.th_status")}</th>
-                  <th className="py-2 px-2.5 text-right">{t("billing.monthly_rate")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {isSubsLoading ? (
-                  <tr>
-                    <td colSpan={4} className="py-4 text-center text-muted-foreground">
-                      <RefreshCcw className="size-3.5 animate-spin mx-auto text-primary" />
-                    </td>
-                  </tr>
-                ) : (
-                  subscriptions.slice(0, 5).map((sub) => (
-                    <tr key={sub.id} className="hover:bg-muted/15 transition-colors">
-                      <td className="py-2 px-2.5">
-                        <div className="font-semibold text-foreground">
-                          {sub.organizationName || sub.organizationSlug}
-                        </div>
-                        <div className="flex items-center gap-1 mt-0.5">
-                          <span className="font-mono text-[10px] text-muted-foreground">
-                            {sub.organizationSlug}
-                          </span>
-                          {sub.test && (
-                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-500/40 text-amber-500 bg-amber-500/10">
-                              {t("billing.badge_test")}
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-2 px-2.5 font-mono text-foreground font-medium">
-                        {sub.planName}
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <LifecycleStatusBadge status={sub.status} />
-                      </td>
-                      <td className="py-2 px-2.5 text-right font-mono font-medium text-foreground">
-                        {formatIdr(sub.priceMonthly)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={recentSubColumns}
+            data={recentSubscriptions}
+            isLoading={isSubsLoading}
+            skeletonRowCount={5}
+            density="compact"
+            stickyHeader={false}
+            showPagination={false}
+            containerClassName="rounded-lg border-border/60 bg-transparent shadow-none"
+            emptyState={{
+              title: t("billing.no_subscriptions_found"),
+            }}
+          />
         </Card>
       </div>
     </PageLayout>
