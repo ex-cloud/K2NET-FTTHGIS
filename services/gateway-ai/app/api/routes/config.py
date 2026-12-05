@@ -90,6 +90,7 @@ def _parse_env_file(env_path: str) -> list[ConfigEntry]:
         "RAG_CHUNK_SIZE": "RAG & Vector Parameters",
         "RAG_CHUNK_OVERLAP": "RAG & Vector Parameters",
         "RAG_RETRIEVAL_LIMIT": "RAG & Vector Parameters",
+        "RAG_MIN_SIMILARITY": "RAG & Vector Parameters",
         "EMBEDDING_DIMENSION": "RAG & Vector Parameters",
     }
     
@@ -145,6 +146,7 @@ def _parse_env_file(env_path: str) -> list[ConfigEntry]:
         ("RAG_CHUNK_SIZE", str(settings.RAG_CHUNK_SIZE), "RAG & Vector Parameters"),
         ("RAG_CHUNK_OVERLAP", str(settings.RAG_CHUNK_OVERLAP), "RAG & Vector Parameters"),
         ("RAG_RETRIEVAL_LIMIT", str(settings.RAG_RETRIEVAL_LIMIT), "RAG & Vector Parameters"),
+        ("RAG_MIN_SIMILARITY", str(settings.RAG_MIN_SIMILARITY), "RAG & Vector Parameters"),
         ("EMBEDDING_DIMENSION", str(settings.EMBEDDING_DIMENSION), "RAG & Vector Parameters"),
     ]
     
@@ -224,7 +226,13 @@ def _write_env_file(env_path: str, updates: dict[str, str]) -> int:
         applied_count += 1
         if hasattr(settings, k):
             try:
-                setattr(settings, k, int(v) if k in ("RAG_CHUNK_SIZE", "RAG_CHUNK_OVERLAP", "RAG_RETRIEVAL_LIMIT", "EMBEDDING_DIMENSION", "PORT") else v)
+                if k in ("RAG_CHUNK_SIZE", "RAG_CHUNK_OVERLAP", "RAG_RETRIEVAL_LIMIT", "EMBEDDING_DIMENSION", "PORT"):
+                    parsed_val = int(v)
+                elif k == "RAG_MIN_SIMILARITY":
+                    parsed_val = float(v)
+                else:
+                    parsed_val = v
+                setattr(settings, k, parsed_val)
                 os.environ[k] = v
             except Exception:
                 pass

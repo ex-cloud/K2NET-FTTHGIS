@@ -59,14 +59,20 @@ class ConfigRouteTests(unittest.IsolatedAsyncioTestCase):
                         updates={
                             "GEMINI_API_KEY": gemini_entries["GEMINI_API_KEY"].value,
                             "GEMINI_CHAT_MODEL": "gemini-2.5-pro",
+                            "RAG_RETRIEVAL_LIMIT": "6",
+                            "RAG_MIN_SIMILARITY": "0.35",
                         }
                     ),
                     x_gateway_token="gw-token-123",
                 )
-                self.assertEqual(update_res.keys_updated, 1)
+                self.assertEqual(update_res.keys_updated, 3)
                 persisted = env_file.read_text(encoding="utf-8")
                 self.assertIn("GEMINI_API_KEY=AIzaSySecretKeyValue1234567890", persisted)
                 self.assertIn("GEMINI_CHAT_MODEL=gemini-2.5-pro", persisted)
+                self.assertIn("RAG_RETRIEVAL_LIMIT=6", persisted)
+                self.assertIn("RAG_MIN_SIMILARITY=0.35", persisted)
+                self.assertEqual(settings.RAG_RETRIEVAL_LIMIT, 6)
+                self.assertAlmostEqual(settings.RAG_MIN_SIMILARITY, 0.35)
 
 
 if __name__ == "__main__":

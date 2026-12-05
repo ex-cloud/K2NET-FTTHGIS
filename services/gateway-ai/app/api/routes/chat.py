@@ -130,16 +130,18 @@ async def stream_chat_response(
                 contexts, sources, query_embedding = await retriever.retrieve_context_with_embedding(
                     query=payload.message,
                     query_embedding=query_embedding,
-                    limit=4,
+                    limit=settings.RAG_RETRIEVAL_LIMIT,
                     scope=payload.scope,
                     allowed_scopes=allowed_doc_scopes,
+                    min_similarity=settings.RAG_MIN_SIMILARITY,
                 )
             else:
                 contexts, sources = await retriever.retrieve_context(
                     query=payload.message,
-                    limit=4,
+                    limit=settings.RAG_RETRIEVAL_LIMIT,
                     scope=payload.scope,
                     allowed_scopes=allowed_doc_scopes,
+                    min_similarity=settings.RAG_MIN_SIMILARITY,
                     skip_embedding=True,
                 )
 

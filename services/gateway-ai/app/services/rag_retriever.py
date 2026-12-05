@@ -169,6 +169,7 @@ class RAGRetriever:
         scope: str = "GENERAL",
         category: str = "ALL",
         allowed_scopes: Optional[List[str]] = None,
+        min_similarity: float = 0.25,
     ) -> tuple[list[str], list[dict], List[float]]:
         """
         Variant yang menerima embedding yang sudah di-generate (untuk menghindari duplikasi kalkulasi).
@@ -186,7 +187,7 @@ class RAGRetriever:
                 category=category,
                 allowed_scopes=allowed_scopes,
                 limit=limit * 2,
-                min_similarity=0.25,
+                min_similarity=min_similarity,
             )
         except Exception as e:
             logger.warning(f"pgvector search (reuse-embedding) failed: {e}")

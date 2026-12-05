@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     RAG_CHUNK_SIZE: int = Field(default=500)       # tokens per chunk
     RAG_CHUNK_OVERLAP: int = Field(default=50)     # overlap tokens
     RAG_RETRIEVAL_LIMIT: int = Field(default=4)    # top-K chunks per query
+    RAG_MIN_SIMILARITY: float = Field(default=0.25)  # cosine similarity threshold
     EMBEDDING_DIMENSION: int = Field(default=1536)  # pgvector dimensi
 
     # ── CORS ──────────────────────────────────────────────────────

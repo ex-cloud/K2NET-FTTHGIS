@@ -20,8 +20,8 @@ export default function AiConfigPage() {
     OPENAI_CHAT_MODEL: "gpt-4o-mini",
     OLLAMA_BASE_URL: "http://host.docker.internal:11434/v1",
     OLLAMA_CHAT_MODEL: "llama3.2",
-    RAG_CHUNK_SIZE: "500",
-    RAG_CHUNK_OVERLAP: "50",
+    RAG_RETRIEVAL_LIMIT: "4",
+    RAG_MIN_SIMILARITY: "0.25",
   });
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
@@ -34,7 +34,9 @@ export default function AiConfigPage() {
       if (res && res.sections) {
         Object.values(res.sections).forEach((entries) => {
           entries.forEach((entry) => {
-            flatConfig[entry.key] = entry.value || "";
+            const rawVal = entry.value || "";
+            flatConfig[entry.key] =
+              entry.key === "GEMINI_CHAT_MODEL" ? rawVal.replace(/^models\//, "") : rawVal;
           });
         });
       }

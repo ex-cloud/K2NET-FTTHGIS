@@ -223,5 +223,12 @@
   "include_future_modules": "Including new modules added in the future",
   "selected_count": "{{count}} selected",
   "review_permissions": "Review permissions",
-  "authorize_k2_agent": "Authorize K2 Agent ({{count}})"
+  "authorize_k2_agent": "Authorize K2 Agent ({{count}})",
+  "params_section_title": "Semantic Search & Auto-Fallback Parameters",
+  "max_rag_chunks_label": "Max RAG Chunks",
+  "max_rag_chunks_desc": "Number of context chunks (1 - 20) injected into each prompt.",
+  "min_similarity_desc": "Cosine similarity threshold score (0.1 - 0.9).",
+  "auto_fallback_status_label": "Auto-Fallback Status",
+  "auto_fallback_active": "Auto-Active",
+  "auto_fallback_desc": "Switches to fallback provider automatically if primary quota is exhausted."
 }

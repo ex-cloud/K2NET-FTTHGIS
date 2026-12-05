@@ -223,5 +223,12 @@
   "include_future_modules": "Termasuk modul baru yang ditambahkan di masa mendatang",
   "selected_count": "{{count}} terpilih",
   "review_permissions": "Review permissions",
-  "authorize_k2_agent": "Authorize K2 Agent ({{count}})"
+  "authorize_k2_agent": "Authorize K2 Agent ({{count}})",
+  "params_section_title": "Parameter Pencarian Semantik & Auto-Fallback",
+  "max_rag_chunks_label": "Maksimal Chunk RAG",
+  "max_rag_chunks_desc": "Jumlah potongan dokumen (1 - 20) yang disuntikkan ke prompt.",
+  "min_similarity_desc": "Ambang batas skor kemiripan kosinus (0.1 - 0.9).",
+  "auto_fallback_status_label": "Status Auto-Fallback",
+  "auto_fallback_active": "Aktif Otomatis",
+  "auto_fallback_desc": "Beralih ke provider cadangan otomatis jika kuota utama habis."
 }
