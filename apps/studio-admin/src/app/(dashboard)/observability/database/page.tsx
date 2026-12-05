@@ -186,21 +186,29 @@ export default function DatabaseCachePage() {
   const [loadingPersistence, setLoadingPersistence] = useState(true);
   const [persistenceError, setPersistenceError] = useState(false);
 
+  const accessToken = (session as { accessToken?: string })?.accessToken;
+
   const fetchPersistence = useCallback(async () => {
+    if (!accessToken) {
+      setLoadingPersistence(false);
+      return;
+    }
     try {
       setLoadingPersistence(true);
-      const res = await fetch("/api/v1/system/devops-stats");
+      const res = await fetch("/api/v1/system/devops-stats", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: "no-store",
+      });
       if (!res.ok) throw new Error("Failed to fetch persistence info");
       const d = await res.json();
       setPersistence(parsePersistenceData(d));
+      setPersistenceError(false);
     } catch {
       setPersistenceError(true);
     } finally {
       setLoadingPersistence(false);
     }
-  }, []);
-
-  const accessToken = (session as { accessToken?: string })?.accessToken;
+  }, [accessToken]);
 
   useEffect(() => {
     if (accessToken) fetchPersistence();

@@ -125,17 +125,18 @@ export function useMapGatewayStats() {
 
   useEffect(() => {
     mounted.current = true;
+    const hasCached = Boolean(memoryCache.get(CACHE_KEY));
     if (memoryCache.isFresh(CACHE_KEY, 15_000)) {
       fetchStats(true);
     } else {
-      fetchStats(!!cached);
+      fetchStats(hasCached);
     }
     const interval = setInterval(() => fetchStats(true), 60_000);
     return () => {
       mounted.current = false;
       clearInterval(interval);
     };
-  }, [fetchStats, cached]);
+  }, [fetchStats]);
 
   return { stats, chartData, loading, error, refresh: () => fetchStats(false) };
 }

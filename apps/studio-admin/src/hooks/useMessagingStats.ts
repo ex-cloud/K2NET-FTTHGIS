@@ -124,14 +124,15 @@ export function useMessagingStats() {
 
   useEffect(() => {
     mounted.current = true;
+    const hasCached = Boolean(memoryCache.get(CACHE_KEY));
     if (memoryCache.isFresh(CACHE_KEY, 15_000)) {
       fetchStats(true);
     } else {
-      fetchStats(!!cached);
+      fetchStats(hasCached);
     }
     const interval = setInterval(() => fetchStats(true), 30_000);
     return () => { mounted.current = false; clearInterval(interval); };
-  }, [fetchStats, cached]);
+  }, [fetchStats]);
 
   return { stats, queue, loading, error, refresh: () => fetchStats(false) };
 }

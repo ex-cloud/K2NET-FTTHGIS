@@ -116,16 +116,17 @@ export function useComputeObservability(pollIntervalMs = 30_000) {
   }, [session?.accessToken]);
 
   useEffect(() => {
+    const hasCached = Boolean(memoryCache.get(CACHE_KEY));
     if (memoryCache.isFresh(CACHE_KEY, 15_000)) {
       fetchMetrics(true);
     } else {
-      fetchMetrics(!!cached);
+      fetchMetrics(hasCached);
     }
     intervalRef.current = setInterval(() => fetchMetrics(true), pollIntervalMs);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [fetchMetrics, pollIntervalMs, cached]);
+  }, [fetchMetrics, pollIntervalMs]);
 
   // Safe defaults
   const charts = data?.charts ?? { cpu: [], memory: [], http: [] };

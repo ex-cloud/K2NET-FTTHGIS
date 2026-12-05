@@ -36,7 +36,8 @@ func (h *HTTPHandler) GetSummary(c *gin.Context) {
 		tenantId = c.GetHeader("X-Tenant-ID")
 	}
 
-	summary, err := h.collector.FetchSummary(c.Request.Context(), tenantId)
+	ctx := collector.WithAuthHeader(c.Request.Context(), c.GetHeader("Authorization"))
+	summary, err := h.collector.FetchSummary(ctx, tenantId)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -64,8 +65,9 @@ func (h *HTTPHandler) StreamLiveMetrics(c *gin.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
+	ctx := collector.WithAuthHeader(c.Request.Context(), c.GetHeader("Authorization"))
 	// Initial message
-	summary, _ := h.collector.FetchSummary(c.Request.Context(), tenantId)
+	summary, _ := h.collector.FetchSummary(ctx, tenantId)
 	if data, err := json.Marshal(summary); err == nil {
 		fmt.Fprintf(c.Writer, "data: %s\n\n", data)
 		flusher.Flush()
@@ -77,7 +79,7 @@ func (h *HTTPHandler) StreamLiveMetrics(c *gin.Context) {
 			logger.Info(c.Request.Context(), "Client closed live metrics SSE connection")
 			return
 		case <-ticker.C:
-			summary, err := h.collector.FetchSummary(c.Request.Context(), tenantId)
+			summary, err := h.collector.FetchSummary(ctx, tenantId)
 			if err != nil {
 				logger.Warn(c.Request.Context(), "Error fetching live metrics", zap.Error(err))
 				continue
@@ -102,7 +104,8 @@ func (h *HTTPHandler) GetKongRoutes(c *gin.Context) {
 }
 
 func (h *HTTPHandler) GetKongTraffic(c *gin.Context) {
-	data, err := h.collector.FetchKongTraffic(c.Request.Context())
+	ctx := collector.WithAuthHeader(c.Request.Context(), c.GetHeader("Authorization"))
+	data, err := h.collector.FetchKongTraffic(ctx)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -111,7 +114,8 @@ func (h *HTTPHandler) GetKongTraffic(c *gin.Context) {
 }
 
 func (h *HTTPHandler) GetComputeMetrics(c *gin.Context) {
-	data, err := h.collector.FetchComputeMetrics(c.Request.Context())
+	ctx := collector.WithAuthHeader(c.Request.Context(), c.GetHeader("Authorization"))
+	data, err := h.collector.FetchComputeMetrics(ctx)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -120,7 +124,8 @@ func (h *HTTPHandler) GetComputeMetrics(c *gin.Context) {
 }
 
 func (h *HTTPHandler) GetOltPollerMetrics(c *gin.Context) {
-	data, err := h.collector.FetchOltPollerMetrics(c.Request.Context())
+	ctx := collector.WithAuthHeader(c.Request.Context(), c.GetHeader("Authorization"))
+	data, err := h.collector.FetchOltPollerMetrics(ctx)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -129,7 +134,8 @@ func (h *HTTPHandler) GetOltPollerMetrics(c *gin.Context) {
 }
 
 func (h *HTTPHandler) GetDbMetrics(c *gin.Context) {
-	data, err := h.collector.FetchDbMetrics(c.Request.Context())
+	ctx := collector.WithAuthHeader(c.Request.Context(), c.GetHeader("Authorization"))
+	data, err := h.collector.FetchDbMetrics(ctx)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

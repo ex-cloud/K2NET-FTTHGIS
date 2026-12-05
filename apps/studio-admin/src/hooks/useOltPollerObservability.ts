@@ -103,14 +103,15 @@ export function useOltPollerObservability() {
 
   useEffect(() => {
     mounted.current = true;
+    const hasCached = Boolean(memoryCache.get(CACHE_KEY));
     if (memoryCache.isFresh(CACHE_KEY, 15_000)) {
       fetchData(true);
     } else {
-      fetchData(!!cached);
+      fetchData(hasCached);
     }
     const interval = setInterval(() => fetchData(true), 30_000);
     return () => { mounted.current = false; clearInterval(interval); };
-  }, [fetchData, cached]);
+  }, [fetchData]);
 
   const formatLastPolled = (iso: string | null): string => {
     if (!iso) return "—";

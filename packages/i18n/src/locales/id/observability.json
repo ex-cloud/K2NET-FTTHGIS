@@ -241,5 +241,12 @@
   "dr_layer3_desc": "Sinkronisasi otomatis rclone pukul 21:00 WIB ke brankas WebDAV offsite terkonfigurasi.",
   "dr_last_sync": "Sinkronisasi terakhir",
   "dr_status": "Status",
-  "dr_schedule_daily_21": "Jadwal: Harian 21:00 WIB"
+  "dr_schedule_daily_21": "Jadwal: Harian 21:00 WIB",
+  "compute_host_title": "Komputasi & Host",
+  "compute_host_subtitle": "Metrik server real-time, status microservice, dan integritas runtime.",
+  "compute_auto_refresh": "Muat ulang otomatis dalam {{seconds}}d · Diperbarui: {{time}}",
+  "compute_refresh_tooltip": "Segarkan Metrik Host",
+  "compute_refresh_btn": "Segarkan",
+  "compute_service_status": "Status Layanan",
+  "compute_connecting": "Menghubungkan..."
 }

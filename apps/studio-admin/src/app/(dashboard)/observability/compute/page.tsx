@@ -3,6 +3,7 @@ import { useComputeObservability } from "@/hooks/useComputeObservability";
 import { Cpu, HardDrive, MemoryStick, RefreshCw, Server } from "lucide-react";
 import { SystemHealthWrapper } from "@/components/page-guards/system-health-wrapper";
 import { Button, PageLayout, ActionTooltip } from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
 import {
   getSystemHealthMetrics,
   type SystemHealthData,
@@ -33,26 +34,27 @@ function ComputeHeader({
   onRefresh: () => void;
   loading: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center justify-between">
       <div>
         <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
           <Server className="h-5 w-5 text-primary" />
-          Compute & Host
+          {t("observability.compute_host_title")}
         </h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Real-time server metrics, microservice status, and runtime integrity.
+          {t("observability.compute_host_subtitle")}
         </p>
       </div>
       <div className="flex items-center gap-3">
         <span className="text-xs text-muted-foreground hidden sm:flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-          Auto-refresh dalam {countdown}s · Update: {lastUpdatedStr}
+          {t("observability.compute_auto_refresh", { seconds: countdown, time: lastUpdatedStr })}
         </span>
-        <ActionTooltip label="Segarkan Host Metrics" shortcut="R">
+        <ActionTooltip label={t("observability.compute_refresh_tooltip")} shortcut="R">
           <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
-            Refresh
+            {t("observability.compute_refresh_btn")}
           </Button>
         </ActionTooltip>
       </div>

@@ -14,6 +14,24 @@ import (
 	"go.uber.org/zap"
 )
 
+type authHeaderCtxKey struct{}
+
+// WithAuthHeader attaches the caller's Authorization header to ctx so internal
+// backend calls authenticate as the verified Platform Control Plane caller.
+func WithAuthHeader(ctx context.Context, authHeader string) context.Context {
+	if strings.TrimSpace(authHeader) == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, authHeaderCtxKey{}, authHeader)
+}
+
+func applyBackendAuth(ctx context.Context, req *http.Request, gatewayToken string) {
+	req.Header.Set("X-Gateway-Token", gatewayToken)
+	if auth, ok := ctx.Value(authHeaderCtxKey{}).(string); ok && strings.TrimSpace(auth) != "" {
+		req.Header.Set("Authorization", auth)
+	}
+}
+
 type ObservabilitySummary struct {
 	Timestamp      string                 `json:"timestamp"`
 	SystemHealth   string                 `json:"system_health"`
@@ -121,7 +139,7 @@ func (c *Collector) fetchTenantDeviceCodes(ctx context.Context, tenantId string)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+	applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 	req.Header.Set("X-Tenant-ID", tenantId)
 
 	resp, err := c.httpClient.Do(req)
@@ -243,7 +261,7 @@ func (c *Collector) fetchBackendDevOps(ctx context.Context, tenantId string) (ma
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+	applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 	if tenantId != "" {
 		req.Header.Set("X-Tenant-ID", tenantId)
 	}
@@ -329,7 +347,7 @@ func (c *Collector) FetchKongTraffic(ctx context.Context) (map[string]interface{
 	histReq, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.BackendUrl+"/api/v1/system/kong/traffic-history?hours=12", nil)
 	var history []map[string]interface{}
 	if histReq != nil {
-		histReq.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+		applyBackendAuth(ctx, histReq, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(histReq); err == nil {
 			defer resp.Body.Close()
 			json.NewDecoder(resp.Body).Decode(&history)
@@ -467,7 +485,7 @@ func (c *Collector) FetchOltPollerMetrics(ctx context.Context) (map[string]inter
 	totalDevices := len(devices)
 
 	if req != nil {
-		req.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+		applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(req); err == nil {
 			defer resp.Body.Close()
 			var backendOlts struct {
@@ -528,19 +546,22 @@ func (c *Collector) FetchDbMetrics(ctx context.Context) (map[string]interface{},
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+	applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 
 	resp, err := c.httpClient.Do(req)
-	if err != nil {
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
 		return map[string]interface{}{
 			"charts": map[string]interface{}{
 				"cpu": []interface{}{}, "memory": []interface{}{}, "connections": []interface{}{},
 			},
 			"dbObservability": map[string]interface{}{
-				"dbSizes": map[string]interface{}{"ftthGisBytes": 45000000, "keycloakBytes": 12000000, "walBytes": 16000000, "totalBytes": 73000000},
-				"diskInfo": map[string]interface{}{"totalBytes": 100000000000, "usedBytes": 34000000000, "freeBytes": 66000000000},
-				"pgCacheHitRate": 99.4,
-				"pgConnectionsByState": map[string]interface{}{"active": 4, "idle": 8, "idleInTransaction": 0},
+				"dbSizes": map[string]interface{}{"ftthGisBytes": 0, "keycloakBytes": 0, "walBytes": 0, "totalBytes": 0},
+				"diskInfo": map[string]interface{}{"totalBytes": 0, "usedBytes": 0, "freeBytes": 0},
+				"pgCacheHitRate": 0,
+				"pgConnectionsByState": map[string]interface{}{"active": 0, "idle": 0, "idleInTransaction": 0},
 				"largeObjects": []interface{}{},
 			},
 			"source": "prometheus-only",
@@ -581,7 +602,7 @@ func (c *Collector) FetchDbMetrics(ctx context.Context) (map[string]interface{},
 func (c *Collector) FetchNotificationStats(ctx context.Context) (map[string]interface{}, error) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.NotificationUrl+"/api/v1/notify/stats", nil)
 	if req != nil {
-		req.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+		applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(req); err == nil {
 			defer resp.Body.Close()
 			var data map[string]interface{}
@@ -609,7 +630,7 @@ func (c *Collector) FetchNotificationStats(ctx context.Context) (map[string]inte
 func (c *Collector) FetchMapStats(ctx context.Context) (map[string]interface{}, error) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", c.cfg.MapGatewayUrl+"/api/v1/geocode/stats", nil)
 	if req != nil {
-		req.Header.Set("X-Gateway-Token", c.cfg.GatewayToken)
+		applyBackendAuth(ctx, req, c.cfg.GatewayToken)
 		if resp, err := c.httpClient.Do(req); err == nil {
 			defer resp.Body.Close()
 			var data map[string]interface{}

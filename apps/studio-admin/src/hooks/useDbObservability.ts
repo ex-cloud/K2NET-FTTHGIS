@@ -120,17 +120,18 @@ export function useDbObservability(pollIntervalMs = 30_000) {
 
   // Initial fetch + polling
   useEffect(() => {
+    const hasCached = Boolean(memoryCache.get(CACHE_KEY));
     if (memoryCache.isFresh(CACHE_KEY, 15_000)) {
       // Data is fresh, run a silent background revalidation
       fetchMetrics(true);
     } else {
-      fetchMetrics(!!cached);
+      fetchMetrics(hasCached);
     }
     intervalRef.current = setInterval(() => fetchMetrics(true), pollIntervalMs);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [fetchMetrics, pollIntervalMs, cached]);
+  }, [fetchMetrics, pollIntervalMs]);
 
   // Derived values with safe defaults
   const charts = data?.charts ?? {

@@ -20,6 +20,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
+import { useSession } from "@/lib/auth-compat";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { EnrichedOrganization } from "./types";
@@ -40,6 +41,7 @@ export function TenantDomainModal({
   onSaveDomain,
 }: TenantDomainModalProps) {
   const { t } = useTranslation();
+  const { data: session } = useSession();
   const [domainInput, setDomainInput] = useState(organization?.customDomain || "");
   const [verifying, setVerifying] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -65,7 +67,14 @@ export function TenantDomainModal({
 
     setVerifying(true);
     try {
-      const res = await fetch(`/api/v1/observability/dns-check?domain=${encodeURIComponent(targetDomain)}`);
+      const headers: Record<string, string> = {};
+      if (session?.accessToken) {
+        headers.Authorization = `Bearer ${session.accessToken}`;
+      }
+      const res = await fetch(
+        `/api/v1/observability/dns-check?domain=${encodeURIComponent(targetDomain)}`,
+        { headers, credentials: "include", cache: "no-store" },
+      );
       const data: DnsDiagnosticResult = await res.json();
       setDnsResult(data);
 

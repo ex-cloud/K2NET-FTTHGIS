@@ -1,6 +1,7 @@
 import React from "react";
 import { Activity, GitBranch, Server, Archive, Circle } from "lucide-react";
 import { Card } from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
 import { ServiceCard, IntegrityCard } from "./compute-metric-cards";
 
 export function ComputeServicesSection({
@@ -8,6 +9,7 @@ export function ComputeServicesSection({
 }: {
   services: Array<{ job: string; up: boolean; memoryBytes: number }>;
 }) {
+  const { t } = useTranslation();
   const onlineCount = services.filter(s => s.up).length;
   const offlineCount = services.filter(s => !s.up).length;
 
@@ -16,7 +18,7 @@ export function ComputeServicesSection({
       <div className="flex items-center justify-between mb-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Activity className="h-4 w-4 text-muted-foreground" />
-          Status Layanan
+          {t("observability.compute_service_status")}
         </h2>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {onlineCount > 0 && (
@@ -32,7 +34,7 @@ export function ComputeServicesSection({
             </span>
           )}
           {onlineCount === 0 && offlineCount === 0 && (
-            <span>Menghubungkan...</span>
+            <span>{t("observability.compute_connecting")}</span>
           )}
         </div>
       </div>

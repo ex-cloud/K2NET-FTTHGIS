@@ -241,5 +241,12 @@
   "dr_layer3_desc": "Automated rclone synchronization at 21:00 WIB to configured offsite WebDAV vault.",
   "dr_last_sync": "Last sync",
   "dr_status": "Status",
-  "dr_schedule_daily_21": "Schedule: Daily 21:00 WIB"
+  "dr_schedule_daily_21": "Schedule: Daily 21:00 WIB",
+  "compute_host_title": "Compute & Host",
+  "compute_host_subtitle": "Real-time server metrics, microservice status, and runtime integrity.",
+  "compute_auto_refresh": "Auto-refresh in {{seconds}}s · Updated: {{time}}",
+  "compute_refresh_tooltip": "Refresh Host Metrics",
+  "compute_refresh_btn": "Refresh",
+  "compute_service_status": "Service Status",
+  "compute_connecting": "Connecting..."
 }

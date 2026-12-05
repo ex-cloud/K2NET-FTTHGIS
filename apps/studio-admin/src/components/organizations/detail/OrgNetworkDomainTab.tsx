@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
+import { useSession } from "@/lib/auth-compat";
 import { cn } from "@/lib/utils";
 import { getDefaultTenantHost } from "@/lib/domain";
 import type { EnrichedOrganization } from "../types";
@@ -31,6 +32,7 @@ export function OrgNetworkDomainTab({
   onOpenDomainModal,
 }: OrgNetworkDomainTabProps) {
   const { t } = useTranslation();
+  const { data: session } = useSession();
   const [checkingDns, setCheckingDns] = useState(false);
 
   const activeDomain = org.customDomain || getDefaultTenantHost(org.slug);
@@ -44,9 +46,13 @@ export function OrgNetworkDomainTab({
   const handleCheckDns = async () => {
     setCheckingDns(true);
     try {
+      const headers: Record<string, string> = {};
+      if (session?.accessToken) {
+        headers.Authorization = `Bearer ${session.accessToken}`;
+      }
       const res = await fetch(
         `/api/v1/observability/dns-check?domain=${encodeURIComponent(activeDomain)}`,
-        { credentials: "include" },
+        { headers, credentials: "include", cache: "no-store" },
       );
       if (!res.ok) {
         toast.error(t("organizations.dns_check_failed"), {

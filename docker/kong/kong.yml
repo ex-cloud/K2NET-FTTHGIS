@@ -686,7 +686,7 @@ services:
           run_on_preflight: false
       - name: rate-limiting
         config:
-          minute: 120
+          minute: 240
           policy: local
           limit_by: ip
           fault_tolerant: true
