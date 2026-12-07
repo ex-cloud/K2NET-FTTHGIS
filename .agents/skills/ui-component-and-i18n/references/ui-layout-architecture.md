@@ -129,7 +129,7 @@ Semua tombol di toolbar `actions` PageHero **wajib** menggunakan `size="sm"`:
 2. **PageHero**: Child pertama di dalam `<PageLayout>`, dengan `title` via `t()`, `eyebrow` uppercase, `icon` semantik.
 3. **Ukuran Kontrol**: Tombol aksi PageHero `size="sm"` dengan icon `size-3.5`. Tombol baris tabel `size="xs"` dengan icon `size-3`.
 4. **Paritas i18n**: Seluruh teks wajib `t()` dari `@k2net/i18n` (terdaftar di `en/*.json` & `id/*.json`).
-5. **KPI Strip**: Menggunakan `<Card glowingEffect>` atau `<MetricCard variant="groove">`.
+5. **KPI Strip**: Wajib menggunakan `<EnterpriseKpiGrid>` + `<RichKpiCard />` (`ADR-0019`) atau `<Card glowingEffect>` (legacy `<MetricCard variant="groove">` sudah dihapus permanen).
 6. **Token Warna**: 0 hardcode (`text-foreground`, `bg-card`, `border-border`; dilarang `text-zinc-*`, `text-white`).
 7. **PBAC Guard**: Admin dilindungi `PermissionGuard` (`system.<modul>.*`); Tenant dilindungi wrapper organisasi/proyek.
 

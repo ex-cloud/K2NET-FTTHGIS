@@ -43,7 +43,7 @@ Rute pada tenant portal dipetakan di bawah scope organisasi dan proyek:
   * **Header Halaman (Breadcrumbs + Actions)**: Wajib menggunakan `<PageHeader breadcrumbs={[...]} actions={...} />` dari `@k2net/ui` untuk konsistensi breadcrumbs dan tombol aksi di seluruh portal.
   * **Tab Halaman Linear**: Gunakan `<PageHeaderTabs tabs={[...]} activeTab={...} onTabChange={...} />`.
   * **Body Konten Halaman**: Gunakan `<PageContentShell maxWidth="7xl">` untuk padding responsif standar (`p-6 md:p-8`).
-  * **Kartu Metrik / KPI**: Gunakan `<MetricCard variant="groove" label="..." value="..." />` dengan dukungan varian `.border-groove-t` dan `.border-groove-b`.
+  * **Kartu Metrik / KPI**: Wajib gunakan `<EnterpriseKpiGrid>` + `<RichKpiCard />` (`ADR-0019`) atau `<Card glowingEffect>`. **DILARANG keras** menggunakan legacy `<MetricCard variant="groove" />` (sudah dihapus permanen dari `@k2net/ui`).
   * **Komponen Halaman Error Terpusat (`@k2net/ui`)**: Seluruh layar status error di `studio-admin` dan `studio-tenant` wajib mengimpor komponen shared dari `@k2net/ui` (dilarang membuat halaman error lokal duplikat):
     * `404 Route Not Found`: `<NotFoundError />`
     * `404 Unregistered Tenant Subdomain`: `<TenantDomainError />`
@@ -277,7 +277,7 @@ Seluruh halaman koleksi, direktori, dan tabel bisnis (Kategori A & B) di `apps/s
 1. **WAJIB Periksa Katalog `@k2net/ui` Terlebih Dahulu**: Sebelum membuat komponen layout, shell, toolbar, switcher, atau hook UI baru di `packages/ui`, `apps/studio-admin`, atau `apps/studio-tenant`, wajib memeriksa `packages/ui/src/index.ts`.
 2. **DILARANG Membuat Komponen Duplikat dengan Nama Berbeda**:
    * **DILARANG** membuat `<CollectionShell />`, `<DirectoryShell />`, atau wrapper `border bg-card/10 rounded-xl` inline manual — wajib gunakan **`<EnterpriseCommandCenterShell />`** (dengan `compactView`) atau **`<EnterpriseDataShell />`** (`ADR-0019`).
-   * **WAJIB `<EnterpriseKpiGrid />` + `<RichKpiCard />` di dalam `kpiGrid`**: Seluruh strip KPI di dalam `<EnterpriseCommandCenterShell />` WAJIB memakai `<EnterpriseKpiGrid>` + `<RichKpiCard />` (`ADR-0019`), **bukan** `<MetricCard variant="groove" />` (yang memiliki gaya border groove berbeda dan merusak konsistensi visual antar modul).
+   * **WAJIB `<EnterpriseKpiGrid />` + `<RichKpiCard />` untuk Seluruh KPI Strip**: Seluruh strip KPI di dalam `<EnterpriseCommandCenterShell />` maupun halaman dashboard WAJIB memakai `<EnterpriseKpiGrid>` + `<RichKpiCard />` (`ADR-0019`). Komponen legacy `<MetricCard variant="groove" />` telah **dihapus permanen** dari `@k2net/ui` dan diblokir otomatis oleh `pnpm audit:shell`.
    * **DILARANG** membuat `<CollectionToolbar />` atau filter bar ad-hoc (`h-8`) terpisah — wajib gunakan **`<EnterpriseToolbar />`** (`h-7` / `size="sm"`, ikon `size-3.5`).
    * **DILARANG** menulis tombol segmented switcher manual yang rawan ikon terbalik — wajib gunakan **`<ViewModeSwitcher />`** (ikon terkunci: `table`→`Table2`, `card`/`grid`→`LayoutGrid`, `list`→`List`, `kanban`→`Kanban`, `timeline`→`GanttChart`) dan hook **`useViewMode()`**.
 3. **Batas `<PageLayout>` vs `<EnterpriseCommandCenterShell>`**:

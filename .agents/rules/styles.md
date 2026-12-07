@@ -85,7 +85,7 @@ grep -rn "text-zinc-\|bg-zinc-\|border-zinc-\|text-white" \
 ### A. Kartu, KPI Metrics, & GlowingEffect (Cards)
 
 * **Gunakan `<Card>` dari `@k2net/ui`** — Dilarang membuat wrapper card HTML/CSS independen per halaman.
-* **GlowingEffect pada KPI Strip (WAJIB)**: Seluruh baris KPI Cards / Metric Summary Strip di bagian atas halaman (seperti di `/tasks`, `/observability/*`, `/gateways/*`, `/organizations`, `/users`, `/team`) **WAJIB** menggunakan `<Card glowingEffect>` atau `<MetricCard variant="groove">`:
+* **GlowingEffect pada KPI Strip (WAJIB)**: Seluruh baris KPI Cards / Metric Summary Strip di bagian atas halaman (seperti di `/tasks`, `/observability/*`, `/gateways/*`, `/organizations`, `/users`, `/team`) **WAJIB** menggunakan `<EnterpriseKpiGrid>` + `<RichKpiCard />` (`ADR-0019`, sudah memiliki `glowingEffect` bawaan) atau `<Card glowingEffect>` (**DILARANG** membuat ulang atau memakai legacy `<MetricCard variant="groove">`, sudah dihapus permanen):
   * Menghasilkan efek border gradient yang mengikuti pergerakan kursor mouse secara dinamis (*mouse-tracking subtle monochrome/primary glow*).
   * Struktur baku KPI: `<Card glowingEffect className="p-5 flex flex-col gap-3">`.
 * **Standard `<Card>` Tanpa GlowingEffect**:

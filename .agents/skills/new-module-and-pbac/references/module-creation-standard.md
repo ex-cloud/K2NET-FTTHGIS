@@ -136,7 +136,8 @@ import {
   PageHeader, 
   PageHeaderTabs, 
   PageContentShell, 
-  MetricCard, 
+  EnterpriseKpiGrid,
+  RichKpiCard, 
   Button 
 } from "@k2net/ui";
 import { PermissionGuard, usePermissions } from "@/hooks/use-permissions";
@@ -177,9 +178,9 @@ export default function DevicePage() {
       {/* 3. Standard Content Shell */}
       <PageContentShell maxWidth="7xl">
         <PermissionGuard permission="system.inventory.view" fallback={<AccessDeniedCard />}>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <MetricCard label="Total Perangkat Aktif" value="48 Unit" variant="groove" />
-          </div>
+          <EnterpriseKpiGrid columns={3} className="mb-6">
+            <RichKpiCard title="Total Perangkat Aktif" value="48 Unit" />
+          </EnterpriseKpiGrid>
           <DeviceTable />
         </PermissionGuard>
       </PageContentShell>

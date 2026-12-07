@@ -29,7 +29,7 @@ Gunakan skill ini setiap kali membuat atau mengubah tampilan frontend di `packag
 - **Kanvas Halaman**:
   - Untuk halaman koleksi/direktori/tabel dengan KPI & Toolbar (**Kategori A & B**, `ADR-0019` + `ADR-0037`): **WAJIB** gunakan `<EnterpriseCommandCenterShell compactView={...} kpiGrid={...} toolbar={<EnterpriseToolbar ... />} />` atau `<EnterpriseDataShell />` + `<ViewModeSwitcher />` + `useViewMode()`. **Dilarang membuat `<CollectionShell />` atau toolbar ad-hoc baru!**
   - Untuk halaman Form, Settings, Dashboard analitik, atau Detail (**Kategori C — Exempt**): gunakan `<PageLayout variant="workspace" | "dashboard">` + `<PageHero>` (atau `<PageHeader>` + `<PageContentShell>`).
-- **KPI Strip**: Gunakan `<Card glowingEffect>` atau `<MetricCard variant="groove" />`.
+- **KPI Strip**: Wajib gunakan `<EnterpriseKpiGrid>` + `<RichKpiCard />` (`ADR-0019`) atau `<Card glowingEffect>` (dilarang keras legacy `<MetricCard variant="groove" />` — sudah dihapus permanen).
 - **Loading State (Vite CSR)**: Gunakan komponen skeleton dari `@k2net/ui` (`TablePageSkeleton`, `DashboardPageSkeleton`, `CardGridSkeleton`) secara kondisional di dalam komponen (dilarang membuat `loading.tsx` ala Next.js).
 - **Shared Error Pages (`@k2net/ui`)**: Gunakan `<NotFoundError />` (404), `<TenantDomainError />` (404 Unregistered Subdomain), `<ForbiddenError />` (403), `<SessionExpiredError />` (419 Sesi Kedaluwarsa / Login Perangkat Lain), `<ServerError />` (500/502), dan `<MaintenanceMode />` (503) dari `@k2net/ui`.
 
