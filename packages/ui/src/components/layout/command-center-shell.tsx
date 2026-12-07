@@ -15,11 +15,15 @@ export interface EnterpriseCommandCenterShellProps {
   metaChips?: EnterpriseCommandCenterMetaChip[];
   actions?: React.ReactNode;
   kpiGrid?: React.ReactNode;
+  /** When true, smoothly collapses the fixed kpiGrid strip so the data canvas fills full height. */
+  compactView?: boolean;
   toolbar?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
   contentClassName?: string;
+  dataShellClassName?: string;
+  bodyClassName?: string;
 }
 
 export interface EnterpriseDataShellProps {
@@ -111,11 +115,14 @@ export function EnterpriseCommandCenterShell({
   metaChips,
   actions,
   kpiGrid,
+  compactView = false,
   toolbar,
   children,
   footer,
   className,
   contentClassName,
+  dataShellClassName,
+  bodyClassName,
 }: EnterpriseCommandCenterShellProps) {
   return (
     <div
@@ -177,8 +184,8 @@ export function EnterpriseCommandCenterShell({
         </div>
       )}
 
-      {/* 3. KPI Grid Section */}
-      {kpiGrid && (
+      {/* 3. KPI Grid Section (fixed above scrollable canvas; collapsible via compactView) */}
+      {kpiGrid && !compactView && (
         <div className="px-4 md:px-6 shrink-0 animate-in fade-in-50 duration-150">
           {kpiGrid}
         </div>
@@ -191,7 +198,12 @@ export function EnterpriseCommandCenterShell({
           contentClassName
         )}
       >
-        <EnterpriseDataShell toolbar={toolbar} footer={footer}>
+        <EnterpriseDataShell
+          toolbar={toolbar}
+          footer={footer}
+          className={dataShellClassName}
+          bodyClassName={bodyClassName}
+        >
           {children}
         </EnterpriseDataShell>
       </div>

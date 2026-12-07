@@ -326,5 +326,14 @@
   "error_500_report_failed": "Failed to send automatic report to central support. Please try again.",
   "error_500_report_network_error": "Network error while contacting central support.",
   "error_503_title": "Scheduled Maintenance",
-  "error_503_desc": "The platform is currently undergoing scheduled maintenance or database upgrades. Please try again shortly."
+  "error_503_desc": "The platform is currently undergoing scheduled maintenance or database upgrades. Please try again shortly.",
+  "view_mode_table": "Table View",
+  "view_mode_card": "Card View",
+  "view_mode_grid": "Grid View",
+  "view_mode_list": "List View",
+  "view_mode_kanban": "Kanban Board",
+  "view_mode_timeline": "Timeline View",
+  "show_kpi_strip": "Show KPI Strip",
+  "hide_kpi_strip": "Hide KPI Strip",
+  "clear_search": "Clear search"
 }

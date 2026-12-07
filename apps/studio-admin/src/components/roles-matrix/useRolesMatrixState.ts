@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
+import { useViewMode } from "@k2net/ui";
 import { useSession } from "@/lib/auth-compat";
 import type { Role, Permission, RoleUserCount, ImpactData } from "./types";
 import {
@@ -45,7 +46,11 @@ export function useRolesMatrixState(context: "system" | "tenant") {
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<"table" | "grid">("table");
+  const [viewMode, setViewMode] = useViewMode<"table" | "grid">({
+    storageKey: `k2net.view.roles.${context}`,
+    defaultMode: "table",
+    allowedModes: ["table", "grid"] as const,
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [diffOnly, setDiffOnly] = useState(false);
   const [selectedScope, setSelectedScope] = useState<"SYSTEM" | "TENANT">(

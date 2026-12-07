@@ -1,18 +1,14 @@
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
-  Card,
   Button,
   Badge,
-  Input,
   Switch,
   DataTable,
   DataTableColumnHeader,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
-  Search,
-  PlusCircle,
   Eye,
   Edit3,
   Trash2,
@@ -31,7 +27,6 @@ interface MessageTemplatesTableProps {
   onPreview: (template: MessageTemplate) => void;
   onEdit: (template: MessageTemplate) => void;
   onDelete: (template: MessageTemplate) => void;
-  onCreateNew: () => void;
 }
 
 export function MessageTemplatesTable({
@@ -40,32 +35,9 @@ export function MessageTemplatesTable({
   onPreview,
   onEdit,
   onDelete,
-  onCreateNew,
 }: MessageTemplatesTableProps) {
   const { t } = useTranslation();
   const updateMutation = useUpdateMessageTemplate();
-
-  const [search, setSearch] = React.useState<string>("");
-  const [channelFilter, setChannelFilter] = React.useState<string>("ALL");
-  const [categoryFilter, setCategoryFilter] = React.useState<string>("ALL");
-
-  const filtered = React.useMemo(() => {
-    return templates.filter((tpl) => {
-      const matchSearch =
-        search === "" ||
-        tpl.code.toLowerCase().includes(search.toLowerCase()) ||
-        tpl.name.toLowerCase().includes(search.toLowerCase()) ||
-        (tpl.subjectTemplate && tpl.subjectTemplate.toLowerCase().includes(search.toLowerCase()));
-
-      const matchChannel =
-        channelFilter === "ALL" || tpl.channel === channelFilter;
-
-      const matchCategory =
-        categoryFilter === "ALL" || tpl.category === categoryFilter;
-
-      return matchSearch && matchChannel && matchCategory;
-    });
-  }, [templates, search, channelFilter, categoryFilter]);
 
   const handleToggleActive = React.useCallback(
     async (template: MessageTemplate) => {
@@ -195,6 +167,7 @@ export function MessageTemplatesTable({
           return (
             <div className="flex justify-end items-center gap-1">
               <Button
+                type="button"
                 variant="ghost"
                 size="xs"
                 onClick={() => onPreview(tpl)}
@@ -205,6 +178,7 @@ export function MessageTemplatesTable({
                 <span className="hidden md:inline">{t("billing.templates_action_preview")}</span>
               </Button>
               <Button
+                type="button"
                 variant="ghost"
                 size="xs"
                 onClick={() => onEdit(tpl)}
@@ -214,6 +188,7 @@ export function MessageTemplatesTable({
                 <Edit3 className="size-3" />
               </Button>
               <Button
+                type="button"
                 variant="ghost"
                 size="xs"
                 onClick={() => onDelete(tpl)}
@@ -231,71 +206,19 @@ export function MessageTemplatesTable({
   );
 
   return (
-    <Card className="bg-card border-border overflow-hidden">
-      {/* Table Toolbar */}
-      <div className="p-4 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-1 items-center gap-2 max-w-lg">
-          <div className="relative flex-1">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("billing.templates_search_placeholder")}
-              className="h-8 pl-8 text-xs bg-background"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <select
-              value={channelFilter}
-              onChange={(e) => setChannelFilter(e.target.value)}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <option value="ALL">{t("billing.templates_filter_all_channels")}</option>
-              <option value="EMAIL">Email</option>
-              <option value="WHATSAPP">WhatsApp</option>
-              <option value="SMS">SMS</option>
-            </select>
-
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <option value="ALL">{t("billing.templates_filter_all_categories")}</option>
-              <option value="DUNNING">Dunning</option>
-              <option value="BILLING">Billing</option>
-              <option value="SYSTEM">System</option>
-            </select>
-          </div>
-        </div>
-
-        <Button
-          variant="default"
-          size="sm"
-          onClick={onCreateNew}
-          className="gap-1.5 text-xs font-medium shrink-0"
-        >
-          <PlusCircle className="size-3.5" />
-          <span>{t("billing.templates_create_btn")}</span>
-        </Button>
-      </div>
-
-      {/* Table Content */}
-      <DataTable
-        columns={columns}
-        data={filtered}
-        isLoading={Boolean(loading)}
-        density="compact"
-        showPagination
-        pageSize={10}
-        containerClassName="border-0 rounded-none shadow-none bg-transparent"
-        emptyState={{
-          icon: <Boxes className="size-8 text-muted-foreground/50" />,
-          title: t("billing.templates_empty_title"),
-          description: t("billing.templates_empty_desc"),
-        }}
-      />
-    </Card>
+    <DataTable
+      columns={columns}
+      data={templates}
+      isLoading={Boolean(loading)}
+      density="compact"
+      showPagination
+      pageSize={10}
+      containerClassName="border-0 rounded-none shadow-none bg-transparent"
+      emptyState={{
+        icon: <Boxes className="size-8 text-muted-foreground/50" />,
+        title: t("billing.templates_empty_title"),
+        description: t("billing.templates_empty_desc"),
+      }}
+    />
   );
 }

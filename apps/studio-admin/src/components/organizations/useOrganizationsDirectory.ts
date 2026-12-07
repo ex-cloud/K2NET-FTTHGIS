@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
+import { useViewMode } from "@k2net/ui";
 import { useSearchParams } from "@/lib/navigation-compat";
 import { useOrganizations, type Organization } from "@/hooks/useOrganizations";
 import { useSession } from "@/lib/auth-compat";
@@ -12,7 +13,8 @@ import {
 import { useOrganizationBulkActions } from "./useOrganizationBulkActions";
 import { useOrganizationsHotkeys } from "./useOrganizationsHotkeys";
 
-export type ViewMode = "grid" | "list" | "table";
+const ORG_VIEW_MODES = ["grid", "list", "table"] as const;
+export type ViewMode = (typeof ORG_VIEW_MODES)[number];
 
 export function useOrganizationsDirectory() {
   const searchParams = useSearchParams();
@@ -36,7 +38,12 @@ export function useOrganizationsDirectory() {
 
   const statusParam = searchParams.get("status") || "ALL";
 
-  const [viewMode, setViewMode] = useState<ViewMode>("table");
+  const [viewMode, setViewMode] = useViewMode<ViewMode>({
+    storageKey: "k2net.view.admin.organizations",
+    defaultMode: "table",
+    allowedModes: ORG_VIEW_MODES,
+    queryParam: "view",
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>(statusParam);
   const [planFilter, setPlanFilter] = useState<string>("ALL");

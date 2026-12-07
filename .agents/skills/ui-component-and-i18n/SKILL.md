@@ -26,7 +26,9 @@ Gunakan skill ini setiap kali membuat atau mengubah tampilan frontend di `packag
 ### 1. Gunakan Shared Primitives & Layout Shell dari `@k2net/ui`
 - **Dilarang menduplikasi komponen primitif** di dalam aplikasi; impor dari `@k2net/ui`.
 - **Sub-Sidebar Header**: Wajib `<SecondarySidebarHeader />` (`h-12 py-2 px-4 border-b border-border/40`).
-- **Kanvas Halaman**: Wajib menggunakan `<PageLayout variant="workspace" | "dashboard">` + `<PageHero>` (atau `<PageHeader>` + `<PageContentShell>`).
+- **Kanvas Halaman**:
+  - Untuk halaman koleksi/direktori/tabel dengan KPI & Toolbar (**Kategori A & B**, `ADR-0019` + `ADR-0037`): **WAJIB** gunakan `<EnterpriseCommandCenterShell compactView={...} kpiGrid={...} toolbar={<EnterpriseToolbar ... />} />` atau `<EnterpriseDataShell />` + `<ViewModeSwitcher />` + `useViewMode()`. **Dilarang membuat `<CollectionShell />` atau toolbar ad-hoc baru!**
+  - Untuk halaman Form, Settings, Dashboard analitik, atau Detail (**Kategori C — Exempt**): gunakan `<PageLayout variant="workspace" | "dashboard">` + `<PageHero>` (atau `<PageHeader>` + `<PageContentShell>`).
 - **KPI Strip**: Gunakan `<Card glowingEffect>` atau `<MetricCard variant="groove" />`.
 - **Loading State (Vite CSR)**: Gunakan komponen skeleton dari `@k2net/ui` (`TablePageSkeleton`, `DashboardPageSkeleton`, `CardGridSkeleton`) secara kondisional di dalam komponen (dilarang membuat `loading.tsx` ala Next.js).
 - **Shared Error Pages (`@k2net/ui`)**: Gunakan `<NotFoundError />` (404), `<TenantDomainError />` (404 Unregistered Subdomain), `<ForbiddenError />` (403), `<SessionExpiredError />` (419 Sesi Kedaluwarsa / Login Perangkat Lain), `<ServerError />` (500/502), dan `<MaintenanceMode />` (503) dari `@k2net/ui`.
@@ -51,6 +53,7 @@ Gunakan skill ini setiap kali membuat atau mengubah tampilan frontend di `packag
 pnpm audit:colors
 pnpm audit:design-system
 pnpm audit:tables
+pnpm audit:shell
 pnpm audit:i18n
 pnpm typecheck
 pnpm lint:strict

@@ -326,5 +326,14 @@
   "error_500_report_failed": "Gagal mengirim laporan otomatis ke pusat. Silakan coba lagi.",
   "error_500_report_network_error": "Kesalahan jaringan saat menghubungi pusat support.",
   "error_503_title": "Pemeliharaan Terjadwal",
-  "error_503_desc": "Platform sedang meningkatkan performa dan menerapkan migrasi sistem database rutin. Silakan coba beberapa saat lagi."
+  "error_503_desc": "Platform sedang meningkatkan performa dan menerapkan migrasi sistem database rutin. Silakan coba beberapa saat lagi.",
+  "view_mode_table": "Tampilan Tabel",
+  "view_mode_card": "Tampilan Kartu",
+  "view_mode_grid": "Tampilan Grid",
+  "view_mode_list": "Tampilan Daftar",
+  "view_mode_kanban": "Papan Kanban",
+  "view_mode_timeline": "Tampilan Linimasa",
+  "show_kpi_strip": "Tampilkan Kartu KPI",
+  "hide_kpi_strip": "Sembunyikan Kartu KPI",
+  "clear_search": "Hapus pencarian"
 }

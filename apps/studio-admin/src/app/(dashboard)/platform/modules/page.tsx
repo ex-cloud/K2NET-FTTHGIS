@@ -1,7 +1,7 @@
 import * as React from "react";
 import {
   EnterpriseCommandCenterShell,
-  Button,
+  useViewMode,
   toast,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
@@ -15,6 +15,7 @@ import {
 } from "@/hooks/usePlatformModules";
 import { ModuleDetailDrawer } from "@/components/modules/ModuleDetailDrawer";
 import { ModuleDirectoryTable } from "@/components/modules/ModuleDirectoryTable";
+import { ModuleDirectoryCards } from "@/components/modules/ModuleDirectoryCards";
 import { ModuleFeatureTogglesView } from "@/components/modules/ModuleFeatureTogglesView";
 import { ModuleEntitlementsMatrixView } from "@/components/modules/ModuleEntitlementsMatrixView";
 import {
@@ -22,10 +23,9 @@ import {
   ModuleIntegrityAuditView,
 } from "@/components/modules/ModuleIntegrityAuditView";
 import { ModuleKpiGrid } from "@/components/modules/ModuleKpiGrid";
-import { ModuleToolbar } from "@/components/modules/ModuleToolbar";
+import { ModuleToolbar, type ModuleViewMode } from "@/components/modules/ModuleToolbar";
 import {
   Boxes,
-  RefreshCw,
   Sliders,
   Layers,
   ShieldAlert,
@@ -102,6 +102,13 @@ export default function PlatformModulesPage() {
   );
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
   const [searchQuery, setSearchQuery] = React.useState<string>("");
+  const [compactView, setCompactView] = React.useState<boolean>(false);
+  const [viewMode, setViewMode] = useViewMode<ModuleViewMode>({
+    storageKey: "k2net.view.admin.modules",
+    defaultMode: "table",
+    allowedModes: ["table", "card"] as const,
+    queryParam: "view",
+  });
 
   const [selectedModule, setSelectedModule] = React.useState<PlatformModuleItem | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -194,21 +201,10 @@ export default function PlatformModulesPage() {
     },
   ];
 
-  const headerActions = (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => {
-        refetch();
-        refetchAudit();
-      }}
-      disabled={isFetching || isAuditLoading}
-      className="gap-1.5 text-xs h-7 px-2.5 font-medium"
-    >
-      <RefreshCw className={`size-3.5 ${isFetching || isAuditLoading ? "animate-spin" : ""}`} />
-      {t("modules.action_refresh")}
-    </Button>
-  );
+  const handleRefreshAll = () => {
+    refetch();
+    refetchAudit();
+  };
 
   const shellHeader = resolveShellHeader(urlTab, t);
 
@@ -218,7 +214,7 @@ export default function PlatformModulesPage() {
       description={shellHeader.subtitle}
       icon={shellHeader.icon}
       metaChips={metaChips}
-      actions={headerActions}
+      compactView={compactView}
       kpiGrid={
         urlTab === "audit" ? (
           <ModuleIntegrityAuditSummary
@@ -245,16 +241,29 @@ export default function PlatformModulesPage() {
           onStatusChange={setStatusFilter}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          compactView={compactView}
+          onToggleCompactView={() => setCompactView((prev) => !prev)}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          onRefresh={handleRefreshAll}
+          isRefreshing={isFetching || isAuditLoading}
         />
       }
     >
-      {urlTab === "directory" && (
-        <ModuleDirectoryTable
-          modules={filteredModules}
-          isLoading={isLoading}
-          onInspect={handleInspect}
-        />
-      )}
+      {urlTab === "directory" &&
+        (viewMode === "card" ? (
+          <ModuleDirectoryCards
+            modules={filteredModules}
+            isLoading={isLoading}
+            onInspect={handleInspect}
+          />
+        ) : (
+          <ModuleDirectoryTable
+            modules={filteredModules}
+            isLoading={isLoading}
+            onInspect={handleInspect}
+          />
+        ))}
 
       {urlTab === "toggles" && (
         <ModuleFeatureTogglesView

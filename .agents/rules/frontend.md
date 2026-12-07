@@ -266,3 +266,25 @@ export function ItemDirectoryTable({
 * **Declarative Empty State**: Menerima objek `emptyState={{ title, description, action }}` terpusat.
 * **Zero Hardcoded Colors**: Menggunakan token semantik monokrom (`bg-card`, `border-border/80`, `text-foreground`, `text-muted-foreground`).
 * **Audit Otomatis**: Kepatuhan diverifikasi melalui `pnpm audit:tables` (`scripts/audit-tables.sh`).
+
+---
+
+## 🧩 18. Standar Enterprise Command Center Shell, Toolbar, Multi-View Switcher & Hukum Anti-Duplikasi (`ADR-0019` + `ADR-0037`)
+
+Seluruh halaman koleksi, direktori, dan tabel bisnis (Kategori A & B) di `apps/studio-admin` dan `apps/studio-tenant` **WAJIB** menggunakan komposisi 3-lapisan resmi dari `@k2net/ui` tanpa duplikasi komponen:
+
+### A. Hukum Anti-Duplikasi Komponen Shared (Non-Negotiable P0)
+1. **WAJIB Periksa Katalog `@k2net/ui` Terlebih Dahulu**: Sebelum membuat komponen layout, shell, toolbar, switcher, atau hook UI baru di `packages/ui`, `apps/studio-admin`, atau `apps/studio-tenant`, wajib memeriksa `packages/ui/src/index.ts`.
+2. **DILARANG Membuat Komponen Duplikat dengan Nama Berbeda**:
+   * **DILARANG** membuat `<CollectionShell />`, `<DirectoryShell />`, atau wrapper `border bg-card/10 rounded-xl` inline manual — wajib gunakan **`<EnterpriseCommandCenterShell />`** (dengan `compactView`) atau **`<EnterpriseDataShell />`** (`ADR-0019`).
+   * **DILARANG** membuat `<CollectionToolbar />` atau filter bar ad-hoc (`h-8`) terpisah — wajib gunakan **`<EnterpriseToolbar />`** (`h-7` / `size="sm"`, ikon `size-3.5`).
+   * **DILARANG** menulis tombol segmented switcher manual yang rawan ikon terbalik — wajib gunakan **`<ViewModeSwitcher />`** (ikon terkunci: `table`→`Table2`, `card`/`grid`→`LayoutGrid`, `list`→`List`, `kanban`→`Kanban`, `timeline`→`GanttChart`) dan hook **`useViewMode()`**.
+3. **Batas `<PageLayout>` vs `<EnterpriseCommandCenterShell>`**:
+   * Gunakan **`<EnterpriseCommandCenterShell>`** untuk halaman koleksi dengan KPI Cards + Toolbar + DataTable/CardGrid agar Header & KPI Cards tetap diam di atas (*fixed/collapsible*) dan tidak ikut tergulung bersama tabel.
+   * Pertahankan **`<PageLayout>`** hanya untuk halaman Kategori C (Exempt): Form Settings, Dashboard Analitik, Etalase Pricing/Marketplace, dan Detail Page.
+
+### B. Integritas Data Real, Anti-Hardcode Logic & Anti-Dead-Code
+1. **Zero Hardcoded Business Logic**: Setiap angka KPI, status layanan, badge, filter, dan aksi mutasi wajib bersumber dari data API live (Spring Boot / Go / Python Gateways) dan evaluasi PBAC (`canAccess`). Dilarang keras memalsukan logika bisnis dengan teks statis.
+2. **Zero Hardcoded Strings**: Seluruh label, placeholder, tooltip, dan pesan read-only di toolbar wajib menggunakan `useTranslation()` (`@k2net/i18n`, paritas 100% EN/ID).
+3. **Zero Dead / Unmounted Routes**: Setiap file `page.tsx` di `apps/studio-admin/src/app/(dashboard)/` yang dialihkan via `<Navigate>` di `router.tsx` wajib dicatat di ledger [`docs/sop_sdlc/ui-ux/06-enterprise-toolbar-and-multi-view-standard.md`](../../docs/sop_sdlc/ui-ux/06-enterprise-toolbar-and-multi-view-standard.md) dan dihapus bersih setelah diverifikasi 0 referensi.
+4. **Audit Otomatis**: Kepatuhan diverifikasi otomatis via `pnpm audit:shell` (`scripts/audit-ui-shell-and-toolbar.sh`).

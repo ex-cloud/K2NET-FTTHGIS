@@ -1,14 +1,27 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { Shield } from "lucide-react";
+import {
+  Card,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  useViewMode,
+  type EnterpriseCommandCenterMetaChip,
+} from "@k2net/ui";
 import { useSession } from "@/lib/auth-compat";
 import { toast } from "sonner";
+import { SystemSecurityWrapper } from "@/components/page-guards/system-security-wrapper";
 import { GovernanceHealthBanner } from "@/components/governance-health-banner";
 import {
   type Permission,
   type NewPermissionForm,
   type PermissionUsageResponse,
 } from "@/components/security/permissions-types";
-import { PermissionsToolbar } from "@/components/security/permissions-toolbar";
+import {
+  PermissionsToolbar,
+  type PermissionViewMode,
+} from "@/components/security/permissions-toolbar";
 import { PermissionsGroupList } from "@/components/security/permissions-group-list";
+import { PermissionsTableView } from "@/components/security/permissions-table-view";
 import { TraceabilityModal } from "@/components/security/permissions-traceability-modal";
 import { CreatePermissionDialog } from "@/components/security/permissions-create-dialog";
 import { DeleteConfirmDialog } from "@/components/security/permissions-delete-dialog";
@@ -40,9 +53,16 @@ export default function PermissionsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Filter state
+  // Filter & layout state
   const [search, setSearch] = useState("");
   const [scopeFilter, setScopeFilter] = useState<string>("ALL");
+  const [compactView, setCompactView] = useState(false);
+  const [viewMode, setViewMode] = useViewMode<PermissionViewMode>({
+    storageKey: "k2net.view.admin.permissions",
+    defaultMode: "table",
+    allowedModes: ["table", "card"] as const,
+    queryParam: "view",
+  });
 
   // Dialog state
   const [showDialog, setShowDialog] = useState(false);
@@ -89,22 +109,28 @@ export default function PermissionsPage() {
     fetchPermissions();
   }, [fetchPermissions]);
 
-  const fetchUsages = async (code: string) => {
-    setSelectedUsageCode(code);
-    setLoadingUsage(true);
-    try {
-      const res = await fetch(`/api/v1/security/permissions/${encodeURIComponent(code)}/usages`, {
-        headers: { Authorization: `Bearer ${session?.accessToken}` },
-      });
-      if (!res.ok) throw new Error(t("security.failed_load_endpoint_trace"));
-      const data: PermissionUsageResponse = await res.json();
-      setUsageData(data);
-    } catch {
-      toast.error(t("security.failed_load_endpoint_trace"));
-    } finally {
-      setLoadingUsage(false);
-    }
-  };
+  const fetchUsages = useCallback(
+    async (code: string) => {
+      setSelectedUsageCode(code);
+      setLoadingUsage(true);
+      try {
+        const res = await fetch(
+          `/api/v1/security/permissions/${encodeURIComponent(code)}/usages`,
+          {
+            headers: { Authorization: `Bearer ${session?.accessToken}` },
+          }
+        );
+        if (!res.ok) throw new Error(t("security.failed_load_endpoint_trace"));
+        const data: PermissionUsageResponse = await res.json();
+        setUsageData(data);
+      } catch {
+        toast.error(t("security.failed_load_endpoint_trace"));
+      } finally {
+        setLoadingUsage(false);
+      }
+    },
+    [session?.accessToken, t]
+  );
 
   async function handleCreate() {
     if (!form.code.trim() || !form.name.trim() || !form.module.trim()) {
@@ -156,9 +182,10 @@ export default function PermissionsPage() {
   }
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return permissions.filter((p) => {
-      const q = search.toLowerCase();
       const matchSearch =
+        !q ||
         p.code.toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
         p.module.toLowerCase().includes(q);
@@ -175,60 +202,129 @@ export default function PermissionsPage() {
     return permissions.filter((p) => p.scope === scopeFilter);
   }, [permissions, scopeFilter]);
 
-  const activeModulesCount = useMemo(() => {
-    return Object.keys(groupByModule(scopePermissions)).length;
-  }, [scopePermissions]);
+  const activeModulesCount = useMemo(
+    () => Object.keys(groupByModule(scopePermissions)).length,
+    [scopePermissions]
+  );
+
+  const systemCount = useMemo(
+    () => permissions.filter((p) => p.scope === "SYSTEM").length,
+    [permissions]
+  );
+  const tenantCount = useMemo(
+    () => permissions.filter((p) => p.scope === "TENANT").length,
+    [permissions]
+  );
+
+  const metaChips = useMemo<EnterpriseCommandCenterMetaChip[]>(
+    () => [
+      { label: t("security.perm_stat_total"), count: permissions.length },
+      { label: t("security.perm_stat_modules"), count: activeModulesCount },
+      { label: t("security.perm_stat_system"), count: systemCount },
+      { label: t("security.perm_stat_tenant"), count: tenantCount },
+    ],
+    [t, permissions.length, activeModulesCount, systemCount, tenantCount]
+  );
 
   const stats = useMemo(
     () => [
       {
-        label: "Total Permission",
+        label: t("security.perm_stat_total"),
         value: scopeFilter === "ALL" ? permissions.length : scopePermissions.length,
         color: "text-foreground",
       },
       {
-        label: "Module Aktif",
+        label: t("security.perm_stat_modules"),
         value: activeModulesCount,
         color: "text-primary",
       },
       {
-        label: "Scope SYSTEM",
-        value: permissions.filter((p) => p.scope === "SYSTEM").length,
+        label: t("security.perm_stat_system"),
+        value: systemCount,
         color: "text-primary",
       },
       {
-        label: "Scope TENANT",
-        value: permissions.filter((p) => p.scope === "TENANT").length,
+        label: t("security.perm_stat_tenant"),
+        value: tenantCount,
         color: "text-primary",
       },
     ],
-    [permissions, scopeFilter, scopePermissions.length, activeModulesCount]
+    [
+      t,
+      permissions.length,
+      scopeFilter,
+      scopePermissions.length,
+      activeModulesCount,
+      systemCount,
+      tenantCount,
+    ]
   );
 
   return (
-    <div className="flex-1 w-full min-w-0 p-4 md:p-8 overflow-y-auto custom-scrollbar">
-      <div className="max-w-[1400px] mx-auto w-full pb-12">
-        <GovernanceHealthBanner onSelectPermission={(code) => setSearch(code)} />
-
-        <PermissionsToolbar
-          onRefresh={() => fetchPermissions(true)}
-          isRefreshing={isRefreshing}
-          onOpenCreate={() => setShowDialog(true)}
-          stats={stats}
-          search={search}
-          onSearchChange={setSearch}
-          scopeFilter={scopeFilter}
-          onScopeFilterChange={setScopeFilter}
-        />
-
-        <PermissionsGroupList
-          isLoading={isLoading}
-          moduleKeys={moduleKeys}
-          grouped={grouped}
-          onDelete={(p) => setDeleteTarget(p)}
-          onViewUsages={fetchUsages}
-        />
-      </div>
+    <SystemSecurityWrapper>
+      <EnterpriseCommandCenterShell
+        title={t("security.permissions_title")}
+        description={t("security.roles_matrix_subtitle")}
+        icon={<Shield className="h-5 w-5 text-primary" />}
+        metaChips={metaChips}
+        compactView={compactView}
+        kpiGrid={
+          <div className="space-y-4">
+            <GovernanceHealthBanner onSelectPermission={(code) => setSearch(code)} />
+            <EnterpriseKpiGrid columns={4}>
+              {stats.map((stat) => (
+                <Card
+                  key={stat.label}
+                  glowingEffect
+                  className="rounded-xl border border-border bg-card/60 backdrop-blur-md p-4"
+                >
+                  <p className="text-xs text-foreground/75 dark:text-muted-foreground mb-1">
+                    {stat.label}
+                  </p>
+                  <p className={`text-2xl font-bold font-mono ${stat.color}`}>
+                    {stat.value}
+                  </p>
+                </Card>
+              ))}
+            </EnterpriseKpiGrid>
+          </div>
+        }
+        toolbar={
+          <PermissionsToolbar
+            onRefresh={() => fetchPermissions(true)}
+            isRefreshing={isRefreshing}
+            onOpenCreate={() => setShowDialog(true)}
+            search={search}
+            onSearchChange={setSearch}
+            scopeFilter={scopeFilter}
+            onScopeFilterChange={setScopeFilter}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((prev) => !prev)}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+          />
+        }
+      >
+        {viewMode === "table" ? (
+          <PermissionsTableView
+            permissions={filtered}
+            isLoading={isLoading}
+            normalizeModule={normalizeModuleName}
+            onDelete={(p) => setDeleteTarget(p)}
+            onViewUsages={fetchUsages}
+          />
+        ) : (
+          <div className="p-4 md:p-6">
+            <PermissionsGroupList
+              isLoading={isLoading}
+              moduleKeys={moduleKeys}
+              grouped={grouped}
+              onDelete={(p) => setDeleteTarget(p)}
+              onViewUsages={fetchUsages}
+            />
+          </div>
+        )}
+      </EnterpriseCommandCenterShell>
 
       {/* Dialogs */}
       {showDialog && (
@@ -256,6 +352,6 @@ export default function PermissionsPage() {
         loading={loadingUsage}
         onClose={() => setSelectedUsageCode(null)}
       />
-    </div>
+    </SystemSecurityWrapper>
   );
 }

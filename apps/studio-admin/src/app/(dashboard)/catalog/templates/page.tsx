@@ -1,7 +1,17 @@
 import * as React from "react";
-import { PageHero, Button, PageLayout } from "@k2net/ui";
+import {
+  Button,
+  EnterpriseCommandCenterShell,
+  EnterpriseToolbar,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  type EnterpriseCommandCenterMetaChip,
+} from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
-import { MessageSquare, RefreshCcw } from "lucide-react";
+import { MessageSquare, PlusCircle } from "lucide-react";
 import {
   useMessageTemplates,
   useDeleteMessageTemplate,
@@ -18,10 +28,45 @@ export default function MessageTemplatesPage() {
   const { data: templates = [], isLoading, refetch, isFetching } = useMessageTemplates();
   const deleteMutation = useDeleteMessageTemplate();
 
+  const [search, setSearch] = React.useState<string>("");
+  const [channelFilter, setChannelFilter] = React.useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = React.useState<string>("ALL");
+  const [compactView, setCompactView] = React.useState<boolean>(false);
+
   const [selectedTemplate, setSelectedTemplate] = React.useState<MessageTemplate | null>(null);
   const [editModalOpen, setEditModalOpen] = React.useState<boolean>(false);
   const [previewModalOpen, setPreviewModalOpen] = React.useState<boolean>(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState<boolean>(false);
+
+  const filteredTemplates = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return templates.filter((tpl) => {
+      const matchSearch =
+        !q ||
+        tpl.code.toLowerCase().includes(q) ||
+        tpl.name.toLowerCase().includes(q) ||
+        Boolean(tpl.subjectTemplate?.toLowerCase().includes(q));
+      const matchChannel = channelFilter === "ALL" || tpl.channel === channelFilter;
+      const matchCategory = categoryFilter === "ALL" || tpl.category === categoryFilter;
+      return matchSearch && matchChannel && matchCategory;
+    });
+  }, [templates, search, channelFilter, categoryFilter]);
+
+  const activeCount = React.useMemo(
+    () => templates.filter((tpl) => tpl.active).length,
+    [templates]
+  );
+
+  const metaChips = React.useMemo<EnterpriseCommandCenterMetaChip[]>(
+    () => [
+      { label: t("billing.templates_kpi_total"), count: templates.length },
+      { label: t("billing.templates_kpi_active"), count: activeCount },
+    ],
+    [t, templates.length, activeCount]
+  );
+
+  const hasActiveFilters =
+    search.trim() !== "" || channelFilter !== "ALL" || categoryFilter !== "ALL";
 
   const handleCreateNew = () => {
     setSelectedTemplate(null);
@@ -48,57 +93,85 @@ export default function MessageTemplatesPage() {
   };
 
   return (
-    <PageLayout variant="workspace" spaceY="space-y-6">
-      {/* Page Hero Header */}
-      <PageHero
-        bordered={false}
-        className="pb-0"
-        eyebrow="CATALOG"
+    <>
+      <EnterpriseCommandCenterShell
         title={t("nav.message_templates")}
-        icon={MessageSquare}
-        subtitle={t("billing.templates_subtitle")}
-        meta={
-          <div className="flex flex-wrap items-center gap-2 text-xs md:text-sm text-muted-foreground/90 font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{templates.length}</span>
-              <span>{t("billing.templates_kpi_total")}</span>
-            </div>
-            <span className="text-muted-foreground/30 px-1">/</span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">
-                {templates.filter((tpl) => tpl.active).length}
-              </span>
-              <span>{t("billing.templates_kpi_active")}</span>
-            </div>
-          </div>
-        }
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="gap-1.5 text-xs font-medium"
-            >
-              <RefreshCcw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-              <span>{t("common.refresh")}</span>
-            </Button>
-          </div>
-        }
-      />
+        description={t("billing.templates_subtitle")}
+        icon={<MessageSquare className="h-5 w-5 text-primary" />}
+        metaChips={metaChips}
+        compactView={compactView}
+        kpiGrid={<TemplateKpiCards templates={templates} loading={isLoading} />}
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder={t("billing.templates_search_placeholder")}
+            clearSearchLabel={t("common.clear_search")}
+            filters={
+              <>
+                <Select value={channelFilter} onValueChange={setChannelFilter}>
+                  <SelectTrigger className="h-7 text-xs w-[140px] bg-card border-border/80">
+                    <SelectValue placeholder={t("billing.templates_filter_all_channels")} />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border-border text-foreground text-xs">
+                    <SelectItem value="ALL">{t("billing.templates_filter_all_channels")}</SelectItem>
+                    <SelectItem value="EMAIL">Email</SelectItem>
+                    <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                    <SelectItem value="SMS">SMS</SelectItem>
+                  </SelectContent>
+                </Select>
 
-      {/* Main Content Area */}
-      <TemplateKpiCards templates={templates} loading={isLoading} />
-
-      <MessageTemplatesTable
-        templates={templates}
-        loading={isLoading}
-        onPreview={handlePreview}
-        onEdit={handleEdit}
-        onDelete={handleDeletePrompt}
-        onCreateNew={handleCreateNew}
-      />
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger className="h-7 text-xs w-[145px] bg-card border-border/80">
+                    <SelectValue placeholder={t("billing.templates_filter_all_categories")} />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border-border text-foreground text-xs">
+                    <SelectItem value="ALL">{t("billing.templates_filter_all_categories")}</SelectItem>
+                    <SelectItem value="DUNNING">Dunning</SelectItem>
+                    <SelectItem value="BILLING">Billing</SelectItem>
+                    <SelectItem value="SYSTEM">System</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            }
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={() => {
+              setSearch("");
+              setChannelFilter("ALL");
+              setCategoryFilter("ALL");
+            }}
+            resetLabel={t("common.reset")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((prev) => !prev)}
+            compactViewLabel={
+              compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+            }
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+            refreshLabel={t("common.refresh")}
+            primaryAction={
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={handleCreateNew}
+                className="gap-1.5 text-xs font-medium shrink-0"
+              >
+                <PlusCircle className="size-3.5" />
+                <span>{t("billing.templates_create_btn")}</span>
+              </Button>
+            }
+          />
+        }
+      >
+        <MessageTemplatesTable
+          templates={filteredTemplates}
+          loading={isLoading}
+          onPreview={handlePreview}
+          onEdit={handleEdit}
+          onDelete={handleDeletePrompt}
+        />
+      </EnterpriseCommandCenterShell>
 
       {/* Modals & Dialogs */}
       <EditMessageTemplateModal
@@ -121,6 +194,6 @@ export default function MessageTemplatesPage() {
         onConfirm={handleConfirmDelete}
         isSubmitting={deleteMutation.isPending}
       />
-    </PageLayout>
+    </>
   );
 }

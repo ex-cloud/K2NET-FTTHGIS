@@ -1,6 +1,6 @@
 import React from "react";
-import { Server, Users, LayoutGrid, List, Save, Loader2, Shield, ShieldPlus } from "lucide-react";
-import { ActionTooltip, Button, Badge } from "@k2net/ui";
+import { Server, Users, Save, Loader2, Shield, ShieldPlus } from "lucide-react";
+import { ActionTooltip, Button, Badge, ViewModeSwitcher } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { cn } from "@/lib/utils";
 import { GovernanceHealthBanner } from "@/components/governance-health-banner";
@@ -84,36 +84,16 @@ export function RolesMatrixHeader({
             </div>
           )}
 
-          <div className="flex bg-muted/40 p-0.5 rounded-md border border-border/80 gap-1">
-            <ActionTooltip label={t("security.matrix_table_view")} shortcut="Alt+T">
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={cn(
-                  "p-1 rounded-sm transition-all cursor-pointer",
-                  viewMode === "table"
-                    ? "bg-background text-foreground shadow-xs border border-border/60"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                )}
-              >
-                <LayoutGrid className="size-3.5" />
-              </button>
-            </ActionTooltip>
-            <ActionTooltip label={t("security.matrix_grid_view")} shortcut="Alt+G">
-              <button
-                type="button"
-                onClick={() => setViewMode("grid")}
-                className={cn(
-                  "p-1 rounded-sm transition-all cursor-pointer",
-                  viewMode === "grid"
-                    ? "bg-background text-foreground shadow-xs border border-border/60"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                )}
-              >
-                <List className="size-3.5" />
-              </button>
-            </ActionTooltip>
-          </div>
+          <ViewModeSwitcher
+            value={viewMode}
+            onChange={setViewMode}
+            modes={["table", "grid"] as const}
+            labels={{
+              table: t("security.matrix_table_view"),
+              grid: t("security.matrix_grid_view"),
+            }}
+            shortcuts={{ table: "Alt+T", grid: "Alt+G" }}
+          />
 
           {canUpdateRoles && onCreateRole && (
             <Button

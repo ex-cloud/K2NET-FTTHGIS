@@ -96,18 +96,19 @@ export function SecurityAuditTab({ items, loading }: SecurityAuditTabProps) {
       if (activeFilter === "WARNING" && sev !== "WARNING" && sev !== "WARN") return false;
       if (activeFilter === "INFO" && (sev === "CRITICAL" || sev === "WARNING" || sev === "WARN")) return false;
       if (!q) return true;
-      return (
-        (item.actor ?? "").toLowerCase().includes(q) ||
-        (item.rawActor ?? "").toLowerCase().includes(q) ||
-        (item.targetTenant ?? "").toLowerCase().includes(q) ||
-        (item.tenantSlug ?? "").toLowerCase().includes(q) ||
-        (item.action ?? "").toLowerCase().includes(q) ||
-        (item.rawAction ?? "").toLowerCase().includes(q) ||
-        (item.details ?? "").toLowerCase().includes(q) ||
-        (item.ipAddress ?? "").toLowerCase().includes(q) ||
-        (item.eventMessage ?? "").toLowerCase().includes(q) ||
-        (item.requestPath ?? "").toLowerCase().includes(q)
-      );
+      const searchableFields = [
+        item.actor,
+        item.rawActor,
+        item.targetTenant,
+        item.tenantSlug,
+        item.action,
+        item.rawAction,
+        item.details,
+        item.ipAddress,
+        item.eventMessage,
+        item.requestPath,
+      ];
+      return searchableFields.some((val) => (val ?? "").toLowerCase().includes(q));
     });
   }, [items, searchQuery, activeFilter]);
 
