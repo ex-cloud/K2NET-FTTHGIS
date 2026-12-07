@@ -7,12 +7,10 @@ import {
   TableHead,
   TableCell,
   Button,
-  Input,
   toast,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
-  Search,
   Copy,
   Clock,
   Download,
@@ -22,7 +20,6 @@ import {
   Cpu,
   Sliders,
 } from "lucide-react";
-import { useSearchParams, useRouter } from "@/lib/navigation-compat";
 import type { LicenseItem } from "@/hooks/useOrganizationLicenses";
 import { LifecycleStatusBadge } from "@/components/common/LifecycleStatusBadge";
 import { formatRemainingDays } from "@/lib/formatters";
@@ -271,43 +268,6 @@ function LicenseRow({
 
 export function LicenseDataTable({ licenses, loading }: LicenseDataTableProps) {
   const { t } = useTranslation();
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const searchInputRef = React.useRef<HTMLInputElement>(null);
-
-  const [search, setSearch] = React.useState<string>("");
-
-  // Initial status filter from URL query params (?status=... or ?type=OFFLINE)
-  const initialFilter = React.useMemo(() => {
-    const typeParam = searchParams.get("type");
-    if (typeParam?.toUpperCase() === "OFFLINE") return "OFFLINE";
-    const statusParam = searchParams.get("status");
-    if (statusParam) return statusParam.toUpperCase();
-    return "ALL";
-  }, [searchParams]);
-
-  const [statusFilter, setStatusFilter] = React.useState<string>(initialFilter);
-
-  // Sync state if URL search query changes
-  React.useEffect(() => {
-    setStatusFilter(initialFilter);
-  }, [initialFilter]);
-
-  // Global keyboard shortcut '/' to focus search input
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
-      ) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   // Operational Modals State
   const [editModalOpen, setEditModalOpen] = React.useState<boolean>(false);
@@ -315,39 +275,6 @@ export function LicenseDataTable({ licenses, loading }: LicenseDataTableProps) {
   const [exportModalOpen, setExportModalOpen] = React.useState<boolean>(false);
   const [notificationsModalOpen, setNotificationsModalOpen] = React.useState<boolean>(false);
   const [selectedLicense, setSelectedLicense] = React.useState<LicenseItem | null>(null);
-
-  const handleFilterChange = (newFilter: string) => {
-    setStatusFilter(newFilter);
-    if (newFilter === "ALL") {
-      router.push("/licensing/licenses");
-    } else if (newFilter === "OFFLINE") {
-      router.push("/licensing/licenses?type=OFFLINE");
-    } else {
-      router.push(`/licensing/licenses?status=${newFilter}`);
-    }
-  };
-
-  // Filtered Licenses
-  const filteredLicenses = React.useMemo(() => {
-    return licenses.filter((item) => {
-      const matchSearch =
-        search.trim() === "" ||
-        item.licenseKey.toLowerCase().includes(search.toLowerCase()) ||
-        item.organizationName?.toLowerCase().includes(search.toLowerCase()) ||
-        item.organizationSlug?.toLowerCase().includes(search.toLowerCase()) ||
-        item.planName.toLowerCase().includes(search.toLowerCase());
-
-      const isOfflineItem =
-        item.activationType.toUpperCase().includes("OFFLINE") || Boolean(item.machineFingerprint);
-
-      const matchStatus =
-        statusFilter === "ALL" ||
-        item.status === statusFilter ||
-        (statusFilter === "OFFLINE" && isOfflineItem);
-
-      return matchSearch && matchStatus;
-    });
-  }, [licenses, search, statusFilter]);
 
   const handleCopyKey = (key: string) => {
     navigator.clipboard.writeText(key).then(() => {
@@ -375,58 +302,8 @@ export function LicenseDataTable({ licenses, loading }: LicenseDataTableProps) {
     setNotificationsModalOpen(true);
   };
 
-  const filterTabs = [
-    { id: "ALL", label: t("common.all") },
-    { id: "ACTIVE", label: t("license.status.active") },
-    { id: "GRACE_PERIOD", label: t("license.status.grace_period") },
-    { id: "RESTRICTED_READ_ONLY", label: t("license.status.restricted_read_only") },
-    { id: "OFFLINE", label: t("license.table.filter_offline") },
-    { id: "REVOKED", label: t("license.status.revoked") },
-  ];
-
   return (
-    <div className="flex flex-col h-full bg-card">
-      {/* Pinned Toolbar with Backdrop Blur */}
-      <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-md border-b border-border/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        <div className="flex items-center gap-2.5 flex-1 min-w-[240px] max-w-md">
-          {/* Search Input with '/' shortcut badge */}
-          <div className="relative flex-1">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-            <Input
-              ref={searchInputRef}
-              type="text"
-              placeholder={t("license.table.search_placeholder")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-7.5 pl-8 pr-7 text-xs bg-muted/20 border-border/80"
-            />
-            <kbd className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none inline-flex h-4 select-none items-center rounded border border-border/80 bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
-              /
-            </kbd>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Segmented Filter Pills */}
-          <div className="flex items-center rounded-md border border-border/80 bg-card p-0.5 shrink-0 overflow-x-auto">
-            {filterTabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleFilterChange(tab.id)}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-sm transition-colors whitespace-nowrap ${
-                  statusFilter === tab.id
-                    ? "bg-foreground text-background shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
+    <div className="flex flex-col h-full">
       {/* Dense Table */}
       <div className="flex-1 overflow-x-auto">
         <Table>
@@ -462,7 +339,7 @@ export function LicenseDataTable({ licenses, loading }: LicenseDataTableProps) {
                   {t("common.loading")}
                 </TableCell>
               </TableRow>
-            ) : filteredLicenses.length === 0 ? (
+            ) : licenses.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="h-32 text-center text-xs text-muted-foreground">
                   <div className="flex flex-col items-center justify-center gap-1">
@@ -472,7 +349,7 @@ export function LicenseDataTable({ licenses, loading }: LicenseDataTableProps) {
                 </TableCell>
               </TableRow>
             ) : (
-              filteredLicenses.map((lic) => (
+              licenses.map((lic) => (
                 <LicenseRow
                   key={lic.id}
                   lic={lic}

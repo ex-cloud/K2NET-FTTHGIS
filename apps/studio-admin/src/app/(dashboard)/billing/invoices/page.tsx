@@ -1,17 +1,18 @@
 import * as React from "react";
 import {
-  PageLayout,
-  PageHero,
-  Card,
   Button,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+  Skeleton,
   toast,
+  type EnterpriseCommandCenterMetaChip,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
   Receipt,
   Plus,
-  RefreshCcw,
-  Search,
   Clock,
   CheckCircle2,
   AlertTriangle,
@@ -34,33 +35,38 @@ export default function BillingInvoicesPage() {
   const {
     data: invoices = [],
     isLoading,
+    isFetching,
     refetch,
   } = useBillingInvoices();
 
   const settleMutation = useSettleBillingInvoice();
   const cancelMutation = useCancelBillingInvoice();
 
-  // State
   const [createModalOpen, setCreateModalOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+  const [compactView, setCompactView] = React.useState(false);
 
-  // Confirmation dialogs
-  const [invoiceToSettle, setInvoiceToSettle] = React.useState<BillingInvoiceItem | null>(null);
-  const [invoiceToCancel, setInvoiceToCancel] = React.useState<BillingInvoiceItem | null>(null);
+  const [invoiceToSettle, setInvoiceToSettle] =
+    React.useState<BillingInvoiceItem | null>(null);
+  const [invoiceToCancel, setInvoiceToCancel] =
+    React.useState<BillingInvoiceItem | null>(null);
 
-  // KPIs
-  const totalInvoiced = React.useMemo(() => {
-    return invoices
-      .filter((inv) => inv.status !== "CANCELLED")
-      .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
-  }, [invoices]);
+  const totalInvoiced = React.useMemo(
+    () =>
+      invoices
+        .filter((inv) => inv.status !== "CANCELLED")
+        .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0),
+    [invoices]
+  );
 
-  const outstandingTotal = React.useMemo(() => {
-    return invoices
-      .filter((inv) => inv.status === "PENDING")
-      .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
-  }, [invoices]);
+  const outstandingTotal = React.useMemo(
+    () =>
+      invoices
+        .filter((inv) => inv.status === "PENDING")
+        .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0),
+    [invoices]
+  );
 
   const overdueCount = React.useMemo(() => {
     const now = new Date().getTime();
@@ -73,23 +79,24 @@ export default function BillingInvoicesPage() {
     }).length;
   }, [invoices]);
 
-  const collectedTotal = React.useMemo(() => {
-    return invoices
-      .filter((inv) => inv.status === "PAID")
-      .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
-  }, [invoices]);
+  const collectedTotal = React.useMemo(
+    () =>
+      invoices
+        .filter((inv) => inv.status === "PAID")
+        .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0),
+    [invoices]
+  );
 
-  // Filtered Invoices
   const filteredInvoices = React.useMemo(() => {
     const now = new Date().getTime();
+    const q = searchQuery.trim().toLowerCase();
     return invoices.filter((inv) => {
-      const q = searchQuery.toLowerCase();
       const matchesSearch =
-        !searchQuery ||
+        !q ||
         inv.invoiceNumber.toLowerCase().includes(q) ||
-        (inv.organizationName && inv.organizationName.toLowerCase().includes(q)) ||
-        (inv.organizationSlug && inv.organizationSlug.toLowerCase().includes(q)) ||
-        (inv.description && inv.description.toLowerCase().includes(q));
+        Boolean(inv.organizationName?.toLowerCase().includes(q)) ||
+        Boolean(inv.organizationSlug?.toLowerCase().includes(q)) ||
+        Boolean(inv.description?.toLowerCase().includes(q));
 
       if (!matchesSearch) return false;
 
@@ -97,12 +104,29 @@ export default function BillingInvoicesPage() {
       if (statusFilter === "OVERDUE") {
         return (
           inv.status === "OVERDUE" ||
-          (inv.status === "PENDING" && inv.dueDate && new Date(inv.dueDate).getTime() < now)
+          (inv.status === "PENDING" &&
+            Boolean(inv.dueDate) &&
+            new Date(inv.dueDate as string).getTime() < now)
         );
       }
       return inv.status === statusFilter;
     });
   }, [invoices, searchQuery, statusFilter]);
+
+  const metaChips = React.useMemo<EnterpriseCommandCenterMetaChip[]>(
+    () => [
+      { label: t("billing.total_accounts"), count: invoices.length },
+      { label: t("billing.invoices_kpi_collected"), count: formatIdr(collectedTotal) },
+      {
+        label: t("billing.invoices_kpi_overdue"),
+        count: overdueCount,
+        variant: overdueCount > 0 ? "destructive" : "muted",
+      },
+    ],
+    [t, invoices.length, collectedTotal, overdueCount]
+  );
+
+  const hasActiveFilters = searchQuery.trim() !== "" || statusFilter !== "ALL";
 
   const handleSettleConfirm = async () => {
     if (!invoiceToSettle) return;
@@ -117,8 +141,7 @@ export default function BillingInvoicesPage() {
       );
       setInvoiceToSettle(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to settle invoice";
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : t("common.error"));
     }
   };
 
@@ -134,176 +157,124 @@ export default function BillingInvoicesPage() {
       );
       setInvoiceToCancel(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to cancel invoice";
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : t("common.error"));
     }
   };
 
   return (
-    <PageLayout variant="workspace" spaceY="space-y-6">
-      {/* Header Command Hero */}
-      <PageHero
-        bordered={false}
-        className="pb-0"
-        eyebrow="BILLING"
+    <>
+      <EnterpriseCommandCenterShell
         title={t("billing.invoices_title")}
-        icon={Receipt}
-        subtitle={t("billing.invoices_page_desc")}
-        meta={
-          <div className="flex flex-wrap items-center gap-2 text-xs md:text-sm text-muted-foreground/90 font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{invoices.length}</span>
-              <span>{t("billing.total_accounts")}</span>
-            </div>
-            <span className="text-muted-foreground/30 px-1">/</span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{formatIdr(collectedTotal)}</span>
-              <span>{t("billing.invoices_kpi_collected")}</span>
-            </div>
-          </div>
+        description={t("billing.invoices_page_desc")}
+        icon={<Receipt className="h-5 w-5 text-primary" />}
+        metaChips={metaChips}
+        compactView={compactView}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("billing.invoices_kpi_total_invoiced")}
+              value={isLoading ? <Skeleton className="h-7 w-24" /> : formatIdr(totalInvoiced)}
+              description={t("billing.invoices_kpi_total_invoiced_desc")}
+              icon={<Receipt className="h-3.5 w-3.5 text-primary" />}
+            />
+            <RichKpiCard
+              title={t("billing.invoices_kpi_outstanding")}
+              value={isLoading ? <Skeleton className="h-7 w-24" /> : formatIdr(outstandingTotal)}
+              description={t("billing.invoices_kpi_outstanding_desc")}
+              icon={<Clock className="h-3.5 w-3.5" />}
+            />
+            <RichKpiCard
+              title={t("billing.invoices_kpi_overdue")}
+              value={
+                isLoading ? (
+                  <Skeleton className="h-7 w-12" />
+                ) : (
+                  <span className={overdueCount > 0 ? "text-destructive" : "text-foreground"}>
+                    {overdueCount}
+                  </span>
+                )
+              }
+              description={t("billing.invoices_kpi_overdue_desc")}
+              icon={<AlertTriangle className="h-3.5 w-3.5 text-destructive" />}
+            />
+            <RichKpiCard
+              title={t("billing.invoices_kpi_collected")}
+              value={isLoading ? <Skeleton className="h-7 w-24" /> : formatIdr(collectedTotal)}
+              description={t("billing.invoices_kpi_collected_desc")}
+              icon={<CheckCircle2 className="h-3.5 w-3.5 text-primary" />}
+            />
+          </EnterpriseKpiGrid>
         }
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isLoading}
-              className="gap-1.5 h-7 px-2.5 text-xs font-medium border-border/80 bg-background/80 hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-            >
-              <RefreshCcw className={`size-3.5 ${isLoading ? "animate-spin text-primary" : ""}`} />
-              <span>{t("common.refresh")}</span>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => setCreateModalOpen(true)}
-              className="gap-1.5 h-7 px-2.5 text-xs font-medium"
-            >
-              <Plus className="size-3.5" />
-              <span>{t("billing.invoices_create_btn")}</span>
-            </Button>
-          </div>
-        }
-      />
-
-      {/* KPI Cards Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.invoices_kpi_total_invoiced")}
-            </span>
-            <p className="text-xl font-bold font-mono text-foreground">{formatIdr(totalInvoiced)}</p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.invoices_kpi_total_invoiced_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-            <Receipt className="size-4" />
-          </div>
-        </Card>
-
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.invoices_kpi_outstanding")}
-            </span>
-            <p className="text-xl font-bold font-mono text-foreground">{formatIdr(outstandingTotal)}</p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.invoices_kpi_outstanding_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
-            <Clock className="size-4" />
-          </div>
-        </Card>
-
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.invoices_kpi_overdue")}
-            </span>
-            <p className={`text-2xl font-bold font-mono ${overdueCount > 0 ? "text-destructive" : "text-foreground"}`}>
-              {overdueCount}
-            </p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.invoices_kpi_overdue_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-destructive/10 border border-destructive/20 flex items-center justify-center text-destructive">
-            <AlertTriangle className="size-4" />
-          </div>
-        </Card>
-
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.invoices_kpi_collected")}
-            </span>
-            <p className="text-xl font-bold font-mono text-foreground">{formatIdr(collectedTotal)}</p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.invoices_kpi_collected_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-            <CheckCircle2 className="size-4" />
-          </div>
-        </Card>
-      </div>
-
-      {/* Toolbar: Search & Status Filters */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        {/* Status Filter Tabs */}
-        <div className="inline-flex p-0.5 rounded-md border border-border bg-muted/20">
-          {(["ALL", "PENDING", "PAID", "OVERDUE", "CANCELLED"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`h-7 px-3 rounded text-xs font-medium transition-all ${
-                statusFilter === st
-                  ? "bg-foreground text-background shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {st === "ALL" && t("billing.filter_all")}
-              {st === "PENDING" && t("billing.filter_pending")}
-              {st === "PAID" && t("billing.filter_paid")}
-              {st === "OVERDUE" && t("billing.filter_overdue")}
-              {st === "CANCELLED" && t("billing.filter_cancelled")}
-            </button>
-          ))}
-        </div>
-
-        {/* Search Input */}
-        <div className="relative w-full md:w-72">
-          <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t("billing.search_invoices_placeholder")}
-            className="w-full h-8 pl-8 pr-2.5 rounded-md border border-input bg-background text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring"
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={t("billing.search_invoices_placeholder")}
+            clearSearchLabel={t("common.clear_search")}
+            filters={
+              <div className="flex items-center h-7 gap-0.5 bg-muted/50 p-0.5 rounded-md border border-border/80">
+                {(["ALL", "PENDING", "PAID", "OVERDUE", "CANCELLED"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2.5 h-6 rounded-sm text-xs font-medium transition-all cursor-pointer ${
+                      statusFilter === st
+                        ? "bg-background text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {st === "ALL" && t("billing.filter_all")}
+                    {st === "PENDING" && t("billing.filter_pending")}
+                    {st === "PAID" && t("billing.filter_paid")}
+                    {st === "OVERDUE" && t("billing.filter_overdue")}
+                    {st === "CANCELLED" && t("billing.filter_cancelled")}
+                  </button>
+                ))}
+              </div>
+            }
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={() => {
+              setSearchQuery("");
+              setStatusFilter("ALL");
+            }}
+            resetLabel={t("common.reset")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((prev) => !prev)}
+            compactViewLabel={
+              compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+            }
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+            refreshLabel={t("common.refresh")}
+            primaryAction={
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setCreateModalOpen(true)}
+                className="gap-1.5 text-xs font-medium"
+              >
+                <Plus className="size-3.5" />
+                <span>{t("billing.invoices_create_btn")}</span>
+              </Button>
+            }
           />
-        </div>
-      </div>
+        }
+      >
+        <InvoicesTable
+          invoices={filteredInvoices}
+          isLoading={isLoading}
+          onSettle={(inv) => setInvoiceToSettle(inv)}
+          onCancel={(inv) => setInvoiceToCancel(inv)}
+        />
+      </EnterpriseCommandCenterShell>
 
-      {/* Invoices Table */}
-      <InvoicesTable
-        invoices={filteredInvoices}
-        isLoading={isLoading}
-        onSettle={(inv) => setInvoiceToSettle(inv)}
-        onCancel={(inv) => setInvoiceToCancel(inv)}
-      />
-
-      {/* Create Invoice Modal */}
       <CreateInvoiceModal
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
         onSuccess={() => refetch()}
       />
 
-      {/* Settle Confirmation Dialog */}
       <InvoiceSettleConfirmDialog
         invoice={invoiceToSettle}
         onClose={() => setInvoiceToSettle(null)}
@@ -311,13 +282,12 @@ export default function BillingInvoicesPage() {
         isPending={settleMutation.isPending}
       />
 
-      {/* Cancel Confirmation Dialog */}
       <InvoiceCancelConfirmDialog
         invoice={invoiceToCancel}
         onClose={() => setInvoiceToCancel(null)}
         onConfirm={handleCancelConfirm}
         isPending={cancelMutation.isPending}
       />
-    </PageLayout>
+    </>
   );
 }

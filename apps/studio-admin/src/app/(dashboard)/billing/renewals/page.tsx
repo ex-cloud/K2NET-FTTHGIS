@@ -1,16 +1,16 @@
 import * as React from "react";
 import {
-  PageLayout,
-  PageHero,
-  Card,
-  Button,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+  Skeleton,
   toast,
+  type EnterpriseCommandCenterMetaChip,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import {
   Bell,
-  RefreshCcw,
-  Search,
   Clock,
   AlertTriangle,
   RotateCw,
@@ -35,77 +35,100 @@ export default function BillingRenewalsPage() {
 
   const [activeTab, setActiveTab] = React.useState<"queue" | "logs">("queue");
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [compactView, setCompactView] = React.useState(false);
 
-  // Dialog states
-  const [reminderTarget, setReminderTarget] = React.useState<RenewalQueueItem | null>(null);
-  const [retryTarget, setRetryTarget] = React.useState<RenewalDispatchLog | null>(null);
-  const [selectedPayloadLog, setSelectedPayloadLog] = React.useState<RenewalDispatchLog | null>(null);
+  const [reminderTarget, setReminderTarget] =
+    React.useState<RenewalQueueItem | null>(null);
+  const [retryTarget, setRetryTarget] =
+    React.useState<RenewalDispatchLog | null>(null);
+  const [selectedPayloadLog, setSelectedPayloadLog] =
+    React.useState<RenewalDispatchLog | null>(null);
 
-  // Queries & Mutations
   const {
     data: queue = [],
     isLoading: isQueueLoading,
+    isFetching: isQueueFetching,
     refetch: refetchQueue,
   } = useRenewalQueue();
 
   const {
     data: logs = [],
     isLoading: isLogsLoading,
+    isFetching: isLogsFetching,
     refetch: refetchLogs,
   } = useRenewalDispatchLogs();
 
   const triggerMutation = useTriggerLicenseReminder();
   const retryMutation = useRetryNotification();
 
-  // KPIs
-  const due30dCount = React.useMemo(() => {
-    return queue.filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= 30).length;
-  }, [queue]);
+  const due30dCount = React.useMemo(
+    () =>
+      queue.filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= 30)
+        .length,
+    [queue]
+  );
 
-  const graceCount = React.useMemo(() => {
-    return queue.filter(
-      (item) => item.status === "GRACE_PERIOD" || item.dunningStage === "GRACE_PERIOD"
-    ).length;
-  }, [queue]);
+  const graceCount = React.useMemo(
+    () =>
+      queue.filter(
+        (item) =>
+          item.status === "GRACE_PERIOD" || item.dunningStage === "GRACE_PERIOD"
+      ).length,
+    [queue]
+  );
 
-  const lockoutCount = React.useMemo(() => {
-    return queue.filter(
-      (item) =>
-        item.status === "RESTRICTED_READ_ONLY" ||
-        item.dunningStage === "RESTRICTED_READ_ONLY"
-    ).length;
-  }, [queue]);
+  const lockoutCount = React.useMemo(
+    () =>
+      queue.filter(
+        (item) =>
+          item.status === "RESTRICTED_READ_ONLY" ||
+          item.dunningStage === "RESTRICTED_READ_ONLY"
+      ).length,
+    [queue]
+  );
 
-  const failedLogsCount = React.useMemo(() => {
-    return logs.filter((l) => l.status?.toUpperCase() === "FAILED").length;
-  }, [logs]);
+  const failedLogsCount = React.useMemo(
+    () => logs.filter((l) => l.status?.toUpperCase() === "FAILED").length,
+    [logs]
+  );
 
-  // Filtered Queue
   const filteredQueue = React.useMemo(() => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     if (!q) return queue;
     return queue.filter(
       (item) =>
-        item.organizationName?.toLowerCase().includes(q) ||
-        item.organizationSlug?.toLowerCase().includes(q) ||
-        item.planName?.toLowerCase().includes(q) ||
-        item.billingContactEmail?.toLowerCase().includes(q)
+        Boolean(item.organizationName?.toLowerCase().includes(q)) ||
+        Boolean(item.organizationSlug?.toLowerCase().includes(q)) ||
+        Boolean(item.planName?.toLowerCase().includes(q)) ||
+        Boolean(item.billingContactEmail?.toLowerCase().includes(q))
     );
   }, [queue, searchQuery]);
 
-  // Filtered Logs
   const filteredLogs = React.useMemo(() => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     if (!q) return logs;
     return logs.filter(
       (l) =>
-        l.organizationName?.toLowerCase().includes(q) ||
-        l.organizationSlug?.toLowerCase().includes(q) ||
-        l.recipient?.toLowerCase().includes(q) ||
-        l.subject?.toLowerCase().includes(q) ||
-        l.channel?.toLowerCase().includes(q)
+        Boolean(l.organizationName?.toLowerCase().includes(q)) ||
+        Boolean(l.organizationSlug?.toLowerCase().includes(q)) ||
+        Boolean(l.recipient?.toLowerCase().includes(q)) ||
+        Boolean(l.subject?.toLowerCase().includes(q)) ||
+        Boolean(l.channel?.toLowerCase().includes(q))
     );
   }, [logs, searchQuery]);
+
+  const metaChips = React.useMemo<EnterpriseCommandCenterMetaChip[]>(
+    () => [
+      { label: t("billing.tab_renewal_queue"), count: queue.length },
+      { label: t("billing.tab_dispatch_logs"), count: logs.length },
+      {
+        label: t("billing.renewals_kpi_failed_logs"),
+        count: failedLogsCount,
+        variant: failedLogsCount > 0 ? "destructive" : "muted",
+      },
+    ],
+    [t, queue.length, logs.length, failedLogsCount]
+  );
 
   const handleRefresh = () => {
     if (activeTab === "queue") {
@@ -127,8 +150,7 @@ export default function BillingRenewalsPage() {
       );
       setReminderTarget(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to dispatch reminder";
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : t("common.error"));
     }
   };
 
@@ -139,183 +161,138 @@ export default function BillingRenewalsPage() {
       toast.success(t("billing.retry_success"));
       setRetryTarget(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to retry notification";
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : t("common.error"));
     }
   };
 
-  const isLoading = activeTab === "queue" ? isQueueLoading : isLogsLoading;
+  const isRefreshing = activeTab === "queue" ? isQueueFetching : isLogsFetching;
 
   return (
-    <PageLayout variant="workspace" spaceY="space-y-6">
-      {/* Header Command Hero */}
-      <PageHero
-        bordered={false}
-        className="pb-0"
-        eyebrow="BILLING"
+    <>
+      <EnterpriseCommandCenterShell
         title={t("billing.renewals_title")}
-        icon={Bell}
-        subtitle={t("billing.renewals_page_desc")}
-        meta={
-          <div className="flex flex-wrap items-center gap-2 text-xs md:text-sm text-muted-foreground/90 font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{queue.length}</span>
-              <span>{t("billing.tab_renewal_queue")}</span>
-            </div>
-            <span className="text-muted-foreground/30 px-1">/</span>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-foreground font-mono">{logs.length}</span>
-              <span>{t("billing.tab_dispatch_logs")}</span>
-            </div>
-          </div>
+        description={t("billing.renewals_page_desc")}
+        icon={<Bell className="h-5 w-5 text-primary" />}
+        metaChips={metaChips}
+        compactView={compactView}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("billing.renewals_kpi_due_30d")}
+              value={isQueueLoading ? <Skeleton className="h-7 w-12" /> : due30dCount}
+              description={t("billing.renewals_kpi_due_30d_desc")}
+              icon={<Clock className="h-3.5 w-3.5" />}
+            />
+            <RichKpiCard
+              title={t("billing.renewals_kpi_grace")}
+              value={
+                isQueueLoading ? (
+                  <Skeleton className="h-7 w-12" />
+                ) : (
+                  <span className={graceCount > 0 ? "text-amber-500" : "text-foreground"}>
+                    {graceCount}
+                  </span>
+                )
+              }
+              description={t("billing.renewals_kpi_grace_desc")}
+              icon={<AlertTriangle className="h-3.5 w-3.5 text-amber-500" />}
+            />
+            <RichKpiCard
+              title={t("billing.renewals_kpi_lockout")}
+              value={
+                isQueueLoading ? (
+                  <Skeleton className="h-7 w-12" />
+                ) : (
+                  <span className={lockoutCount > 0 ? "text-destructive" : "text-foreground"}>
+                    {lockoutCount}
+                  </span>
+                )
+              }
+              description={t("billing.renewals_kpi_lockout_desc")}
+              icon={<ShieldAlert className="h-3.5 w-3.5 text-destructive" />}
+            />
+            <RichKpiCard
+              title={t("billing.renewals_kpi_failed_logs")}
+              value={
+                isLogsLoading ? (
+                  <Skeleton className="h-7 w-12" />
+                ) : (
+                  <span className={failedLogsCount > 0 ? "text-destructive" : "text-foreground"}>
+                    {failedLogsCount}
+                  </span>
+                )
+              }
+              description={t("billing.renewals_kpi_failed_logs_desc")}
+              icon={<RotateCw className="h-3.5 w-3.5 text-primary" />}
+            />
+          </EnterpriseKpiGrid>
         }
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={isLoading}
-              className="gap-1.5 h-7 px-2.5 text-xs font-medium border-border/80 bg-background/80 hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-            >
-              <RefreshCcw className={`size-3.5 ${isLoading ? "animate-spin text-primary" : ""}`} />
-              <span>{t("common.refresh")}</span>
-            </Button>
-          </div>
-        }
-      />
-
-      {/* KPI Cards Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.renewals_kpi_due_30d")}
-            </span>
-            <p className="text-2xl font-bold font-mono text-foreground">{due30dCount}</p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.renewals_kpi_due_30d_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
-            <Clock className="size-4" />
-          </div>
-        </Card>
-
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.renewals_kpi_grace")}
-            </span>
-            <p className={`text-2xl font-bold font-mono ${graceCount > 0 ? "text-amber-500" : "text-foreground"}`}>
-              {graceCount}
-            </p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.renewals_kpi_grace_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
-            <AlertTriangle className="size-4" />
-          </div>
-        </Card>
-
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.renewals_kpi_lockout")}
-            </span>
-            <p className={`text-2xl font-bold font-mono ${lockoutCount > 0 ? "text-destructive" : "text-foreground"}`}>
-              {lockoutCount}
-            </p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.renewals_kpi_lockout_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-destructive/10 border border-destructive/20 flex items-center justify-center text-destructive">
-            <ShieldAlert className="size-4" />
-          </div>
-        </Card>
-
-        <Card glowingEffect className="p-4 bg-card border-border flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("billing.renewals_kpi_failed_logs")}
-            </span>
-            <p className={`text-2xl font-bold font-mono ${failedLogsCount > 0 ? "text-destructive" : "text-foreground"}`}>
-              {failedLogsCount}
-            </p>
-            <span className="text-[10px] text-muted-foreground">
-              {t("billing.renewals_kpi_failed_logs_desc")}
-            </span>
-          </div>
-          <div className="size-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-            <RotateCw className="size-4" />
-          </div>
-        </Card>
-      </div>
-
-      {/* Toolbar: Segmented Tabs & Search */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        {/* Tab Switcher */}
-        <div className="inline-flex p-0.5 rounded-md border border-border bg-muted/20">
-          <button
-            type="button"
-            onClick={() => setActiveTab("queue")}
-            className={`h-7 px-3 rounded text-xs font-medium transition-all ${
-              activeTab === "queue"
-                ? "bg-foreground text-background shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("billing.tab_renewal_queue")} ({queue.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("logs")}
-            className={`h-7 px-3 rounded text-xs font-medium transition-all ${
-              activeTab === "logs"
-                ? "bg-foreground text-background shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t("billing.tab_dispatch_logs")} ({logs.length})
-          </button>
-        </div>
-
-        {/* Search Input */}
-        <div className="relative w-full md:w-72">
-          <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={
               activeTab === "queue"
                 ? t("billing.search_invoices_placeholder")
                 : t("common.search")
             }
-            className="w-full h-8 pl-8 pr-2.5 rounded-md border border-input bg-background text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring"
+            clearSearchLabel={t("common.clear_search")}
+            filters={
+              <div className="flex items-center h-7 gap-0.5 bg-muted/50 p-0.5 rounded-md border border-border/80">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("queue")}
+                  className={`px-2.5 h-6 rounded-sm text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === "queue"
+                      ? "bg-background text-foreground shadow-xs font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t("billing.tab_renewal_queue")} ({queue.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("logs")}
+                  className={`px-2.5 h-6 rounded-sm text-xs font-medium transition-all cursor-pointer ${
+                    activeTab === "logs"
+                      ? "bg-background text-foreground shadow-xs font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t("billing.tab_dispatch_logs")} ({logs.length})
+                </button>
+              </div>
+            }
+            hasActiveFilters={searchQuery.trim() !== ""}
+            onResetFilters={() => setSearchQuery("")}
+            resetLabel={t("common.reset")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((prev) => !prev)}
+            compactViewLabel={
+              compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+            }
+            onRefresh={handleRefresh}
+            isRefreshing={isRefreshing}
+            refreshLabel={t("common.refresh")}
           />
-        </div>
-      </div>
+        }
+      >
+        {activeTab === "queue" ? (
+          <RenewalQueueTable
+            queue={filteredQueue}
+            isLoading={isQueueLoading}
+            onTriggerReminder={(item) => setReminderTarget(item)}
+          />
+        ) : (
+          <DispatchLogsTable
+            logs={filteredLogs}
+            isLoading={isLogsLoading}
+            onViewPayload={(log) => setSelectedPayloadLog(log)}
+            onRetry={(log) => setRetryTarget(log)}
+          />
+        )}
+      </EnterpriseCommandCenterShell>
 
-      {/* Tab Panels */}
-      {activeTab === "queue" ? (
-        <RenewalQueueTable
-          queue={filteredQueue}
-          isLoading={isQueueLoading}
-          onTriggerReminder={(item) => setReminderTarget(item)}
-        />
-      ) : (
-        <DispatchLogsTable
-          logs={filteredLogs}
-          isLoading={isLogsLoading}
-          onViewPayload={(log) => setSelectedPayloadLog(log)}
-          onRetry={(log) => setRetryTarget(log)}
-        />
-      )}
-
-      {/* Trigger Reminder Dialog */}
       <TriggerReminderDialog
         item={reminderTarget}
         onClose={() => setReminderTarget(null)}
@@ -323,7 +300,6 @@ export default function BillingRenewalsPage() {
         isPending={triggerMutation.isPending}
       />
 
-      {/* Retry Dispatch Dialog */}
       <RetryDispatchDialog
         log={retryTarget}
         onClose={() => setRetryTarget(null)}
@@ -331,11 +307,10 @@ export default function BillingRenewalsPage() {
         isPending={retryMutation.isPending}
       />
 
-      {/* Payload Details Dialog */}
       <LogPayloadDetailDialog
         log={selectedPayloadLog}
         onClose={() => setSelectedPayloadLog(null)}
       />
-    </PageLayout>
+    </>
   );
 }
