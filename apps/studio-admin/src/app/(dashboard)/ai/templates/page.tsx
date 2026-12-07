@@ -1,73 +1,157 @@
+import * as React from "react";
 import { useRouter } from "@/lib/navigation-compat";
 import { FileCode, Plus, Database } from "lucide-react";
-import { Badge, Button, ActionTooltip } from "@k2net/ui";
+import {
+  Badge,
+  Button,
+  ActionTooltip,
+  EnterpriseCommandCenterShell,
+  EnterpriseToolbar,
+  useViewMode,
+} from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { AiPageWrapper } from "@/components/page-guards/ai-page-wrapper";
 import { AiTemplatesTab } from "@/components/ai/ai-templates-tab";
-import { type KnowledgeTemplateItem } from "@/components/ai/types";
+import {
+  KNOWLEDGE_TEMPLATES,
+  type KnowledgeTemplateItem,
+} from "@/components/ai/types";
 
 export default function AiTemplatesPage() {
   const router = useRouter();
   const { t } = useTranslation();
 
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [selectedCategory, setSelectedCategory] = React.useState("ALL");
+
+  const [viewMode, setViewMode] = useViewMode({
+    storageKey: "k2net_view_ai_templates",
+    defaultMode: "card",
+    allowedModes: ["card", "table"] as const,
+  });
+
+  const categories = React.useMemo(
+    () => Array.from(new Set(KNOWLEDGE_TEMPLATES.map((tItem) => tItem.category))),
+    []
+  );
+
+  const filteredTemplates = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return KNOWLEDGE_TEMPLATES.filter((item) => {
+      if (selectedCategory !== "ALL" && item.category !== selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      );
+    });
+  }, [searchQuery, selectedCategory]);
+
   const handleUseTemplate = (template: KnowledgeTemplateItem) => {
     router.push(`/ai/add?template=${encodeURIComponent(template.title)}`);
   };
 
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || selectedCategory !== "ALL"
+  );
+
   return (
     <AiPageWrapper>
-      <div className="flex-1 w-full bg-background overflow-y-auto custom-scrollbar p-6 space-y-6">
-        
-        {/* Top Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-5">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0 shadow-xs">
-              <FileCode className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl md:text-2xl font-bold tracking-tight text-foreground">
-                  {t("ai.templates_title")}
-                </h1>
-                <Badge variant="outline" className="text-[10px] font-mono px-2 py-0.5 border-amber-500/30 text-amber-400 bg-amber-500/10">
-                  {t("ai.hardware_standards")}
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {t("ai.templates_subtitle")}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <ActionTooltip label={t("ai.back_to_ai_docs")}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => router.push("/ai")}
-                className="text-xs gap-1.5 cursor-pointer"
+      <EnterpriseCommandCenterShell
+        icon={<FileCode className="h-5 w-5" />}
+        title={t("ai.templates_title")}
+        description={t("ai.templates_subtitle")}
+        badge={
+          <Badge
+            variant="outline"
+            className="text-[10px] font-mono px-2 py-0.5 border-border text-muted-foreground"
+          >
+            {t("ai.hardware_standards")}
+          </Badge>
+        }
+        metaChips={[
+          {
+            label: t("ai.templates_count_badge", {
+              count: KNOWLEDGE_TEMPLATES.length,
+            }),
+            count: KNOWLEDGE_TEMPLATES.length,
+          },
+          {
+            label: t("common.category"),
+            count: categories.length,
+            variant: "muted",
+          },
+        ]}
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={t("ai.templates_search_placeholder")}
+            clearSearchLabel={t("common.clear_search")}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={() => {
+              setSearchQuery("");
+              setSelectedCategory("ALL");
+            }}
+            resetLabel={t("common.reset")}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            viewModes={["card", "table"] as const}
+            viewModeLabels={{
+              card: t("common.view_mode_card"),
+              table: t("common.view_mode_table"),
+            }}
+            filters={
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="h-7 rounded-md border border-border/80 bg-card px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
               >
-                <Database className="w-3.5 h-3.5" />
-                {t("ai.doc_list")}
-              </Button>
-            </ActionTooltip>
-            <ActionTooltip label={t("ai.write_new_sop_tooltip")} shortcut="N">
-              <Button
-                size="sm"
-                onClick={() => router.push("/ai/add")}
-                className="text-xs gap-1.5 bg-primary text-primary-foreground font-semibold cursor-pointer shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {t("ai.write_new_sop")}
-              </Button>
-            </ActionTooltip>
-          </div>
-        </div>
-
-        {/* Templates Component */}
-        <AiTemplatesTab onUseTemplate={handleUseTemplate} />
-
-      </div>
+                <option value="ALL">{t("common.all")}</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            }
+            secondaryActions={
+              <ActionTooltip label={t("ai.back_to_ai_docs")}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => router.push("/ai")}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5 cursor-pointer"
+                >
+                  <Database className="size-3.5" />
+                  {t("ai.doc_list")}
+                </Button>
+              </ActionTooltip>
+            }
+            primaryAction={
+              <ActionTooltip label={t("ai.write_new_sop_tooltip")} shortcut="N">
+                <Button
+                  size="sm"
+                  onClick={() => router.push("/ai/add")}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5 cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  {t("ai.write_new_sop")}
+                </Button>
+              </ActionTooltip>
+            }
+          />
+        }
+      >
+        <AiTemplatesTab
+          templates={filteredTemplates}
+          viewMode={viewMode}
+          onUseTemplate={handleUseTemplate}
+        />
+      </EnterpriseCommandCenterShell>
     </AiPageWrapper>
   );
 }

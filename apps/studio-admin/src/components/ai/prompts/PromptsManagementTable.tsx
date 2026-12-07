@@ -1,27 +1,20 @@
 import React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Search, Plus, Pin, Edit2, Trash2, Zap, Sparkles } from "lucide-react";
+import { Plus, Pin, Edit2, Trash2, Zap, Sparkles } from "lucide-react";
 import {
   Badge,
   Button,
-  Input,
   DataTable,
   DataTableColumnHeader,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { cn } from "@/lib/utils";
 import type { SuggestedPromptItem } from "@/lib/actions/gateways";
-import { AVAILABLE_ICONS, PROMPT_CATEGORIES } from "./types";
+import { AVAILABLE_ICONS } from "./types";
 
 interface PromptsManagementTableProps {
   prompts: SuggestedPromptItem[];
   loading: boolean;
-  searchQuery: string;
-  setSearchQuery: (q: string) => void;
-  selectedCategory: string;
-  setSelectedCategory: (c: string) => void;
-  statusFilter: string;
-  setStatusFilter: (s: string) => void;
   onOpenCreateModal: () => void;
   onOpenEditModal: (item: SuggestedPromptItem) => void;
   onTogglePin: (item: SuggestedPromptItem) => void;
@@ -32,12 +25,6 @@ interface PromptsManagementTableProps {
 export function PromptsManagementTable({
   prompts,
   loading,
-  searchQuery,
-  setSearchQuery,
-  selectedCategory,
-  setSelectedCategory,
-  statusFilter,
-  setStatusFilter,
   onOpenCreateModal,
   onOpenEditModal,
   onTogglePin,
@@ -50,13 +37,16 @@ export function PromptsManagementTable({
     () => [
       {
         id: "icon",
-        header: () => <div className="text-center w-10">Ikon</div>,
+        header: () => (
+          <div className="text-center w-10">{t("ai.prompts_col_icon")}</div>
+        ),
         cell: ({ row }) => {
           const item = row.original;
-          const IconComp = AVAILABLE_ICONS.find((ic) => ic.id === item.icon)?.icon || Zap;
+          const IconComp =
+            AVAILABLE_ICONS.find((ic) => ic.id === item.icon)?.icon || Zap;
           return (
-            <div className="w-7 h-7 mx-auto rounded-md bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-              <IconComp className="w-3.5 h-3.5" />
+            <div className="w-7 h-7 mx-auto rounded-md bg-primary/10 text-primary flex items-center justify-center">
+              <IconComp className="size-3.5" />
             </div>
           );
         },
@@ -71,13 +61,15 @@ export function PromptsManagementTable({
           return (
             <div className="max-w-sm">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-bold text-foreground">{item.title}</span>
+                <span className="font-semibold text-xs text-foreground">
+                  {item.title}
+                </span>
                 {item.is_pinned && (
                   <Badge
                     variant="outline"
                     className="text-[9px] font-mono px-1 py-0 text-amber-500 border-amber-500/30 bg-amber-500/10"
                   >
-                    Pinned
+                    {t("ai.prompts_status_pinned")}
                   </Badge>
                 )}
                 {item.is_trending && (
@@ -99,12 +91,15 @@ export function PromptsManagementTable({
       {
         accessorKey: "category",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("ai.prompt_category")} />
+          <DataTableColumnHeader
+            column={column}
+            title={t("ai.prompt_category")}
+          />
         ),
         cell: ({ row }) => (
           <Badge
             variant="outline"
-            className="text-[10px] font-mono border-border text-foreground/75 dark:text-muted-foreground"
+            className="text-[10px] font-mono border-border text-muted-foreground"
           >
             {row.original.category}
           </Badge>
@@ -118,7 +113,7 @@ export function PromptsManagementTable({
         cell: ({ row }) => (
           <Badge
             variant="outline"
-            className="text-[10px] font-mono border-border text-foreground/75 dark:text-muted-foreground"
+            className="text-[10px] font-mono border-border text-muted-foreground"
           >
             {row.original.target_role}
           </Badge>
@@ -126,7 +121,7 @@ export function PromptsManagementTable({
       },
       {
         accessorKey: "is_pinned",
-        header: () => <div className="text-center">Pin</div>,
+        header: () => <div className="text-center">{t("ai.pin")}</div>,
         cell: ({ row }) => {
           const item = row.original;
           return (
@@ -154,7 +149,10 @@ export function PromptsManagementTable({
         accessorKey: "usage_count",
         header: ({ column }) => (
           <div className="flex justify-center">
-            <DataTableColumnHeader column={column} title={t("ai.prompt_clicks")} />
+            <DataTableColumnHeader
+              column={column}
+              title={t("ai.prompt_clicks")}
+            />
           </div>
         ),
         cell: ({ row }) => (
@@ -226,80 +224,29 @@ export function PromptsManagementTable({
   );
 
   return (
-    <div className="rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs overflow-hidden">
-      {/* Table Toolbar */}
-      <div className="p-4 border-b border-border/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
-              placeholder={t("ai.search_doc_placeholder")}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs h-7 pl-8 font-mono bg-background border-border"
-            />
-          </div>
-
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="text-xs h-7 px-2.5 rounded-md bg-background border border-border text-foreground font-mono cursor-pointer outline-hidden"
+    <DataTable
+      columns={columns}
+      data={prompts}
+      isLoading={loading}
+      density="compact"
+      showPagination
+      pageSize={10}
+      containerClassName="border-0 rounded-none shadow-none bg-transparent"
+      emptyState={{
+        icon: <Sparkles className="size-8 text-muted-foreground/50" />,
+        title: t("common.no_results"),
+        action: (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onOpenCreateModal}
+            className="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
           >
-            {PROMPT_CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-xs h-7 px-2.5 rounded-md bg-background border border-border text-foreground font-mono cursor-pointer outline-hidden"
-          >
-            <option value="ALL">{t("common.all")}</option>
-            <option value="active">{t("common.active")}</option>
-            <option value="pinned">Pinned</option>
-            <option value="inactive">{t("common.inactive")}</option>
-          </select>
-        </div>
-
-        <Button
-          size="sm"
-          onClick={onOpenCreateModal}
-          className="text-xs gap-1.5 font-medium px-2.5 h-7 bg-primary text-primary-foreground cursor-pointer shrink-0 shadow-xs"
-        >
-          <Plus className="size-3.5" />
-          <span>{t("ai.create_prompt")}</span>
-        </Button>
-      </div>
-
-      {/* Table Content */}
-      <DataTable
-        columns={columns}
-        data={prompts}
-        isLoading={loading}
-        density="compact"
-        showPagination
-        pageSize={10}
-        containerClassName="border-0 rounded-none shadow-none bg-transparent"
-        emptyState={{
-          icon: <Sparkles className="size-8 text-muted-foreground/50" />,
-          title: t("common.no_results"),
-          action: (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenCreateModal}
-              className="h-7 px-2.5 text-xs gap-1.5"
-            >
-              <Plus className="size-3.5" />
-              <span>{t("ai.create_prompt")}</span>
-            </Button>
-          ),
-        }}
-      />
-    </div>
+            <Plus className="size-3.5" />
+            <span>{t("ai.create_prompt")}</span>
+          </Button>
+        ),
+      }}
+    />
   );
 }

@@ -189,6 +189,11 @@ export function useAiPromptsManagement() {
     }
   };
 
+  const handleRefresh = useCallback(() => {
+    loadPrompts();
+    loadTrending();
+  }, [loadPrompts, loadTrending]);
+
   return {
     prompts,
     trending,
@@ -210,6 +215,7 @@ export function useAiPromptsManagement() {
     deletePromptId,
     setDeletePromptId,
     isDeleting,
+    handleRefresh,
     handleOpenCreateModal,
     handleOpenEditModal,
     handleConvertTrendingToPrompt,

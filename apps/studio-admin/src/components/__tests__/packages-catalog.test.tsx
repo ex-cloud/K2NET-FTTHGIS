@@ -89,8 +89,7 @@ describe("Package Management Components Unit Tests", () => {
       render(
         <PackageCatalogGrid
           packages={mockPackages}
-          onSelectCategory={vi.fn()}
-          onSelectStatus={vi.fn()}
+          viewMode="card"
           onEditPackage={vi.fn()}
           onTogglePublish={vi.fn()}
           onGrantPackage={vi.fn()}
@@ -107,8 +106,7 @@ describe("Package Management Components Unit Tests", () => {
       render(
         <PackageCatalogGrid
           packages={mockPackages}
-          onSelectCategory={vi.fn()}
-          onSelectStatus={vi.fn()}
+          viewMode="card"
           onEditPackage={vi.fn()}
           onTogglePublish={vi.fn()}
           onGrantPackage={vi.fn()}
@@ -116,6 +114,21 @@ describe("Package Management Components Unit Tests", () => {
       );
 
       expect(screen.getByText("+10 OLT")).toBeInTheDocument();
+    });
+
+    it("renders package catalog in table view mode", () => {
+      render(
+        <PackageCatalogGrid
+          packages={mockPackages}
+          viewMode="table"
+          onEditPackage={vi.fn()}
+          onTogglePublish={vi.fn()}
+          onGrantPackage={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText("OLT Poller 10 Pack")).toBeInTheDocument();
+      expect(screen.getByText("PKG_OLT_POLLER_10")).toBeInTheDocument();
     });
   });
 

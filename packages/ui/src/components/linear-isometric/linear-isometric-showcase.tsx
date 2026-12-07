@@ -3,21 +3,28 @@
 import React from "react";
 import { cn } from "../../utils";
 import { ISOMETRIC_FIGURES_LIST } from "./figure-registry";
+import type { IsometricFigureMeta } from "./iso-utils";
 
 export interface LinearIsometricShowcaseProps {
   className?: string;
+  items?: IsometricFigureMeta[];
   activeHeroId?: string;
   onSetLoginHero?: (id: string, title: string) => void;
+  activeLabel?: string;
+  setHeroLabel?: string;
 }
 
 export function LinearIsometricShowcase({
   className,
+  items = ISOMETRIC_FIGURES_LIST,
   activeHeroId,
   onSetLoginHero,
+  activeLabel = "Active on Login Page",
+  setHeroLabel = "Set as Login Hero",
 }: LinearIsometricShowcaseProps) {
   return (
     <div className={cn("w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6", className)}>
-      {ISOMETRIC_FIGURES_LIST.map((item) => {
+      {items.map((item) => {
         const isActive = activeHeroId === item.id;
 
         return (
@@ -63,10 +70,10 @@ export function LinearIsometricShowcase({
                   {isActive ? (
                     <>
                       <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                      <span>Active on Login Page</span>
+                      <span>{activeLabel}</span>
                     </>
                   ) : (
-                    <span>Set as Login Hero</span>
+                    <span>{setHeroLabel}</span>
                   )}
                 </button>
               )}

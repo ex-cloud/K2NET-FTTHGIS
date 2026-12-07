@@ -248,5 +248,15 @@
     "locked_desc": "Kapabilitas ini memerlukan langganan aktif ke paket marketplace terkait. Aktifkan add-on untuk membuka akses penuh bagi organisasi Anda.",
     "btn_view_marketplace": "Jelajahi Marketplace",
     "btn_unlock_now": "Buka Kunci Add-on"
+  },
+  "table": {
+    "col_package": "Paket",
+    "col_category": "Kategori",
+    "col_lifecycle": "Siklus Hidup",
+    "col_price": "Tagihan & Harga",
+    "col_tier_quota": "Tier Min & Kuota",
+    "col_actions": "Aksi",
+    "empty_title": "Tidak Ada Paket yang Cocok",
+    "empty_desc": "Sesuaikan filter kategori, siklus hidup, atau kata kunci pencarian untuk melihat paket katalog terdaftar."
   }
 }

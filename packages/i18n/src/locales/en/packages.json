@@ -248,5 +248,15 @@
     "locked_desc": "This capability requires an active subscription to the corresponding marketplace package. Activate the add-on to unlock full access for your organization.",
     "btn_view_marketplace": "Explore Marketplace",
     "btn_unlock_now": "Unlock Add-on"
+  },
+  "table": {
+    "col_package": "Package",
+    "col_category": "Category",
+    "col_lifecycle": "Lifecycle",
+    "col_price": "Billing & Price",
+    "col_tier_quota": "Min Tier & Quotas",
+    "col_actions": "Actions",
+    "empty_title": "No Matching Packages Found",
+    "empty_desc": "Adjust your category, lifecycle, or search query to inspect registered catalog packages."
   }
 }

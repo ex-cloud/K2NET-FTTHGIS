@@ -1,6 +1,5 @@
-
-
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Badge,
   Button,
@@ -9,10 +8,19 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  PageLayout,
+  DataTable,
+  DataTableColumnHeader,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
   PebbleBotSvg,
   LinearIsometricShowcase,
+  ISOMETRIC_FIGURES_LIST,
+  useViewMode,
+  type IsometricFigureMeta,
 } from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
 import {
   Bot,
   Box,
@@ -25,9 +33,23 @@ import { toast } from "sonner";
 import { useUIStore, type LoginHeroFigureId } from "@/store/ui-store";
 
 export default function Assets3DPage() {
-  const activeLoginHeroId = useUIStore((state) => state.activeLoginHeroId) || "fig-07";
-  const setActiveLoginHeroId = useUIStore((state) => state.setActiveLoginHeroId);
+  const { t } = useTranslation();
+  const activeLoginHeroId =
+    useUIStore((state) => state.activeLoginHeroId) || "fig-07";
+  const setActiveLoginHeroId = useUIStore(
+    (state) => state.setActiveLoginHeroId
+  );
+
   const [previewKey, setPreviewKey] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTag, setSelectedTag] = useState("ALL");
+  const [compactView, setCompactView] = useState(false);
+
+  const [viewMode, setViewMode] = useViewMode({
+    storageKey: "k2net_view_assets_3d",
+    defaultMode: "grid",
+    allowedModes: ["grid", "table"] as const,
+  });
 
   // Sync with global API on mount
   useEffect(() => {
@@ -41,183 +63,390 @@ export default function Assets3DPage() {
       .catch(() => {});
   }, [activeLoginHeroId, setActiveLoginHeroId]);
 
-  const handleSetLoginHero = async (id: string, title: string) => {
-    const heroId = id as LoginHeroFigureId;
-    setActiveLoginHeroId(heroId);
+  const handleSetLoginHero = useCallback(
+    async (id: string, title: string) => {
+      const heroId = id as LoginHeroFigureId;
+      setActiveLoginHeroId(heroId);
 
-    // 1. Set localStorage & state
-    try {
-      localStorage.setItem("k2net_active_login_hero", heroId);
-      localStorage.setItem("k2net_login_hero_variant", heroId);
-      localStorage.setItem("k2net_login_3d_variant", heroId);
-      const stored = localStorage.getItem("ftth-ui-settings");
-      const obj = stored ? JSON.parse(stored) : { state: {} };
-      obj.state = { ...obj.state, activeLoginHeroId: heroId };
-      localStorage.setItem("ftth-ui-settings", JSON.stringify(obj));
-    } catch {
-      // Ignored: LocalStorage might be disabled or full
-    }
-
-    // 2. Set domain cookie for all subdomains (*.kdua.net) and local host
-    try {
-      const hostname = window.location.hostname;
-      const isKduaNet = hostname.endsWith("kdua.net");
-      if (isKduaNet) {
-        document.cookie = `k2net_global_login_hero=${heroId}; domain=.kdua.net; path=/; max-age=31536000; SameSite=Lax`;
+      try {
+        localStorage.setItem("k2net_active_login_hero", heroId);
+        localStorage.setItem("k2net_login_hero_variant", heroId);
+        localStorage.setItem("k2net_login_3d_variant", heroId);
+        const stored = localStorage.getItem("ftth-ui-settings");
+        const obj = stored ? JSON.parse(stored) : { state: {} };
+        obj.state = { ...obj.state, activeLoginHeroId: heroId };
+        localStorage.setItem("ftth-ui-settings", JSON.stringify(obj));
+      } catch {
+        // Ignored: LocalStorage might be disabled or full
       }
-      document.cookie = `k2net_global_login_hero=${heroId}; path=/; max-age=31536000; SameSite=Lax`;
-    } catch {
-      // Ignored: Cookies might be restricted in some environments
-    }
 
-    // 3. Persist to server API for all other browsers and guests
-    try {
-      await fetch("/api/system/login-hero", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: heroId }),
+      try {
+        const hostname = window.location.hostname;
+        const isKduaNet = hostname.endsWith("kdua.net");
+        if (isKduaNet) {
+          document.cookie = `k2net_global_login_hero=${heroId}; domain=.kdua.net; path=/; max-age=31536000; SameSite=Lax`;
+        }
+        document.cookie = `k2net_global_login_hero=${heroId}; path=/; max-age=31536000; SameSite=Lax`;
+      } catch {
+        // Ignored: Cookies might be restricted
+      }
+
+      try {
+        await fetch("/api/system/login-hero", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: heroId }),
+        });
+      } catch {
+        // Ignored: Server sync is best-effort fallback
+      }
+
+      window.dispatchEvent(new Event("storage"));
+
+      toast.success(t("ai.assets3d_toast_updated", { title }), {
+        description: t("ai.assets3d_toast_updated_desc"),
       });
-    } catch {
-      // Ignored: Server sync is best-effort fallback
-    }
+    },
+    [setActiveLoginHeroId, t]
+  );
 
-    window.dispatchEvent(new Event("storage"));
+  const tags = useMemo(
+    () => Array.from(new Set(ISOMETRIC_FIGURES_LIST.map((item) => item.tag))),
+    []
+  );
 
-    toast.success(`Visual Halaman Login diubah ke "${title}"!`, {
-      description: "Buka halaman /login (di browser mana pun) untuk melihat visualisasi yang baru dipilih.",
+  const filteredFigures = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return ISOMETRIC_FIGURES_LIST.filter((item) => {
+      if (selectedTag !== "ALL" && item.tag !== selectedTag) return false;
+      if (!q) return true;
+      return (
+        item.fig.toLowerCase().includes(q) ||
+        item.id.toLowerCase().includes(q) ||
+        item.tag.toLowerCase().includes(q) ||
+        item.title.toLowerCase().includes(q) ||
+        item.desc.toLowerCase().includes(q)
+      );
     });
-  };
+  }, [searchQuery, selectedTag]);
 
-  return (
-    <PageLayout variant="dashboard" spaceY="space-y-10">
-      {/* ── Page Header ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-mono font-bold tracking-widest text-primary uppercase bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-md">
-              VISUAL ASSETS &amp; ARCHITECTURE STUDIO
+  const columns = useMemo<ColumnDef<IsometricFigureMeta>[]>(
+    () => [
+      {
+        accessorKey: "fig",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("ai.assets3d_col_figure")}
+          />
+        ),
+        cell: ({ row }) => (
+          <div className="flex flex-col">
+            <span className="text-xs font-mono font-bold text-foreground">
+              {row.original.fig}
             </span>
+            <code className="text-[10px] font-mono text-muted-foreground">
+              {row.original.id}
+            </code>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-            <Box className="h-6 w-6 text-primary" />
-            <span>Interactive Visual Assets Laboratory</span>
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1 max-w-3xl">
-            Pure SVG Isometric Architecture Figures (Linear Style) &amp; GSAP Animated Companion Mascot for AI Assistant.
-          </p>
-        </div>
-
-        {/* Status Indicators */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary gap-1.5 px-3 py-1 font-mono text-xs shadow-sm">
-            <Bot className="h-3.5 w-3.5" />
-            <span>AI Mascot: Pebble Bot</span>
-          </Badge>
-          <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary gap-1.5 px-3 py-1 font-mono text-xs shadow-sm">
-            <LogIn className="h-3.5 w-3.5" />
-            <span>Active Login Hero: {activeLoginHeroId.toUpperCase()}</span>
-          </Badge>
-          <Button
+        ),
+      },
+      {
+        accessorKey: "tag",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("ai.assets3d_col_tag")}
+          />
+        ),
+        cell: ({ row }) => (
+          <Badge
             variant="outline"
-            size="sm"
-            onClick={() => setPreviewKey((k) => k + 1)}
-            className="gap-1.5 border-border hover:border-primary/50 text-foreground"
+            className="text-[10px] font-mono border-border text-muted-foreground"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>Reset Viewport</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* ══════════════════════════════════════════════════════════════════════ */}
-      {/* ── SECTION 1: AI Assistant Companion Mascot (Pebble Bot Pure SVG) ─── */}
-      {/* ══════════════════════════════════════════════════════════════════════ */}
-      <Card className="border-border/60 bg-gradient-to-b from-card via-card to-card/90 overflow-hidden relative shadow-xl">
-        <CardHeader className="border-b border-border/40 pb-4">
-          <div className="flex items-center justify-between">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Badge variant="secondary" className="text-[10px] font-mono uppercase tracking-wider text-primary border border-primary/30 bg-primary/5">
-                  Dedicated AI Mascot (Pure SVG Vector)
-                </Badge>
-                <span className="text-xs text-muted-foreground font-mono">Real-Time GSAP Gaze Tracking</span>
-              </div>
-              <CardTitle className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-                <Bot className="h-5 w-5 text-primary" />
-                <span>Pebble Bot Companion</span>
-              </CardTitle>
-              <CardDescription className="text-xs text-muted-foreground">
-                Cute ceramic companion robot powering the floating AI assistant and full-screen spatial chat interface.
-              </CardDescription>
+            {row.original.tag}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: "title",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("ai.assets3d_col_title")}
+          />
+        ),
+        cell: ({ row }) => (
+          <div className="max-w-md">
+            <div className="text-xs font-semibold text-foreground">
+              {row.original.title}
             </div>
-            <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary gap-1.5 px-3 py-1 font-mono text-xs shadow-sm">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Active Globally</span>
-            </Badge>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
-            <div className="relative h-[220px] flex items-center justify-center rounded-2xl bg-gradient-to-b from-black/40 to-black/60 border border-border/40 overflow-hidden">
-              <PebbleBotSvg key={`peb-showcase-${previewKey}`} size="md" interactive={true} />
-            </div>
-
-            <div className="md:col-span-2 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-widest text-muted-foreground/75">
-                Mascot Capabilities &amp; Behavior
-              </h4>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-foreground/85">
-                <li className="flex items-start gap-2">
-                  <Check className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-                  <span>Realtime cursor gaze tracking</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-                  <span>Levitating wireless satellite ears</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-                  <span>Interactive squash &amp; bounce on click</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-                  <span>Matte ceramic texture with dark visor</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* ══════════════════════════════════════════════════════════════════════ */}
-      {/* ── SECTION 2: Technical Isometric Architecture Gallery (FIG 0.1-0.6) ── */}
-      {/* ══════════════════════════════════════════════════════════════════════ */}
-      <div className="space-y-4 pt-4 border-t border-border/40">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Badge variant="outline" className="text-[10px] font-mono border-primary/30 bg-primary/5 text-primary">
-                100% Pure SVG Vector Line Art
-              </Badge>
-              <span className="text-xs text-muted-foreground font-mono">0% GPU Overhead &bull; Muted Silver-Zinc Wireframe &bull; Linear Style</span>
-            </div>
-            <h3 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
-              <span>Technical Isometric &amp; 3D Quantum Gallery</span>
-              <span className="text-xs text-muted-foreground font-mono font-normal">(FIG 0.1 — FIG 0.7)</span>
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Klik tombol &quot;Set as Login Hero&quot; pada salah satu figur di bawah untuk menjadikannya visual aktif di halaman login untuk semua browser.
+            <p className="text-[11px] text-muted-foreground line-clamp-2 mt-0.5">
+              {row.original.desc}
             </p>
           </div>
+        ),
+      },
+      {
+        id: "status",
+        header: () => <span>{t("ai.assets3d_col_status")}</span>,
+        cell: ({ row }) => {
+          const isActive = activeLoginHeroId === row.original.id;
+          return isActive ? (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono border-primary/40 bg-primary/10 text-primary gap-1"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+              {t("ai.assets3d_status_active")}
+            </Badge>
+          ) : (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono border-border text-muted-foreground"
+            >
+              {t("ai.assets3d_status_available")}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: () => <div className="text-right">{t("common.actions")}</div>,
+        cell: ({ row }) => {
+          const item = row.original;
+          const isActive = activeLoginHeroId === item.id;
+          return (
+            <div className="flex justify-end">
+              <Button
+                size="xs"
+                variant={isActive ? "secondary" : "outline"}
+                disabled={isActive}
+                onClick={() => handleSetLoginHero(item.id, item.title)}
+                className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+              >
+                {isActive
+                  ? t("ai.assets3d_status_active")
+                  : t("ai.assets3d_btn_set_hero")}
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [activeLoginHeroId, handleSetLoginHero, t]
+  );
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || selectedTag !== "ALL"
+  );
+
+  return (
+    <EnterpriseCommandCenterShell
+      icon={<Box className="h-5 w-5" />}
+      title={t("ai.assets3d_title")}
+      description={t("ai.assets3d_subtitle")}
+      compactView={compactView}
+      metaChips={[
+        {
+          label: t("ai.assets3d_kpi_figures"),
+          count: ISOMETRIC_FIGURES_LIST.length,
+        },
+        {
+          label: t("ai.assets3d_kpi_active_hero"),
+          count: activeLoginHeroId.toUpperCase(),
+        },
+        {
+          label: t("ai.assets3d_mascot_title"),
+          count: t("ai.assets3d_mascot_active"),
+          variant: "muted",
+        },
+      ]}
+      kpiGrid={
+        <EnterpriseKpiGrid columns={3}>
+          <RichKpiCard
+            title={t("ai.assets3d_kpi_figures")}
+            icon={<Box className="size-3.5" />}
+            value={ISOMETRIC_FIGURES_LIST.length}
+            subValue="FIG 0.1–0.7"
+            description={t("ai.assets3d_kpi_figures_sub")}
+          />
+          <RichKpiCard
+            title={t("ai.assets3d_kpi_active_hero")}
+            icon={<LogIn className="size-3.5" />}
+            value={activeLoginHeroId.toUpperCase()}
+            subValue={t("common.active")}
+            description={t("ai.assets3d_kpi_active_hero_sub")}
+          />
+          <RichKpiCard
+            title={t("ai.assets3d_kpi_mascot")}
+            icon={<Bot className="size-3.5" />}
+            value="Pebble Bot"
+            subValue={t("ai.assets3d_mascot_active")}
+            description={t("ai.assets3d_kpi_mascot_sub")}
+          />
+        </EnterpriseKpiGrid>
+      }
+      toolbar={
+        <EnterpriseToolbar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder={t("ai.assets3d_search_placeholder")}
+          clearSearchLabel={t("common.clear_search")}
+          hasActiveFilters={hasActiveFilters}
+          onResetFilters={() => {
+            setSearchQuery("");
+            setSelectedTag("ALL");
+          }}
+          resetLabel={t("common.reset")}
+          compactView={compactView}
+          onToggleCompactView={() => setCompactView((v) => !v)}
+          compactViewLabel={
+            compactView
+              ? t("common.show_kpi_strip")
+              : t("common.hide_kpi_strip")
+          }
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          viewModes={["grid", "table"] as const}
+          viewModeLabels={{
+            grid: t("common.view_mode_grid"),
+            table: t("common.view_mode_table"),
+          }}
+          filters={
+            <select
+              value={selectedTag}
+              onChange={(e) => setSelectedTag(e.target.value)}
+              className="h-7 rounded-md border border-border/80 bg-card px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
+            >
+              <option value="ALL">{t("ai.assets3d_filter_all_tags")}</option>
+              {tags.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag}
+                </option>
+              ))}
+            </select>
+          }
+          secondaryActions={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPreviewKey((k) => k + 1)}
+              className="h-7 px-2.5 text-xs font-medium gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="size-3.5 text-muted-foreground" />
+              {t("ai.assets3d_reset_viewport")}
+            </Button>
+          }
+        />
+      }
+    >
+      <div className="space-y-6">
+        {/* Companion Mascot Showcase */}
+        <div className="px-4 md:px-6 pt-4 md:pt-6">
+          <Card className="border-border bg-card overflow-hidden">
+            <CardHeader className="border-b border-border/60 pb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-1">
+                  <Badge
+                    variant="secondary"
+                    className="text-[10px] font-mono uppercase tracking-wider text-primary border border-primary/30 bg-primary/5"
+                  >
+                    {t("ai.assets3d_mascot_badge")}
+                  </Badge>
+                  <CardTitle className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
+                    <Bot className="size-4 text-primary" />
+                    <span>{t("ai.assets3d_mascot_title")}</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    {t("ai.assets3d_mascot_desc")}
+                  </CardDescription>
+                </div>
+                <Badge
+                  variant="outline"
+                  className="border-primary/40 bg-primary/10 text-primary gap-1.5 px-2.5 py-0.5 font-mono text-[10px] w-fit"
+                >
+                  <Sparkles className="size-3" />
+                  <span>{t("ai.assets3d_mascot_active")}</span>
+                </Badge>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-4 md:p-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-center">
+                <div className="relative h-[180px] flex items-center justify-center rounded-xl bg-muted/40 border border-border/60 overflow-hidden">
+                  <PebbleBotSvg
+                    key={`peb-showcase-${previewKey}`}
+                    size="md"
+                    interactive={true}
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-2.5">
+                  <h4 className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                    {t("ai.assets3d_mascot_caps")}
+                  </h4>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-foreground/85">
+                    <li className="flex items-start gap-2">
+                      <Check className="size-3.5 text-primary shrink-0 mt-0.5" />
+                      <span>{t("ai.assets3d_cap_gaze")}</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="size-3.5 text-primary shrink-0 mt-0.5" />
+                      <span>{t("ai.assets3d_cap_ears")}</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="size-3.5 text-primary shrink-0 mt-0.5" />
+                      <span>{t("ai.assets3d_cap_bounce")}</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="size-3.5 text-primary shrink-0 mt-0.5" />
+                      <span>{t("ai.assets3d_cap_ceramic")}</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Unified 6-Card Gallery with active indicator & switch handler */}
-        <LinearIsometricShowcase
-          activeHeroId={activeLoginHeroId}
-          onSetLoginHero={handleSetLoginHero}
-        />
+        {/* Isometric Figures Gallery (Grid or Table) */}
+        {viewMode === "table" ? (
+          <div className="border-t border-border/60">
+            <DataTable
+              columns={columns}
+              data={filteredFigures}
+              density="compact"
+              showPagination
+              pageSize={10}
+              containerClassName="border-0 rounded-none shadow-none bg-transparent"
+              emptyState={{
+                icon: <Box className="size-8 text-muted-foreground/50" />,
+                title: t("common.no_results"),
+              }}
+            />
+          </div>
+        ) : (
+          <div className="px-4 md:px-6 pb-6">
+            {filteredFigures.length === 0 ? (
+              <div className="py-12 text-center flex flex-col items-center justify-center gap-2">
+                <Box className="size-8 text-muted-foreground/50" />
+                <p className="text-sm font-semibold text-foreground">
+                  {t("common.no_results")}
+                </p>
+              </div>
+            ) : (
+              <LinearIsometricShowcase
+                items={filteredFigures}
+                activeHeroId={activeLoginHeroId}
+                onSetLoginHero={handleSetLoginHero}
+                activeLabel={t("ai.assets3d_status_active")}
+                setHeroLabel={t("ai.assets3d_btn_set_hero")}
+              />
+            )}
+          </div>
+        )}
       </div>
-    </PageLayout>
+    </EnterpriseCommandCenterShell>
   );
 }

@@ -1,10 +1,9 @@
 import * as React from "react";
-import { ChevronLeft, ChevronRight, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
-  ActionTooltip,
   UnifiedUserManagementTable,
   UnifiedUserInvitePanel,
   UnifiedUserEditPolicyPanel,
@@ -16,21 +15,27 @@ import {
   type UnifiedTranslateFn,
 } from "@k2net/ui";
 import type { PaginatedResponse, User } from "@/types/user";
-import { Link } from "@/lib/navigation-compat";
+import { Link, useSearchParams } from "@/lib/navigation-compat";
 import { useTranslation, type TranslationKey } from "@k2net/i18n";
-import { UserSearch } from "./user-search";
 import { UserWorkspaceBadges } from "./user-workspace-badges";
+import { UserCardsGrid } from "./user-cards-grid";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSession } from "@/lib/auth-compat";
 import { getBackendBaseUrl } from "@/lib/api-config";
 import { httpClient } from "@/lib/httpClient";
 import { updateUser, resendUserVerification } from "@/lib/api/users";
 
+export type UserPanelMode = "list" | "invite" | "edit";
+
 interface UserTableProps {
   data: PaginatedResponse<User> | null;
   currentPage: number;
   isGlobalView?: boolean;
   token?: string;
+  displayMode?: "table" | "card";
+  panelMode?: UserPanelMode;
+  onPanelModeChange?: (mode: UserPanelMode) => void;
+  isLoading?: boolean;
 }
 
 function UserTablePagination({
@@ -45,8 +50,15 @@ function UserTablePagination({
   pageSize: number;
 }) {
   const { t } = useTranslation();
+  const searchParams = useSearchParams();
   const startParam = currentPage * pageSize + 1;
   const endParam = Math.min((currentPage + 1) * pageSize, totalElements);
+
+  const buildPageHref = (targetPage: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("page", String(targetPage));
+    return `?${params.toString()}`;
+  };
 
   return (
     <div className="px-4 py-2 border-t border-border flex items-center justify-between bg-card">
@@ -59,41 +71,64 @@ function UserTablePagination({
       <div className="flex items-center gap-1.5">
         <Button
           variant="outline"
-          size="icon-sm"
-          className="border-border/60 bg-transparent"
+          size="xs"
+          className="border-border/60 bg-transparent h-6 w-6 p-0"
           disabled={currentPage === 0}
-          asChild
+          asChild={currentPage > 0}
         >
-          <Link href={`?page=${Math.max(0, currentPage - 1)}`}>
-            <ChevronLeft className="size-3.5" />
-          </Link>
+          {currentPage > 0 ? (
+            <Link href={buildPageHref(Math.max(0, currentPage - 1))}>
+              <ChevronLeft className="size-3" />
+            </Link>
+          ) : (
+            <span>
+              <ChevronLeft className="size-3" />
+            </span>
+          )}
         </Button>
         <Button
-          size="sm"
-          className="bg-primary/20 text-primary border border-primary hover:bg-primary/30 font-medium text-xs"
+          size="xs"
+          className="bg-primary/20 text-primary border border-primary hover:bg-primary/30 font-medium text-[11px] h-6 px-2"
         >
           {currentPage + 1}
         </Button>
         <Button
           variant="outline"
-          size="icon-sm"
-          className="border-border/60 bg-transparent"
+          size="xs"
+          className="border-border/60 bg-transparent h-6 w-6 p-0"
           disabled={currentPage >= totalPages - 1}
-          asChild
+          asChild={currentPage < totalPages - 1}
         >
-          <Link href={`?page=${currentPage + 1}`}>
-            <ChevronRight className="size-3.5" />
-          </Link>
+          {currentPage < totalPages - 1 ? (
+            <Link href={buildPageHref(currentPage + 1)}>
+              <ChevronRight className="size-3" />
+            </Link>
+          ) : (
+            <span>
+              <ChevronRight className="size-3" />
+            </span>
+          )}
         </Button>
       </div>
     </div>
   );
 }
 
+const FALLBACK_SYSTEM_ROLES: UnifiedRoleOption[] = [
+  { id: 1, name: "super_admin", displayName: "Super Admin", code: "SYS-01" },
+  { id: 2, name: "system_support", displayName: "System Support", code: "SYS-02" },
+  { id: 3, name: "account_manager", displayName: "Account Manager", code: "SYS-03" },
+  { id: 4, name: "system_auditor", displayName: "System Auditor", code: "SYS-04" },
+];
+
 export function UserTable({
   data,
   currentPage,
   token,
+  displayMode = "table",
+  panelMode: controlledPanelMode,
+  onPanelModeChange,
+  isLoading = false,
 }: UserTableProps) {
   const { t, formatDate } = useTranslation();
   const queryClient = useQueryClient();
@@ -118,10 +153,26 @@ export function UserTable({
   const canInviteUsers =
     canAccess("users.invite") || canAccess("system.users.create") || canManageUsers;
 
-  const [viewMode, setViewMode] = React.useState<"list" | "invite" | "edit">("list");
-  const [selectedUser, setSelectedUser] = React.useState<UnifiedUserRecord | null>(null);
+  const [internalPanelMode, setInternalPanelMode] =
+    React.useState<UserPanelMode>("list");
+  const panelMode = controlledPanelMode ?? internalPanelMode;
+  const setPanelMode = React.useCallback(
+    (next: UserPanelMode) => {
+      if (onPanelModeChange) {
+        onPanelModeChange(next);
+      } else {
+        setInternalPanelMode(next);
+      }
+    },
+    [onPanelModeChange]
+  );
+
+  const [selectedUser, setSelectedUser] =
+    React.useState<UnifiedUserRecord | null>(null);
   const [focusPasswordReset, setFocusPasswordReset] = React.useState(false);
-  const [resendingUserId, setResendingUserId] = React.useState<string | null>(null);
+  const [resendingUserId, setResendingUserId] = React.useState<string | null>(
+    null
+  );
   const [isSubmittingInvite, setIsSubmittingInvite] = React.useState(false);
   const [isSavingEdit, setIsSavingEdit] = React.useState(false);
   const [isResettingPassword, setIsResettingPassword] = React.useState(false);
@@ -130,23 +181,15 @@ export function UserTable({
     queryKey: ["system-roles-catalog", activeToken],
     queryFn: async () => {
       if (!activeToken) return [];
-      const baseUrl = getBackendBaseUrl();
       try {
-        const res = await httpClient(`${baseUrl}/roles?scope=SYSTEM`, {
+        const res = await httpClient(`${getBackendBaseUrl()}/roles?scope=SYSTEM`, {
           token: activeToken,
         });
-        if (res.ok) {
-          return await res.json();
-        }
+        if (res.ok) return await res.json();
       } catch {
         // Fallback if roles endpoint fails
       }
-      return [
-        { id: 1, name: "super_admin", displayName: "Super Admin", code: "SYS-01" },
-        { id: 2, name: "system_support", displayName: "System Support", code: "SYS-02" },
-        { id: 3, name: "account_manager", displayName: "Account Manager", code: "SYS-03" },
-        { id: 4, name: "system_auditor", displayName: "System Auditor", code: "SYS-04" },
-      ];
+      return FALLBACK_SYSTEM_ROLES;
     },
     enabled: Boolean(activeToken),
     staleTime: 60 * 1000,
@@ -190,7 +233,6 @@ export function UserTable({
     if (!activeToken) return;
     setIsSubmittingInvite(true);
     try {
-      const baseUrl = getBackendBaseUrl();
       const targetRole =
         systemRoles.find((r) => r.id === payload.roleId) ||
         systemRoles.find(
@@ -198,7 +240,7 @@ export function UserTable({
         ) ||
         systemRoles[0];
 
-      const res = await httpClient(`${baseUrl}/users/invite`, {
+      const res = await httpClient(`${getBackendBaseUrl()}/users/invite`, {
         method: "POST",
         token: activeToken,
         body: JSON.stringify({
@@ -224,7 +266,7 @@ export function UserTable({
           ? t("users.invite_direct_success", { name: payload.fullName })
           : t("users.invite_success", { email: payload.email })
       );
-      setViewMode("list");
+      setPanelMode("list");
       await queryClient.invalidateQueries({ queryKey: ["users"] });
       await queryClient.invalidateQueries({ queryKey: ["userStats"] });
     } catch (e: unknown) {
@@ -251,7 +293,7 @@ export function UserTable({
         activeToken
       );
       toast.success(t("users.member_updated_success"));
-      setViewMode("list");
+      setPanelMode("list");
       setSelectedUser(null);
       await queryClient.invalidateQueries({ queryKey: ["users"] });
       await queryClient.invalidateQueries({ queryKey: ["userStats"] });
@@ -266,9 +308,8 @@ export function UserTable({
     if (!activeToken) return;
     setIsResettingPassword(true);
     try {
-      const baseUrl = getBackendBaseUrl();
       const res = await httpClient(
-        `${baseUrl}/users/${payload.userId}/reset-password`,
+        `${getBackendBaseUrl()}/users/${payload.userId}/reset-password`,
         {
           method: "POST",
           token: activeToken,
@@ -292,131 +333,130 @@ export function UserTable({
     }
   };
 
-  if (viewMode === "invite") {
+  if (panelMode === "invite") {
     return (
-      <UnifiedUserInvitePanel
-        scope="platform"
-        scopeAccountName="K2NET Platform Control Plane (ftth-realm)"
-        roles={systemRoles}
-        isSubmitting={isSubmittingInvite}
-        t={translate}
-        onCancel={() => setViewMode("list")}
-        onSubmit={handleInviteSubmit}
-      />
+      <div className="p-4 md:p-6">
+        <UnifiedUserInvitePanel
+          scope="platform"
+          scopeAccountName="K2NET Platform Control Plane (ftth-realm)"
+          roles={systemRoles}
+          isSubmitting={isSubmittingInvite}
+          t={translate}
+          onCancel={() => setPanelMode("list")}
+          onSubmit={handleInviteSubmit}
+        />
+      </div>
     );
   }
 
-  if (viewMode === "edit" && selectedUser) {
+  if (panelMode === "edit" && selectedUser) {
     return (
-      <UnifiedUserEditPolicyPanel
-        scope="platform"
-        scopeAccountName="K2NET Platform Control Plane (ftth-realm)"
-        user={selectedUser}
-        roles={systemRoles}
-        isSaving={isSavingEdit}
-        isResendingVerification={resendingUserId === selectedUser.id}
-        isResettingPassword={isResettingPassword}
-        initialShowPasswordReset={focusPasswordReset}
-        t={translate}
-        onCancel={() => {
-          setViewMode("list");
-          setSelectedUser(null);
-          setFocusPasswordReset(false);
+      <div className="p-4 md:p-6">
+        <UnifiedUserEditPolicyPanel
+          scope="platform"
+          scopeAccountName="K2NET Platform Control Plane (ftth-realm)"
+          user={selectedUser}
+          roles={systemRoles}
+          isSaving={isSavingEdit}
+          isResendingVerification={resendingUserId === selectedUser.id}
+          isResettingPassword={isResettingPassword}
+          initialShowPasswordReset={focusPasswordReset}
+          t={translate}
+          onCancel={() => {
+            setPanelMode("list");
+            setSelectedUser(null);
+            setFocusPasswordReset(false);
+          }}
+          onSave={handleSaveEdit}
+          onResendVerification={handleResendVerification}
+          onResetPassword={handleResetPassword}
+        />
+      </div>
+    );
+  }
+
+  const pagination = (
+    <UserTablePagination
+      currentPage={currentPage}
+      totalPages={totalPages}
+      totalElements={totalElements}
+      pageSize={data?.size || 10}
+    />
+  );
+
+  if (displayMode === "card") {
+    return (
+      <UserCardsGrid
+        users={users}
+        isLoading={isLoading}
+        canManageUsers={canManageUsers}
+        onEditUser={(u, resetPwd) => {
+          setSelectedUser(u as unknown as UnifiedUserRecord);
+          setFocusPasswordReset(resetPwd);
+          setPanelMode("edit");
         }}
-        onSave={handleSaveEdit}
-        onResendVerification={handleResendVerification}
-        onResetPassword={handleResetPassword}
+        onToggleStatus={(u) =>
+          handleToggleStatus(u as unknown as UnifiedUserRecord)
+        }
+        pagination={pagination}
       />
     );
   }
 
   return (
-    <div className="flex flex-col h-full space-y-4">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="w-full max-w-xs">
-          <UserSearch placeholder={t("users.filter_placeholder")} />
-        </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            className="hidden sm:flex h-7 px-2.5 text-xs font-medium border-border/80"
-          >
-            {t("users.docs_button")}
-          </Button>
-          {canInviteUsers && (
-            <ActionTooltip label={t("users.invite_tooltip")} shortcut="C">
-              <Button
-                onClick={() => setViewMode("invite")}
-                variant="default"
-                size="sm"
-                className="w-full sm:w-auto h-7 px-2.5 text-xs font-medium gap-1.5"
-              >
-                <UserPlus className="size-3.5" />
-                {t("users.add_user_button")}
-              </Button>
-            </ActionTooltip>
-          )}
-        </div>
-      </div>
-
-      <UnifiedUserManagementTable
-        scope="platform"
-        users={users}
-        canManageUsers={canManageUsers}
-        canInviteUsers={canInviteUsers}
-        resendingUserId={resendingUserId}
-        t={translate}
-        formatDate={formatDate}
-        renderWorkspaceCell={(u) => <UserWorkspaceBadges user={u as User} />}
-        onEditUser={(u) => {
-          setSelectedUser(u);
-          setFocusPasswordReset(false);
-          setViewMode("edit");
-        }}
-        onResetPassword={(u) => {
-          setSelectedUser(u);
-          setFocusPasswordReset(true);
-          setViewMode("edit");
-        }}
-        onResendVerification={handleResendVerification}
-        onToggleStatus={handleToggleStatus}
-        onRevokeSession={(u) => {
-          toast.success(`Keycloak active session revoked for ${u.email}`);
-        }}
-        onViewAudit={(u) => {
-          const userTarget = u.email || u.username || "";
-          window.location.assign(
-            `/security/audit?user=${encodeURIComponent(userTarget)}`
-          );
-        }}
-        onCopyEmail={(email) => {
-          navigator.clipboard.writeText(email);
-          toast.success(t("common.copied"));
-        }}
-        onCopyUserId={(id) => {
-          navigator.clipboard.writeText(id);
-          toast.success(t("common.copied"));
-        }}
-        onAskAi={(u) => {
-          window.dispatchEvent(
-            new CustomEvent("k2net-ai-prompt-input", {
-              detail: {
-                prompt: `Tampilkan ringkasan akses, role, dan organisasi pengguna: "${u.fullName || u.username}" (${u.email}) - Role: ${u.roleDisplayName}.`,
-              },
-            })
-          );
-          window.dispatchEvent(new CustomEvent("k2net-toggle-ai-assistant"));
-        }}
-        footerPagination={
-          <UserTablePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalElements={totalElements}
-            pageSize={data?.size || 10}
-          />
-        }
-      />
-    </div>
+    <UnifiedUserManagementTable
+      scope="platform"
+      users={users}
+      canManageUsers={canManageUsers}
+      canInviteUsers={canInviteUsers}
+      resendingUserId={resendingUserId}
+      t={translate}
+      formatDate={formatDate}
+      renderWorkspaceCell={(u) => <UserWorkspaceBadges user={u as User} />}
+      onEditUser={(u) => {
+        setSelectedUser(u);
+        setFocusPasswordReset(false);
+        setPanelMode("edit");
+      }}
+      onResetPassword={(u) => {
+        setSelectedUser(u);
+        setFocusPasswordReset(true);
+        setPanelMode("edit");
+      }}
+      onResendVerification={handleResendVerification}
+      onToggleStatus={handleToggleStatus}
+      onRevokeSession={(u) => {
+        toast.success(
+          t("users.sessions_toast_revoked", {
+            username: u.email || u.username || "",
+          })
+        );
+      }}
+      onViewAudit={(u) => {
+        const userTarget = u.email || u.username || "";
+        window.location.assign(
+          `/security/audit?user=${encodeURIComponent(userTarget)}`
+        );
+      }}
+      onCopyEmail={(email) => {
+        navigator.clipboard.writeText(email);
+        toast.success(t("common.copied"));
+      }}
+      onCopyUserId={(id) => {
+        navigator.clipboard.writeText(id);
+        toast.success(t("common.copied"));
+      }}
+      onAskAi={(u) => {
+        window.dispatchEvent(
+          new CustomEvent("k2net-ai-prompt-input", {
+            detail: {
+              prompt: `Tampilkan ringkasan akses, role, dan organisasi pengguna: "${u.fullName || u.username}" (${u.email}) - Role: ${u.roleDisplayName}.`,
+            },
+          })
+        );
+        window.dispatchEvent(new CustomEvent("k2net-toggle-ai-assistant"));
+      }}
+      footerPagination={pagination}
+    />
   );
 }

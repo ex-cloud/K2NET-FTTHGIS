@@ -159,6 +159,8 @@ function useSessionsSection(baseUrl: string, token: string | null | undefined, s
   return {
     sessions: activeSessionsQuery.data || [],
     loadingSessions: activeSessionsQuery.isLoading,
+    fetchingSessions: activeSessionsQuery.isFetching,
+    refetchSessions: activeSessionsQuery.refetch,
     revokeSession: revokeSessionMutation.mutateAsync,
     isRevokingSession: revokeSessionMutation.isPending,
   };
