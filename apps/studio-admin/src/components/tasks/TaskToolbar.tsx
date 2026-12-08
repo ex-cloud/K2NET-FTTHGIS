@@ -1,5 +1,6 @@
-import { Search, RefreshCw } from "lucide-react";
-import { ActionTooltip } from "@k2net/ui";
+import { Search, RefreshCw, X } from "lucide-react";
+import { ActionTooltip, Button, ViewModeSwitcher } from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
 import { cn } from "@/lib/utils";
 import type { TaskFilterState } from "./TaskFilterMenu";
 import {
@@ -56,21 +57,32 @@ export function TaskToolbar({
   showClosed,
   onShowClosedChange,
 }: TaskToolbarProps) {
+  const { t } = useTranslation();
+
   return (
-    <div className="relative z-30 bg-background/50 backdrop-blur-sm py-3 shrink-0 border-b border-border/60 overflow-visible">
-      <div className="flex flex-col sm:flex-row gap-3 items-center justify-between px-6">
+    <div className="relative z-30 bg-background/50 backdrop-blur-sm py-2.5 shrink-0 border-b border-border/60 overflow-visible">
+      <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between px-4 md:px-6">
         {/* LEFT GROUP: Search + filter chips */}
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          {/* Search Input */}
           <div className="relative w-full sm:w-[220px]">
-            <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Filter by title..."
+              placeholder={t("common.search")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-4 py-1.5 text-xs rounded-md border border-border/80 bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-primary transition-all h-8"
+              className="w-full h-7 pl-8 pr-7 text-xs rounded-md border border-border/80 bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-primary transition-all"
             />
+            {searchQuery.length > 0 && (
+              <button
+                type="button"
+                aria-label={t("common.clear_search")}
+                onClick={() => setSearchQuery("")}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+              >
+                <X className="size-3" />
+              </button>
+            )}
           </div>
 
           <TaskToolbarFilterChips
@@ -83,9 +95,19 @@ export function TaskToolbar({
           />
         </div>
 
-        {/* RIGHT GROUP: Linear Display Options Cluster + Refresh */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Linear Display Options Popover */}
+        {/* RIGHT GROUP: Canonical ViewModeSwitcher + Linear Display Options + Refresh */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ViewModeSwitcher
+            value={viewMode}
+            onChange={onViewModeChange}
+            modes={["list", "kanban", "timeline"] as const}
+            labels={{
+              list: t("common.view_mode_list"),
+              kanban: t("common.view_mode_kanban"),
+              timeline: t("common.view_mode_timeline"),
+            }}
+          />
+
           <LinearDisplayOptionsPopover
             viewMode={viewMode}
             onViewModeChange={onViewModeChange}
@@ -101,17 +123,20 @@ export function TaskToolbar({
             entityType="tasks"
           />
 
-          {/* Refresh button */}
-          <ActionTooltip label="Segarkan Tugas & Tiket" shortcut="R">
-            <button
+          <ActionTooltip label={t("common.refresh")} shortcut="R">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={onRefresh}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border border-border/80 bg-card hover:bg-muted text-foreground rounded-md font-medium h-8 transition-colors cursor-pointer outline-hidden disabled:opacity-50"
-              aria-label="Refresh tasks"
+              aria-label={t("common.refresh")}
+              className="h-7 px-2 border-border/80 bg-card hover:bg-accent text-muted-foreground cursor-pointer"
             >
-              <RefreshCw className={cn("size-3.5", loading && "animate-spin text-primary")} />
-              <span className="hidden sm:inline">{loading ? "Loading..." : "Refresh"}</span>
-            </button>
+              <RefreshCw
+                className={cn("size-3.5", loading && "animate-spin text-primary")}
+              />
+            </Button>
           </ActionTooltip>
         </div>
       </div>

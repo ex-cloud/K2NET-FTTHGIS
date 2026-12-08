@@ -1,7 +1,23 @@
-
-
 import { useState, useEffect, useRef } from "react";
-import { AlertCircle, RefreshCw, HelpCircle, FileText } from "lucide-react";
+import {
+  AlertCircle,
+  RefreshCw,
+  FileText,
+  Database,
+  Gauge,
+  HardDrive,
+  Rows3,
+  Layers,
+} from "lucide-react";
+import {
+  Badge,
+  Button,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+} from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
 import { useDbPerformance, type SlowQuery } from "@/hooks/useDbPerformance";
 import { QueryPerformanceTable } from "@/components/observability/query-performance-table";
 import { SpatialIndexTable } from "@/components/observability/spatial-index-table";
@@ -10,109 +26,8 @@ import { ResetConfirmModal } from "@/components/observability/reset-confirm-moda
 import { QueryPerformanceBanner } from "@/components/observability/query-performance-banner";
 import { QueryPerformanceToolbar } from "@/components/observability/query-performance-toolbar";
 
-function QueryHeader({ error }: { error: string | null }) {
-  return (
-    <div className="flex items-center justify-between px-4 md:px-6">
-      <h1 className="text-xl font-bold text-foreground flex items-center gap-2 tracking-tight">
-        Query Performance
-      </h1>
-      <div className="flex items-center gap-2">
-        {error && (
-          <div className="flex items-center gap-1 text-[10px] text-amber-500 mr-2">
-            <AlertCircle className="h-3 w-3" />
-            {error}
-          </div>
-        )}
-        <a
-          href="https://supabase.com/docs/guides/platform/performance"
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-border bg-card hover:bg-muted/30 text-xs font-medium text-muted-foreground hover:text-foreground rounded-lg transition-colors h-8"
-        >
-          <FileText className="h-3.5 w-3.5" />
-          Docs
-        </a>
-        <select
-          disabled
-          className="px-3 py-1.5 text-xs border border-border bg-card text-muted-foreground rounded-lg cursor-not-allowed opacity-80 h-8 font-semibold"
-        >
-          <option>Source</option>
-        </select>
-        <select
-          disabled
-          className="px-3 py-1.5 text-xs border border-border bg-card text-muted-foreground rounded-lg cursor-not-allowed opacity-80 h-8 font-semibold"
-        >
-          <option>Primary Database</option>
-        </select>
-      </div>
-    </div>
-  );
-}
-
-function QueryKpiBar({ stats }: { stats: { slowQueriesCount: number; cacheHitRate: number; avgRowsPerCall: number } }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground/90 font-medium px-4 md:px-6">
-      <div className="flex items-center gap-1.5">
-        <span className="font-bold text-foreground font-mono">{stats.slowQueriesCount}</span>
-        <span>Slow Queries</span>
-        <span title="Number of statements taking longer than 50ms on average." className="cursor-help text-muted-foreground/60 hover:text-foreground">
-          <HelpCircle className="h-3.5 w-3.5" />
-        </span>
-      </div>
-      <span className="text-muted-foreground/30 px-1">/</span>
-      <div className="flex items-center gap-1.5">
-        <span className="font-bold text-foreground font-mono">{stats.cacheHitRate.toFixed(2)}%</span>
-        <span>Cache Hit Rate</span>
-        <span title="Percentage of blocks read from memory buffer cache vs disk." className="cursor-help text-muted-foreground/60 hover:text-foreground">
-          <HelpCircle className="h-3.5 w-3.5" />
-        </span>
-      </div>
-      <span className="text-muted-foreground/30 px-1">/</span>
-      <div className="flex items-center gap-1.5">
-        <span className="font-bold text-foreground font-mono">{stats.avgRowsPerCall.toFixed(1)}</span>
-        <span>Avg. Rows Per Call</span>
-        <span title="Average number of rows returned or affected per statement call." className="cursor-help text-muted-foreground/60 hover:text-foreground">
-          <HelpCircle className="h-3.5 w-3.5" />
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function QueryTabNav({
-  activeTab,
-  onTabChange,
-}: {
-  activeTab: "queries" | "indexes";
-  onTabChange: (tab: "queries" | "indexes") => void;
-}) {
-  return (
-    <div className="flex border-b border-border/80 gap-6 text-xs font-semibold px-4 md:px-6">
-      <button
-        onClick={() => onTabChange("queries")}
-        className={`pb-2 px-1 border-b-2 transition-all ${
-          activeTab === "queries"
-            ? "border-primary text-foreground"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        }`}
-      >
-        Slow Queries Log
-      </button>
-      <button
-        onClick={() => onTabChange("indexes")}
-        className={`pb-2 px-1 border-b-2 transition-all ${
-          activeTab === "indexes"
-            ? "border-primary text-foreground"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        }`}
-      >
-        Spatial Index Registries
-      </button>
-    </div>
-  );
-}
-
 export default function QueryPerformancePage() {
+  const { t } = useTranslation();
   const {
     slowQueries,
     spatialIndexes,
@@ -137,18 +52,14 @@ export default function QueryPerformancePage() {
   } = useDbPerformance();
 
   const [activeTab, setActiveTab] = useState<"queries" | "indexes">("queries");
+  const [compactView, setCompactView] = useState(false);
   const [selectedQuery, setSelectedQuery] = useState<SlowQuery | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [isScrolled, setIsScrolled] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [showFooterBanner, setShowFooterBanner] = useState(true);
 
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    setIsScrolled(e.currentTarget.scrollTop > 5);
-  };
 
   const handleCopy = (text: string, idx: number) => {
     navigator.clipboard.writeText(text);
@@ -166,13 +77,18 @@ export default function QueryPerformancePage() {
     }
   };
 
-  // Intersection Observer for Infinite Scroll Paging
   useEffect(() => {
     if (observerRef.current) observerRef.current.disconnect();
 
     observerRef.current = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loadingMore && !loading && slowQueries.length >= 20) {
+        if (
+          entries[0].isIntersecting &&
+          hasMore &&
+          !loadingMore &&
+          !loading &&
+          slowQueries.length >= 20
+        ) {
           fetchMore();
         }
       },
@@ -189,71 +105,191 @@ export default function QueryPerformancePage() {
   }, [fetchMore, hasMore, loadingMore, loading, activeTab, slowQueries.length]);
 
   return (
-    <div className="relative flex flex-col w-full h-full bg-background pt-6 pb-0 gap-6 select-none overflow-hidden">
-      <QueryHeader error={error} />
-      <QueryKpiBar stats={stats} />
-      <QueryTabNav activeTab={activeTab} onTabChange={setActiveTab} />
-
-      {activeTab === "queries" ? (
-        <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-6">
-          <div className="flex-1 min-h-0 border border-border bg-card/10 rounded-xl overflow-hidden flex flex-col">
-            {/* Filter and Sort Toolbar matching Supabase left/right architecture */}
-            <QueryPerformanceToolbar
-              searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
-              sortBy={sortBy}
-              setSortBy={setSortBy}
-              minTotalTime={minTotalTime}
-              setMinTotalTime={setMinTotalTime}
-              selectedRoles={selectedRoles}
-              setSelectedRoles={setSelectedRoles}
-              sourceFilter={sourceFilter}
-              setSourceFilter={setSourceFilter}
-              loading={loading}
-              loadingMore={loadingMore}
-              isScrolled={isScrolled}
-              refresh={refresh}
-              onOpenResetModal={() => setResetConfirmOpen(true)}
-              slowQueries={slowQueries}
-            />
-
-            {/* Scrollable Table Container */}
-            <div 
-              onScroll={handleScroll}
-              className="flex-1 min-h-0 overflow-auto custom-scrollbar-thin"
+    <>
+      <EnterpriseCommandCenterShell
+        icon={<Database className="h-5 w-5" />}
+        title={t("observability.query_perf_title")}
+        description={t("observability.query_perf_subtitle")}
+        compactView={compactView}
+        badge={
+          error ? (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono border-amber-500/40 text-amber-500 bg-amber-500/10 gap-1"
             >
-              <QueryPerformanceTable
-                data={slowQueries}
-                loading={loading}
-                onSelectQuery={setSelectedQuery}
-                onCopy={handleCopy}
-                copiedIdx={copiedIdx}
-              />
-
-              {/* Scroll Sentinel for Infinite Scrolling */}
-              <div ref={sentinelRef} className="h-10 w-full flex justify-center items-center py-4">
-                {loadingMore && (
-                  <div className="flex items-center gap-2">
-                    <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-                    <span className="text-xs text-muted-foreground">Loading more queries...</span>
-                  </div>
-                )}
-                {!hasMore && slowQueries.length > 0 && (
-                  <span className="text-xs text-muted-foreground">All captured queries loaded.</span>
-                )}
+              <AlertCircle className="size-3" />
+              {error}
+            </Badge>
+          ) : undefined
+        }
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            asChild
+            className="h-7 px-2.5 text-xs font-medium gap-1.5"
+          >
+            <a
+              href="https://supabase.com/docs/guides/platform/performance"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <FileText className="size-3.5" />
+              {t("observability.query_perf_docs_btn")}
+            </a>
+          </Button>
+        }
+        metaChips={[
+          {
+            label: t("observability.query_perf_kpi_slow"),
+            count: stats.slowQueriesCount,
+          },
+          {
+            label: t("observability.query_perf_kpi_cache"),
+            count: `${stats.cacheHitRate.toFixed(2)}%`,
+          },
+          {
+            label: t("observability.query_perf_kpi_rows"),
+            count: stats.avgRowsPerCall.toFixed(1),
+            variant: "muted",
+          },
+        ]}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("observability.query_perf_kpi_slow")}
+              icon={<Gauge className="size-3.5" />}
+              value={loading ? "..." : stats.slowQueriesCount}
+              description={t("observability.query_perf_kpi_slow_sub")}
+            />
+            <RichKpiCard
+              title={t("observability.query_perf_kpi_cache")}
+              icon={<HardDrive className="size-3.5" />}
+              value={loading ? "..." : `${stats.cacheHitRate.toFixed(2)}%`}
+              description={t("observability.query_perf_kpi_cache_sub")}
+            />
+            <RichKpiCard
+              title={t("observability.query_perf_kpi_rows")}
+              icon={<Rows3 className="size-3.5" />}
+              value={loading ? "..." : stats.avgRowsPerCall.toFixed(1)}
+              description={t("observability.query_perf_kpi_rows_sub")}
+            />
+            <RichKpiCard
+              title={t("observability.query_perf_kpi_indexes")}
+              icon={<Layers className="size-3.5" />}
+              value={loading ? "..." : spatialIndexes.length}
+              description={t("observability.query_perf_kpi_indexes_sub")}
+            />
+          </EnterpriseKpiGrid>
+        }
+        toolbar={
+          <div className="flex flex-col gap-2.5 w-full">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center rounded-md border border-border/80 bg-card p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("queries")}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-sm transition-colors cursor-pointer ${
+                    activeTab === "queries"
+                      ? "bg-foreground text-background shadow-2xs font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t("observability.query_perf_tab_queries")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("indexes")}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-sm transition-colors cursor-pointer ${
+                    activeTab === "indexes"
+                      ? "bg-foreground text-background shadow-2xs font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t("observability.query_perf_tab_indexes")} (
+                  {spatialIndexes.length})
+                </button>
               </div>
             </div>
-          </div>
-        </div>
-      ) : (
-        <SpatialIndexTable spatialIndexes={spatialIndexes} />
-      )}
 
-      <QueryPerformanceBanner
-        show={showFooterBanner}
-        onClose={() => setShowFooterBanner(false)}
-        onOpenResetModal={() => setResetConfirmOpen(true)}
-      />
+            {activeTab === "queries" ? (
+              <QueryPerformanceToolbar
+                searchQuery={searchQuery}
+                setSearchQuery={setSearchQuery}
+                sortBy={sortBy}
+                setSortBy={setSortBy}
+                minTotalTime={minTotalTime}
+                setMinTotalTime={setMinTotalTime}
+                selectedRoles={selectedRoles}
+                setSelectedRoles={setSelectedRoles}
+                sourceFilter={sourceFilter}
+                setSourceFilter={setSourceFilter}
+                compactView={compactView}
+                onToggleCompactView={() => setCompactView((v) => !v)}
+                loading={loading}
+                refresh={refresh}
+                onOpenResetModal={() => setResetConfirmOpen(true)}
+                slowQueries={slowQueries}
+              />
+            ) : (
+              <EnterpriseToolbar
+                compactView={compactView}
+                onToggleCompactView={() => setCompactView((v) => !v)}
+                compactViewLabel={
+                  compactView
+                    ? t("common.show_kpi_strip")
+                    : t("common.hide_kpi_strip")
+                }
+                onRefresh={refresh}
+                isRefreshing={loading}
+                refreshLabel={t("observability.query_perf_refresh")}
+              />
+            )}
+          </div>
+        }
+        footer={
+          <QueryPerformanceBanner
+            show={showFooterBanner}
+            onClose={() => setShowFooterBanner(false)}
+            onOpenResetModal={() => setResetConfirmOpen(true)}
+          />
+        }
+      >
+        {activeTab === "queries" ? (
+          <div className="flex flex-col">
+            <QueryPerformanceTable
+              data={slowQueries}
+              loading={loading}
+              onSelectQuery={setSelectedQuery}
+              onCopy={handleCopy}
+              copiedIdx={copiedIdx}
+            />
+
+            <div
+              ref={sentinelRef}
+              className="h-10 w-full flex justify-center items-center py-4"
+            >
+              {loadingMore && (
+                <div className="flex items-center gap-2">
+                  <RefreshCw className="size-3.5 animate-spin text-primary" />
+                  <span className="text-xs text-muted-foreground">
+                    {t("observability.query_perf_loading_more")}
+                  </span>
+                </div>
+              )}
+              {!hasMore && slowQueries.length > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {t("observability.query_perf_all_loaded")}
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="p-4">
+            <SpatialIndexTable spatialIndexes={spatialIndexes} />
+          </div>
+        )}
+      </EnterpriseCommandCenterShell>
 
       <QueryDetailPanel
         selectedQuery={selectedQuery}
@@ -265,6 +301,6 @@ export default function QueryPerformancePage() {
         onOpenChange={setResetConfirmOpen}
         onConfirm={handleResetReport}
       />
-    </div>
+    </>
   );
 }

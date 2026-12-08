@@ -7,8 +7,8 @@ import {
 import {
   SlidersHorizontal,
   List,
-  Columns3,
-  CalendarRange,
+  Kanban,
+  GanttChart,
   ChevronDown,
   Check,
 } from "lucide-react";
@@ -137,7 +137,7 @@ const ViewModeTabs: React.FC<ViewModeTabsProps> = ({
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <Columns3 className="size-3.5" />
+        <Kanban className="size-3.5" />
         <span>Board</span>
       </button>
     )}
@@ -156,7 +156,7 @@ const ViewModeTabs: React.FC<ViewModeTabsProps> = ({
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <CalendarRange className="size-3.5" />
+        <GanttChart className="size-3.5" />
         <span>Timeline</span>
       </button>
     )}
@@ -331,7 +331,7 @@ export function LinearDisplayOptionsPopover({
         <button
           type="button"
           className={cn(
-            "inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-all cursor-pointer shadow-xs h-8 outline-hidden",
+            "inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-md border transition-all cursor-pointer h-7 outline-hidden",
             open
               ? "bg-primary/10 border-primary/40 text-primary"
               : "bg-card border-border/80 hover:bg-muted/40 text-foreground"

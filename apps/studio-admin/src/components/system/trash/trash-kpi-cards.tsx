@@ -1,61 +1,56 @@
-import { Card, CardContent } from "@k2net/ui";
+import {
+  Trash2,
+  Building2,
+  ClipboardList,
+  FileText,
+} from "lucide-react";
+import { EnterpriseKpiGrid, RichKpiCard } from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
 import type { TrashStats } from "@/hooks/useTrashCan";
 
 interface TrashKpiCardsProps {
   stats: TrashStats;
+  loading?: boolean;
 }
 
-export function TrashKpiCards({ stats }: TrashKpiCardsProps) {
+export function TrashKpiCards({ stats, loading = false }: TrashKpiCardsProps) {
+  const { t } = useTranslation();
+
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-      <Card className="bg-card border-border shadow-xs">
-        <CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">Total di Trash</div>
-          <div className="text-2xl font-bold font-mono text-foreground mt-1">
-            {stats.total}
-          </div>
-        </CardContent>
-      </Card>
-      <Card className="bg-card border-border shadow-xs">
-        <CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">Organizations</div>
-          <div className="text-2xl font-bold font-mono text-blue-500 mt-1">
-            {stats.organizations}
-          </div>
-        </CardContent>
-      </Card>
-      <Card className="bg-card border-border shadow-xs">
-        <CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">GIS Projects</div>
-          <div className="text-2xl font-bold font-mono text-primary mt-1">
-            {stats.projects}
-          </div>
-        </CardContent>
-      </Card>
-      <Card className="bg-card border-border shadow-xs">
-        <CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">Tasks &amp; Tickets</div>
-          <div className="text-2xl font-bold font-mono text-amber-500 mt-1">
-            {stats.tasks}
-          </div>
-        </CardContent>
-      </Card>
-      <Card className="bg-card border-border shadow-xs">
-        <CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">Network Assets</div>
-          <div className="text-2xl font-bold font-mono text-purple-500 mt-1">
-            {stats.networkAssets}
-          </div>
-        </CardContent>
-      </Card>
-      <Card className="bg-card border-border shadow-xs">
-        <CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">Dokumen Vault</div>
-          <div className="text-2xl font-bold font-mono text-primary mt-1">
-            {stats.documents}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <EnterpriseKpiGrid columns={4}>
+      <RichKpiCard
+        title={t("common.trash_kpi_total")}
+        icon={<Trash2 className="size-3.5" />}
+        value={loading ? "..." : stats.total}
+        description={t("common.trash_kpi_total_sub")}
+      />
+
+      <RichKpiCard
+        title={t("common.trash_kpi_orgs_projects")}
+        icon={<Building2 className="size-3.5" />}
+        value={loading ? "..." : stats.organizations + stats.projects}
+        description={t("common.trash_kpi_orgs_projects_sub", {
+          orgs: stats.organizations,
+          projects: stats.projects,
+        })}
+      />
+
+      <RichKpiCard
+        title={t("common.trash_kpi_tasks_assets")}
+        icon={<ClipboardList className="size-3.5" />}
+        value={loading ? "..." : stats.tasks + stats.networkAssets}
+        description={t("common.trash_kpi_tasks_assets_sub", {
+          tasks: stats.tasks,
+          assets: stats.networkAssets,
+        })}
+      />
+
+      <RichKpiCard
+        title={t("common.trash_kpi_documents")}
+        icon={<FileText className="size-3.5" />}
+        value={loading ? "..." : stats.documents}
+        description={t("common.trash_kpi_documents_sub")}
+      />
+    </EnterpriseKpiGrid>
   );
 }

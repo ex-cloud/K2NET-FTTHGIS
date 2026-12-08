@@ -6,35 +6,23 @@ import {
   FolderKanban,
   ClipboardList,
   Network,
-  Search,
   Clock,
   FileText,
 } from "lucide-react";
 import {
-  Card,
-  CardContent,
-  CardHeader,
   Button,
-  Input,
   Badge,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   DataTable,
   DataTableColumnHeader,
   type ColumnDef,
 } from "@k2net/ui";
 import { PermissionGuard } from "@/hooks/use-permissions";
-import type { TrashItem, TrashStats } from "@/hooks/useTrashCan";
+import type { TrashItem } from "@/hooks/useTrashCan";
 import { useTranslation } from "@k2net/i18n";
 
 interface TrashTableProps {
   items: TrashItem[];
-  stats: TrashStats;
-  selectedCategory: string;
-  onSelectCategory: (val: string) => void;
-  searchQuery: string;
-  onSearchQueryChange: (val: string) => void;
+  loading?: boolean;
   onRestoreClick: (item: TrashItem) => void;
   onDeleteClick: (item: TrashItem) => void;
 }
@@ -42,84 +30,112 @@ interface TrashTableProps {
 function getItemIcon(type: TrashItem["type"]) {
   switch (type) {
     case "ORGANIZATION":
-      return <Building2 className="h-4 w-4 text-blue-500" />;
+      return <Building2 className="size-3.5 text-foreground" />;
     case "PROJECT":
-      return <FolderKanban className="h-4 w-4 text-primary" />;
+      return <FolderKanban className="size-3.5 text-primary" />;
     case "TASK":
-      return <ClipboardList className="h-4 w-4 text-amber-500" />;
+      return <ClipboardList className="size-3.5 text-amber-500" />;
     case "NETWORK_NODE":
     case "NETWORK_EDGE":
-      return <Network className="h-4 w-4 text-purple-500" />;
+      return <Network className="size-3.5 text-foreground" />;
     case "DOCUMENT":
-      return <FileText className="h-4 w-4 text-primary" />;
+      return <FileText className="size-3.5 text-primary" />;
     default:
-      return <Trash2 className="h-4 w-4 text-muted-foreground" />;
+      return <Trash2 className="size-3.5 text-muted-foreground" />;
   }
 }
 
-function getTypeBadge(type: TrashItem["type"]) {
+function getTypeBadge(
+  type: TrashItem["type"],
+  t: ReturnType<typeof useTranslation>["t"]
+) {
   switch (type) {
     case "ORGANIZATION":
       return (
-        <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-500 border-blue-500/20">
-          Tenant Org
+        <Badge
+          variant="outline"
+          className="text-[10px] font-mono border-border text-foreground"
+        >
+          {t("common.trash_badge_org")}
         </Badge>
       );
     case "PROJECT":
       return (
-        <Badge variant="outline" className="text-xs bg-primary/10 text-primary border-primary/20">
-          GIS Project
+        <Badge
+          variant="outline"
+          className="text-[10px] font-mono bg-primary/10 text-primary border-primary/20"
+        >
+          {t("common.trash_badge_project")}
         </Badge>
       );
     case "TASK":
       return (
-        <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-500 border-amber-500/20">
-          Task / Issue
+        <Badge
+          variant="outline"
+          className="text-[10px] font-mono bg-amber-500/10 text-amber-500 border-amber-500/20"
+        >
+          {t("common.trash_badge_task")}
         </Badge>
       );
     case "NETWORK_NODE":
       return (
-        <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-500 border-purple-500/20">
-          Network Node
+        <Badge
+          variant="outline"
+          className="text-[10px] font-mono border-border text-foreground"
+        >
+          {t("common.trash_badge_node")}
         </Badge>
       );
     case "NETWORK_EDGE":
       return (
-        <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-500 border-purple-500/20">
-          Fiber Cable
+        <Badge
+          variant="outline"
+          className="text-[10px] font-mono border-border text-foreground"
+        >
+          {t("common.trash_badge_edge")}
         </Badge>
       );
     case "DOCUMENT":
       return (
-        <Badge variant="outline" className="text-xs bg-primary/15 text-primary border-primary/30">
-          Dokumen Vault
+        <Badge
+          variant="outline"
+          className="text-[10px] font-mono bg-primary/10 text-primary border-primary/20"
+        >
+          {t("common.trash_badge_document")}
         </Badge>
       );
     default:
-      return <Badge variant="outline" className="text-xs">Asset</Badge>;
+      return (
+        <Badge variant="outline" className="text-[10px] font-mono">
+          {t("common.trash_badge_asset")}
+        </Badge>
+      );
   }
 }
 
-function getRetentionBadge(days: number) {
+function getRetentionBadge(
+  days: number,
+  t: ReturnType<typeof useTranslation>["t"]
+) {
   if (days <= 5) {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-destructive/10 text-destructive border border-destructive/20 animate-pulse">
-        <Clock className="h-3 w-3" />
-        Purge in {days}d
+        <Clock className="size-3" />
+        {t("common.trash_purge_in_days", { days })}
       </span>
     );
   }
   if (days <= 15) {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-        <Clock className="h-3 w-3" />
-        Purge in {days}d
+        <Clock className="size-3" />
+        {t("common.trash_purge_in_days", { days })}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono text-muted-foreground border border-border/50">
-      <Clock className="h-3 w-3" />
+      <Clock className="size-3" />
       {days}d
     </span>
   );
@@ -127,45 +143,53 @@ function getRetentionBadge(days: number) {
 
 export function TrashTable({
   items,
-  stats,
-  selectedCategory,
-  onSelectCategory,
-  searchQuery,
-  onSearchQueryChange,
+  loading = false,
   onRestoreClick,
   onDeleteClick,
 }: TrashTableProps) {
-  const { t } = useTranslation();
+  const { t, formatDate } = useTranslation();
 
   const columns = React.useMemo<ColumnDef<TrashItem, unknown>[]>(
     () => [
       {
         accessorKey: "name",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Entitas & Nama" />
+          <DataTableColumnHeader
+            column={column}
+            title={t("common.trash_col_entity")}
+          />
         ),
         cell: ({ row }) => {
           const item = row.original;
-          const itemPath = typeof item.details?.path === "string" ? item.details.path : null;
-          const itemCategory = typeof item.details?.category === "string" ? item.details.category : null;
-          const itemSizeBytes = typeof item.details?.sizeBytes === "number" ? item.details.sizeBytes : null;
+          const itemPath =
+            typeof item.details?.path === "string" ? item.details.path : null;
+          const itemCategory =
+            typeof item.details?.category === "string"
+              ? item.details.category
+              : null;
+          const itemSizeBytes =
+            typeof item.details?.sizeBytes === "number"
+              ? item.details.sizeBytes
+              : null;
           return (
             <div className="flex items-start gap-2.5">
-              <div className="p-1.5 rounded-lg bg-muted/60 shrink-0 mt-0.5">
+              <div className="p-1.5 rounded-md bg-muted/60 shrink-0 mt-0.5">
                 {getItemIcon(item.type)}
               </div>
               <div className="min-w-0">
-                <div className="font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-2 flex-wrap">
+                <div className="font-semibold text-xs text-foreground flex items-center gap-2 flex-wrap">
                   <span className="truncate">{item.name}</span>
                   {itemCategory ? (
-                    <Badge variant="outline" className="text-[9px] py-0 px-1.5 h-4 font-mono font-normal">
+                    <Badge
+                      variant="outline"
+                      className="text-[9px] py-0 px-1.5 h-4 font-mono font-normal"
+                    >
                       {itemCategory}
                     </Badge>
                   ) : null}
                 </div>
                 {itemPath ? (
                   <div className="text-[10px] font-mono text-muted-foreground break-all mt-0.5 flex items-center gap-1">
-                    <span className="text-primary font-bold">📁</span>
                     <span>{itemPath}</span>
                     {itemSizeBytes !== null && (
                       <span className="text-foreground/75 font-semibold">
@@ -186,19 +210,27 @@ export function TrashTable({
       {
         accessorKey: "type",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Tipe" />
+          <DataTableColumnHeader
+            column={column}
+            title={t("common.trash_col_type")}
+          />
         ),
         cell: ({ row }) => (
-          <div className="whitespace-nowrap">{getTypeBadge(row.original.type)}</div>
+          <div className="whitespace-nowrap">
+            {getTypeBadge(row.original.type, t)}
+          </div>
         ),
       },
       {
         accessorKey: "originName",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Asal Tenant" />
+          <DataTableColumnHeader
+            column={column}
+            title={t("common.trash_col_origin")}
+          />
         ),
         cell: ({ row }) => (
-          <span className="text-foreground/80 font-medium whitespace-nowrap">
+          <span className="text-xs text-foreground/85 font-medium whitespace-nowrap">
             {row.original.originName}
           </span>
         ),
@@ -206,22 +238,17 @@ export function TrashTable({
       {
         accessorKey: "deletedAt",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Waktu Dihapus" />
+          <DataTableColumnHeader
+            column={column}
+            title={t("common.trash_col_deleted_at")}
+          />
         ),
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="text-muted-foreground whitespace-nowrap">
+            <div className="text-xs text-muted-foreground whitespace-nowrap">
               <div>
-                {item.deletedAt !== "—"
-                  ? new Date(item.deletedAt).toLocaleDateString("id-ID", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "—"}
+                {item.deletedAt !== "—" ? formatDate(item.deletedAt) : "—"}
               </div>
               <div className="text-[10px] text-muted-foreground/70">
                 {item.deletedBy}
@@ -233,11 +260,14 @@ export function TrashTable({
       {
         accessorKey: "daysRemaining",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Retensi" />
+          <DataTableColumnHeader
+            column={column}
+            title={t("common.trash_col_retention")}
+          />
         ),
         cell: ({ row }) => (
           <div className="whitespace-nowrap">
-            {getRetentionBadge(row.original.daysRemaining)}
+            {getRetentionBadge(row.original.daysRemaining, t)}
           </div>
         ),
       },
@@ -258,7 +288,9 @@ export function TrashTable({
               <PermissionGuard
                 permission="system.trash.manage"
                 fallback={
-                  <span className="text-[10px] text-muted-foreground italic">Read-only</span>
+                  <span className="text-[10px] text-muted-foreground italic">
+                    {t("common.trash_read_only")}
+                  </span>
                 }
               >
                 <div className="flex items-center justify-end gap-1.5">
@@ -266,16 +298,16 @@ export function TrashTable({
                     variant="outline"
                     size="xs"
                     onClick={() => onRestoreClick(item)}
-                    className="h-6 px-2 text-[11px] gap-1 hover:bg-primary/10 hover:text-primary hover:border-primary/30"
+                    className="h-6 px-2 text-[11px] gap-1 hover:bg-primary/10 hover:text-primary hover:border-primary/30 cursor-pointer"
                   >
                     <RotateCcw className="size-3" />
-                    Pulihkan
+                    {t("common.trash_btn_restore")}
                   </Button>
                   <Button
                     variant="ghost"
                     size="xs"
                     onClick={() => onDeleteClick(item)}
-                    className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 gap-1"
+                    className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
                   >
                     <Trash2 className="size-3" />
                     {t("common.delete")}
@@ -287,72 +319,28 @@ export function TrashTable({
         },
       },
     ],
-    [t, onRestoreClick, onDeleteClick]
+    [t, formatDate, onRestoreClick, onDeleteClick]
   );
 
   return (
-    <Card className="bg-card border-border shadow-xs">
-      <CardHeader className="p-4 border-b border-border/40 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <Tabs
-            value={selectedCategory}
-            onValueChange={onSelectCategory}
-            className="w-full md:w-auto"
-          >
-            <TabsList className="grid grid-cols-3 sm:grid-cols-6 h-9 bg-muted/60">
-              <TabsTrigger value="all" className="text-xs">
-                Semua ({stats.total})
-              </TabsTrigger>
-              <TabsTrigger value="organizations" className="text-xs">
-                Tenant ({stats.organizations})
-              </TabsTrigger>
-              <TabsTrigger value="projects" className="text-xs">
-                Proyek ({stats.projects})
-              </TabsTrigger>
-              <TabsTrigger value="tasks" className="text-xs">
-                Tasks ({stats.tasks})
-              </TabsTrigger>
-              <TabsTrigger value="assets" className="text-xs">
-                Aset ({stats.networkAssets})
-              </TabsTrigger>
-              <TabsTrigger value="documents" className="text-xs">
-                Dokumen ({stats.documents})
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          <div className="relative w-full md:w-64">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Cari entitas, path, ID..."
-              value={searchQuery}
-              onChange={(e) => onSearchQueryChange(e.target.value)}
-              className="pl-8 h-9 text-xs"
-            />
+    <DataTable
+      columns={columns}
+      data={items}
+      isLoading={loading}
+      density="compact"
+      stickyHeader
+      showPagination
+      pageSize={10}
+      containerClassName="border-0 rounded-none shadow-none bg-transparent"
+      emptyState={{
+        icon: (
+          <div className="p-4 rounded-full bg-muted/50 text-muted-foreground">
+            <Trash2 className="size-8" />
           </div>
-        </div>
-      </CardHeader>
-
-      <CardContent className="p-0">
-        <DataTable
-          columns={columns}
-          data={items}
-          density="compact"
-          stickyHeader
-          showPagination
-          pageSize={10}
-          containerClassName="border-0 rounded-none shadow-none bg-transparent"
-          emptyState={{
-            icon: (
-              <div className="p-4 rounded-full bg-muted/50 text-muted-foreground">
-                <Trash2 className="h-8 w-8" />
-              </div>
-            ),
-            title: t("common.trash_empty_bin"),
-            description: t("common.trash_empty_bin_desc"),
-          }}
-        />
-      </CardContent>
-    </Card>
+        ),
+        title: t("common.trash_empty_bin"),
+        description: t("common.trash_empty_bin_desc"),
+      }}
+    />
   );
 }
