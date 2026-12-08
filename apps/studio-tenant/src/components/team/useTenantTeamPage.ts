@@ -68,6 +68,8 @@ export function useTenantTeamPage() {
     string | null
   >(null);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
+  const [roleFilter, setRoleFilter] = React.useState<string>("ALL");
 
   const subView = React.useMemo(() => {
     if (pathname.includes("/team/roles")) return "roles";
@@ -90,18 +92,43 @@ export function useTenantTeamPage() {
     rolesList,
   } = useTenantTeamData({ orgSlug, subView, t: translate });
 
+  const availableRoles = React.useMemo(() => {
+    const names = new Set<string>();
+    for (const m of members) {
+      const r = m.roleDisplayName || m.roleName;
+      if (r) names.add(r);
+    }
+    return Array.from(names).sort();
+  }, [members]);
+
   const filteredMembers = React.useMemo(() => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return members.filter((m) => {
       const nameMatch = (m.fullName || m.username || "")
         .toLowerCase()
         .includes(q);
       const emailMatch = (m.email || "").toLowerCase().includes(q);
-      return nameMatch || emailMatch;
-    });
-  }, [members, searchQuery]);
+      if (q && !nameMatch && !emailMatch) return false;
 
-  const maxMembers = tier === "free" ? 1 : tier === "pro" ? 10 : 100;
+      const isActive = (m.status || "ACTIVE").toUpperCase() === "ACTIVE";
+      if (statusFilter === "ACTIVE" && !isActive) return false;
+      if (statusFilter === "INACTIVE" && isActive) return false;
+
+      const r = m.roleDisplayName || m.roleName || "";
+      if (roleFilter !== "ALL" && r !== roleFilter) return false;
+      return true;
+    });
+  }, [members, searchQuery, statusFilter, roleFilter]);
+
+  // Fix: starter tier previously fell into enterprise (100) branch
+  const maxMembers =
+    tier === "free" ? 1 : tier === "starter" ? 5 : tier === "pro" ? 10 : 100;
+
+  const refetchMembers = React.useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: ["tenant-team-members", orgSlug],
+    });
+  }, [queryClient, orgSlug]);
 
   const handleOpenInvite = () => {
     if (members.length >= maxMembers) {
@@ -158,6 +185,12 @@ export function useTenantTeamPage() {
     setEditingRole,
     deletingRole,
     setDeletingRole,
+    statusFilter,
+    setStatusFilter,
+    roleFilter,
+    setRoleFilter,
+    availableRoles,
+    refetchMembers,
     isDeletingRole,
     resendingMemberId,
     searchQuery,

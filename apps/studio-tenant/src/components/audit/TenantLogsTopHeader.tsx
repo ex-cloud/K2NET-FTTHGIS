@@ -134,9 +134,9 @@ function buildPaletteFields(scope: TenantAuditScope): FilterFieldConfig[] {
       defaultOperator: "eq",
       operatorGroups: COMMON_OPERATORS,
       quickOptions: [
-        { label: "Critical", value: "CRITICAL", colorDot: "bg-rose-500" },
-        { label: "Error", value: "ERROR", colorDot: "bg-rose-400" },
-        { label: "Warning", value: "WARN", colorDot: "bg-amber-400" },
+        { label: "Critical", value: "CRITICAL", colorDot: "bg-destructive" },
+        { label: "Error", value: "ERROR", colorDot: "bg-destructive/75" },
+        { label: "Warning", value: "WARN", colorDot: "bg-foreground/70" },
         { label: "Info", value: "INFO", colorDot: "bg-muted-foreground/40" },
       ],
     },
@@ -149,9 +149,9 @@ function buildPaletteFields(scope: TenantAuditScope): FilterFieldConfig[] {
       defaultOperator: "eq",
       operatorGroups: COMMON_OPERATORS,
       quickOptions: [
-        { label: "Success (2xx)", value: "success", colorDot: "bg-muted-foreground/40" },
-        { label: "Warning (4xx)", value: "warning", colorDot: "bg-amber-400" },
-        { label: "Error (5xx)", value: "error", colorDot: "bg-rose-400" },
+        { label: "Success (2xx)", value: "success", colorDot: "bg-primary/70" },
+        { label: "Warning (4xx)", value: "warning", colorDot: "bg-foreground/70" },
+        { label: "Error (5xx)", value: "error", colorDot: "bg-destructive" },
       ],
     },
     {
@@ -341,7 +341,7 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Export logs"
+              aria-label={t("common.export")}
               className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-border/60 rounded-md transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
@@ -355,7 +355,7 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
           >
             <div className="flex items-center gap-2 min-w-0">
               <FileSpreadsheet className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-              <span className="text-[11px] text-foreground truncate">{t("common.download_csv") || "CSV Dataset"}</span>
+              <span className="text-[11px] text-foreground truncate">{t("common.download_csv")}</span>
             </div>
             <DropdownMenuShortcut className="text-[9px] opacity-70">Alt+S</DropdownMenuShortcut>
           </DropdownMenuItem>
@@ -367,7 +367,7 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
             >
               <div className="flex items-center gap-2 min-w-0">
                 <FileCode className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                <span className="text-[11px] text-foreground truncate">JSON Telemetry</span>
+                <span className="text-[11px] text-foreground truncate">{t("observability.export_json")}</span>
               </div>
               <DropdownMenuShortcut className="text-[9px] opacity-70">Alt+E</DropdownMenuShortcut>
             </DropdownMenuItem>
@@ -377,7 +377,7 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
 
       {/* Live Stream Button */}
       <ActionTooltip
-        label={isLiveActive ? (t("observability.pause_stream") || "Pause live stream") : (t("observability.resume_stream") || "Resume live stream")}
+        label={isLiveActive ? t("observability.pause_stream") : t("observability.resume_stream")}
         shortcut="Space"
       >
         <Button
@@ -395,7 +395,9 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
           ) : (
             <Pause className="w-3 h-3 text-primary" />
           )}
-          <span className="font-medium text-xs">Live</span>
+          <span className="font-medium text-xs">
+            {isLiveActive ? t("observability.stream_live") : t("observability.stream_paused")}
+          </span>
         </Button>
       </ActionTooltip>
     </div>

@@ -14,12 +14,6 @@ import {
   Card,
   Button,
   Badge,
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
   cn,
 } from "@k2net/ui";
 import { type Project } from "../../hooks/useProjects";
@@ -264,158 +258,122 @@ function ProjectTableRowItem({
     : `${project.oltCount || 1} OLT ${t("projects.olt_online")}`;
 
   return (
-    <TableRow
+    <Card
       className={cn(
-        "text-xs border-b border-border/40 transition-colors",
-        isArchived ? "opacity-75 bg-muted/10 hover:bg-muted/20" : "hover:bg-muted/30"
+        "p-3.5 border-border/80 bg-card transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-3",
+        isArchived ? "opacity-75 bg-muted/10 border-dashed" : "hover:border-border"
       )}
     >
-      {/* Col 1: Project & Region */}
-      <TableCell className="py-2.5 px-3.5">
-        <div className="flex items-center gap-3">
-          <Link
-            to="/project/$projectId/overview"
-            params={{ projectId: project.id }}
-            className="focus:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-lg shrink-0"
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <Link
+          to="/project/$projectId/overview"
+          params={{ projectId: project.id }}
+          className="focus:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-lg shrink-0"
+        >
+          <div
+            className={cn(
+              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors cursor-pointer",
+              isArchived
+                ? "bg-muted/30 border-border/60 text-muted-foreground"
+                : "bg-muted/50 border-border/80 text-foreground hover:bg-muted"
+            )}
           >
-            <div
-              className={cn(
-                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors cursor-pointer",
-                isArchived
-                  ? "bg-muted/30 border-border/60 text-muted-foreground"
-                  : "bg-muted/50 border-border/80 text-foreground/80 hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <Box className="size-4" />
-            </div>
-          </Link>
-          <div className="min-w-0">
+            <Box className="size-4" />
+          </div>
+        </Link>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/project/$projectId/overview"
               params={{ projectId: project.id }}
-              className="focus:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded truncate block"
+              className="text-xs font-semibold text-foreground hover:underline truncate"
             >
+              {project.name}
+            </Link>
+            <Badge
+              variant="outline"
+              className={cn(
+                "text-[10px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0 h-4.5",
+                statusInfo.badgeClass
+              )}
+            >
+              {statusInfo.shortLabel}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-muted-foreground">
+            <span className="font-mono font-semibold px-1.5 py-0 rounded bg-muted/60 border border-border/60">
+              {project.code}
+            </span>
+            <span className="inline-flex items-center gap-1 truncate">
+              <MapPin className="size-3 shrink-0" />
+              {project.region || project.slug || "—"}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-foreground">
               <span
                 className={cn(
-                  "font-bold transition-colors cursor-pointer block truncate text-xs",
-                  isArchived ? "text-muted-foreground hover:text-foreground" : "text-foreground hover:text-primary"
+                  "size-1.5 rounded-full",
+                  isArchived ? "bg-muted-foreground/60" : "bg-primary"
                 )}
-              >
-                {project.name}
-              </span>
-            </Link>
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded bg-muted/60 text-muted-foreground border border-border/60">
-                {project.code}
-              </span>
-              <span className="text-[11px] text-muted-foreground flex items-center gap-1 truncate font-medium">
-                <MapPin className="size-3 text-muted-foreground/70 shrink-0" />
-                {project.region || (project.slug ? `${project.slug} Region` : "Coverage Area")}
-              </span>
-            </div>
+              />
+              {oltHealthLabel}
+            </span>
           </div>
         </div>
-      </TableCell>
+      </div>
 
-      {/* Col 2: Status */}
-      <TableCell className="py-2.5 px-3.5">
-        <Badge
-          variant="outline"
-          className={cn(
-            "text-[10px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.2",
-            statusInfo.badgeClass
-          )}
-        >
-          {statusInfo.shortLabel}
-        </Badge>
-      </TableCell>
-
-      {/* Col 3: OLT Health */}
-      <TableCell className="py-2.5 px-3.5">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "size-2 rounded-full",
-              isArchived ? "bg-muted-foreground/60" : "bg-primary"
-            )}
-          />
-          <span className="font-mono text-xs text-foreground/90 font-medium">
-            {oltHealthLabel}
+      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 shrink-0">
+        <div className="flex items-center gap-3 text-xs font-mono">
+          <span className="inline-flex items-center gap-1 text-foreground" title={t("projects.stats_total_subscribers")}>
+            <Users className="size-3.5 text-muted-foreground" />
+            {formatNumber(project.totalSubscribers || 0)}
+          </span>
+          <span className="inline-flex items-center gap-1 text-foreground" title={t("projects.stats_cable_length")}>
+            <Network className="size-3.5 text-muted-foreground" />
+            {(project.cableLengthKm || 0).toFixed(1)} km
+          </span>
+          <span className="inline-flex items-center gap-1 text-muted-foreground" title={t("gis.odc_odp_devices")}>
+            <Layers className="size-3.5" />
+            {project.odcCount || 0}/{project.odpCount || 0}
           </span>
         </div>
-      </TableCell>
 
-      {/* Col 4: Network Metrics */}
-      <TableCell className="py-2.5 px-3.5">
-        <div className="flex items-center gap-3 text-xs">
-          <div className="flex items-center gap-1.5" title={t("projects.stats_total_subscribers")}>
-            <Users className="size-3.5 text-muted-foreground" />
-            <span className="font-mono font-bold text-foreground">
-              {formatNumber(project.totalSubscribers || 0)}
-            </span>
-            <span className="text-[10px] text-muted-foreground">Plg</span>
-          </div>
-          <div className="flex items-center gap-1.5" title={t("projects.stats_cable_length")}>
-            <Network className="size-3.5 text-sky-400" />
-            <span className="font-mono font-bold text-foreground">
-              {(project.cableLengthKm || 0).toFixed(1)}
-            </span>
-            <span className="text-[10px] text-muted-foreground">Km</span>
-          </div>
-          <div className="flex items-center gap-1.5" title={t("gis.odc_odp_devices")}>
-            <Layers className="size-3.5 text-amber-400" />
-            <span className="font-mono font-bold text-foreground">
-              {project.odcCount || 0}
-            </span>
-            <span className="text-[10px] text-muted-foreground">ODC</span>
-            <span className="text-muted-foreground/60">/</span>
-            <span className="font-mono font-bold text-foreground">
-              {project.odpCount || 0}
-            </span>
-            <span className="text-[10px] text-muted-foreground">ODP</span>
-          </div>
-        </div>
-      </TableCell>
-
-      {/* Col 5: Actions */}
-      <TableCell className="py-2.5 px-3.5 text-right">
-        <div className="flex items-center justify-end gap-1.5">
+        <div className="flex items-center gap-1.5">
           {isArchived ? (
             <Button
               type="button"
               variant="outline"
-              size="xs"
+              size="sm"
               onClick={() => onUnarchiveProject?.(project.id)}
-              className="h-6 px-2 text-[11px] gap-1 font-medium border-border/80 bg-card hover:bg-accent text-primary cursor-pointer"
+              className="h-7 px-2.5 text-xs gap-1 font-medium border-border/80 bg-card hover:bg-accent text-primary cursor-pointer"
             >
-              <RotateCcw className="size-3" />
-              <span className="hidden xl:inline">{t("projects.restore_project")}</span>
+              <RotateCcw className="size-3.5" />
+              <span>{t("projects.restore_project")}</span>
             </Button>
           ) : (
             <Button
               asChild
               variant="outline"
-              size="xs"
-              className="h-6 px-2 text-[11px] gap-1 font-medium border-border/80 bg-card hover:bg-accent text-foreground cursor-pointer"
+              size="sm"
+              className="h-7 px-2.5 text-xs gap-1 font-medium border-border/80 bg-card hover:bg-accent text-foreground cursor-pointer"
             >
               <Link
                 to="/project/$projectId/infrastructure/topology"
                 params={{ projectId: project.id }}
               >
-                <Map className="size-3" />
-                <span className="hidden xl:inline">{t("projects.open_map_editor")}</span>
+                <Map className="size-3.5" />
+                <span className="hidden sm:inline">{t("projects.open_map_editor")}</span>
               </Link>
             </Button>
           )}
 
           <Button
             asChild
-            size="xs"
-            className="h-6 px-2 text-[11px] gap-1 font-medium cursor-pointer shadow-xs"
+            size="sm"
+            className="h-7 px-2.5 text-xs gap-1 font-medium cursor-pointer shadow-xs"
           >
             <Link to="/project/$projectId/overview" params={{ projectId: project.id }}>
               <span>{t("projects.open_project")}</span>
-              <ArrowRight className="size-3" />
+              <ArrowRight className="size-3.5" />
             </Link>
           </Button>
 
@@ -427,8 +385,8 @@ function ProjectTableRowItem({
             compact
           />
         </div>
-      </TableCell>
-    </TableRow>
+      </div>
+    </Card>
   );
 }
 
@@ -439,33 +397,18 @@ export function ProjectCardGrid({
   onArchiveProject,
   onUnarchiveProject,
 }: ProjectCardGridProps) {
-  const { t } = useTranslation();
-
   if (viewMode === "list") {
     return (
-      <div className="rounded-xl border border-border/60 bg-card overflow-hidden shadow-xs">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-muted/40 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border/60">
-              <TableHead className="py-2 px-3.5">{t("projects.col_project_region")}</TableHead>
-              <TableHead className="py-2 px-3.5">{t("projects.col_status")}</TableHead>
-              <TableHead className="py-2 px-3.5">{t("projects.col_olt_health")}</TableHead>
-              <TableHead className="py-2 px-3.5">{t("projects.col_network_metrics")}</TableHead>
-              <TableHead className="py-2 px-3.5 text-right">{t("projects.col_actions")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {projects.map((project) => (
-              <ProjectTableRowItem
-                key={project.id}
-                project={project}
-                onDeleteProject={onDeleteProject}
-                onArchiveProject={onArchiveProject}
-                onUnarchiveProject={onUnarchiveProject}
-              />
-            ))}
-          </TableBody>
-        </Table>
+      <div className="flex flex-col gap-2.5">
+        {projects.map((project) => (
+          <ProjectTableRowItem
+            key={project.id}
+            project={project}
+            onDeleteProject={onDeleteProject}
+            onArchiveProject={onArchiveProject}
+            onUnarchiveProject={onUnarchiveProject}
+          />
+        ))}
       </div>
     );
   }

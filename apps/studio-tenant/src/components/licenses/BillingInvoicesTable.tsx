@@ -1,16 +1,20 @@
 import * as React from "react";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
   Badge,
   Button,
+  DataTable,
+  DataTableColumnHeader,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
-import { ExternalLink, Receipt, CheckCircle, Clock, AlertTriangle, FileText, FileDown } from "lucide-react";
+import {
+  ExternalLink,
+  CheckCircle,
+  Clock,
+  AlertTriangle,
+  FileText,
+  FileDown,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { BillingInvoiceItem } from "../../hooks/useTenantLicense";
 import { generateInvoicePdf } from "../../lib/invoicePdfGenerator";
@@ -19,9 +23,15 @@ interface BillingInvoicesTableProps {
   invoices: BillingInvoiceItem[];
   isLoading: boolean;
   tenantSlug?: string;
+  flush?: boolean;
 }
 
-export function BillingInvoicesTable({ invoices, isLoading, tenantSlug }: BillingInvoicesTableProps) {
+export function BillingInvoicesTable({
+  invoices,
+  isLoading,
+  tenantSlug,
+  flush = false,
+}: BillingInvoicesTableProps) {
   const { t, formatCurrency, formatDate } = useTranslation();
 
   const handleDownloadPdf = React.useCallback(
@@ -37,169 +47,202 @@ export function BillingInvoicesTable({ invoices, isLoading, tenantSlug }: Billin
     [t, tenantSlug]
   );
 
-  const renderStatusBadge = (status: BillingInvoiceItem["status"]) => {
-    switch (status) {
-      case "PAID":
-        return (
-          <Badge
-            variant="outline"
-            className="text-[10px] font-mono gap-1 border-border/80 bg-muted/40 text-foreground"
+  const renderStatusBadge = React.useCallback(
+    (status: BillingInvoiceItem["status"]) => {
+      switch (status) {
+        case "PAID":
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono gap-1 h-5 bg-primary/10 text-primary border-primary/20"
+            >
+              <CheckCircle className="h-3 w-3" />
+              {t("billing.status_paid")}
+            </Badge>
+          );
+        case "PENDING":
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono gap-1 h-5 border-border/80 bg-muted/30 text-foreground"
+            >
+              <Clock className="h-3 w-3 text-muted-foreground" />
+              {t("common.pending")}
+            </Badge>
+          );
+        case "OVERDUE":
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono gap-1 h-5 border-destructive/40 bg-destructive/10 text-destructive"
+            >
+              <AlertTriangle className="h-3 w-3" />
+              {t("common.warning")}
+            </Badge>
+          );
+        default:
+          return (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-mono h-5 border-border/60 text-muted-foreground"
+            >
+              {status}
+            </Badge>
+          );
+      }
+    },
+    [t]
+  );
+
+  const columns = React.useMemo<ColumnDef<BillingInvoiceItem>[]>(
+    () => [
+      {
+        accessorKey: "invoiceNumber",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("license.tenant.invoice_number")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-foreground">
+            {row.original.invoiceNumber}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "description",
+        header: t("common.details"),
+        cell: ({ row }) => (
+          <span
+            className="text-xs text-muted-foreground block max-w-xs truncate"
+            title={row.original.description || undefined}
           >
-            <CheckCircle className="h-3 w-3 text-foreground" />
-            {t("common.verified")}
-          </Badge>
-        );
-      case "PENDING":
-        return (
-          <Badge
-            variant="outline"
-            className="text-[10px] font-mono gap-1 border-border/60 bg-muted/20 text-foreground/80"
-          >
-            <Clock className="h-3 w-3 text-muted-foreground" />
-            {t("common.pending")}
-          </Badge>
-        );
-      case "OVERDUE":
-        return (
-          <Badge
-            variant="outline"
-            className="text-[10px] font-mono gap-1 border-border text-foreground"
-          >
-            <AlertTriangle className="h-3 w-3 text-foreground" />
-            {t("common.warning")}
-          </Badge>
-        );
-      default:
-        return (
-          <Badge variant="outline" className="text-[10px] font-mono border-border/60 text-muted-foreground">
-            {status}
-          </Badge>
-        );
-    }
-  };
+            {row.original.description || "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "amount",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("license.tenant.invoice_amount")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-foreground">
+            {formatCurrency(row.original.amount)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("license.tenant.invoice_status")}
+          />
+        ),
+        cell: ({ row }) => renderStatusBadge(row.original.status),
+      },
+      {
+        accessorKey: "dueDate",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("license.tenant.invoice_due_date")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {row.original.dueDate ? formatDate(row.original.dueDate) : "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "paidAt",
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t("license.tenant.invoice_paid_at")}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {row.original.paidAt ? formatDate(row.original.paidAt) : "—"}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: () => <div className="text-right">{t("common.actions")}</div>,
+        enableSorting: false,
+        cell: ({ row }) => {
+          const inv = row.original;
+          const hasSafeExternalUrl = Boolean(
+            inv.externalInvoiceUrl && /^https:\/\//i.test(inv.externalInvoiceUrl)
+          );
+          return (
+            <div className="flex items-center justify-end gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => handleDownloadPdf(inv)}
+                title={t("billing.download_pdf")}
+                className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md border-border/80 hover:bg-muted/40 cursor-pointer"
+              >
+                <FileDown className="h-3 w-3" />
+                <span>{t("billing.download_pdf")}</span>
+              </Button>
+              {inv.status === "PENDING" && hasSafeExternalUrl ? (
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() =>
+                    window.open(inv.externalInvoiceUrl!, "_blank", "noopener,noreferrer")
+                  }
+                  className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md shadow-xs cursor-pointer"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>{t("license.tenant.invoice_action_pay")}</span>
+                </Button>
+              ) : hasSafeExternalUrl ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    window.open(inv.externalInvoiceUrl!, "_blank", "noopener,noreferrer")
+                  }
+                  className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md border-border/80 cursor-pointer"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>{t("license.tenant.invoice_action_view")}</span>
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    [t, formatCurrency, formatDate, renderStatusBadge, handleDownloadPdf]
+  );
 
   return (
-    <div className="rounded-lg border border-border/80 bg-card overflow-hidden shadow-2xs">
-      <div className="p-4 border-b border-border/60 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-muted/40 border border-border/60 text-foreground">
-            <Receipt className="h-4 w-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-foreground tracking-tight">
-              {t("license.tenant.invoices_title")}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {t("license.tenant.invoices_desc")}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <Table>
-        <TableHeader>
-          <TableRow className="border-border/80 bg-muted/25 hover:bg-muted/25">
-            <TableHead className="text-[11px] font-semibold text-foreground h-8">
-              {t("license.tenant.invoice_number")}
-            </TableHead>
-            <TableHead className="text-[11px] font-semibold text-foreground h-8">
-              {t("common.details")}
-            </TableHead>
-            <TableHead className="text-[11px] font-semibold text-foreground h-8">
-              {t("license.tenant.invoice_amount")}
-            </TableHead>
-            <TableHead className="text-[11px] font-semibold text-foreground h-8">
-              {t("license.tenant.invoice_status")}
-            </TableHead>
-            <TableHead className="text-[11px] font-semibold text-foreground h-8">
-              {t("license.tenant.invoice_due_date")}
-            </TableHead>
-            <TableHead className="text-[11px] font-semibold text-foreground h-8">
-              {t("license.tenant.invoice_paid_at")}
-            </TableHead>
-            <TableHead className="text-[11px] font-semibold text-foreground h-8 text-right pr-4">
-              {t("common.actions")}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {isLoading ? (
-            <TableRow>
-              <TableCell colSpan={7} className="h-32 text-center text-xs text-muted-foreground">
-                {t("common.loading")}
-              </TableCell>
-            </TableRow>
-          ) : invoices.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={7} className="h-32 text-center text-xs text-muted-foreground">
-                <div className="flex flex-col items-center justify-center gap-1">
-                  <FileText className="h-6 w-6 text-muted-foreground/40 mb-1" />
-                  <p className="font-medium text-foreground">{t("license.tenant.no_invoices")}</p>
-                </div>
-              </TableCell>
-            </TableRow>
-          ) : (
-            invoices.map((inv) => (
-              <TableRow key={inv.id} className="border-border/60 hover:bg-muted/15 transition-colors">
-                <TableCell className="py-2.5 text-xs font-mono font-medium text-foreground">
-                  {inv.invoiceNumber}
-                </TableCell>
-                <TableCell className="py-2.5 text-xs text-muted-foreground max-w-xs truncate">
-                  {inv.description || "—"}
-                </TableCell>
-                <TableCell className="py-2.5 text-xs font-mono font-semibold text-foreground">
-                  {formatCurrency(inv.amount)}
-                </TableCell>
-                <TableCell className="py-2.5 text-xs">
-                  {renderStatusBadge(inv.status)}
-                </TableCell>
-                <TableCell className="py-2.5 text-xs font-mono text-muted-foreground">
-                  {inv.dueDate ? formatDate(inv.dueDate) : "—"}
-                </TableCell>
-                <TableCell className="py-2.5 text-xs font-mono text-muted-foreground">
-                  {inv.paidAt ? formatDate(inv.paidAt) : "—"}
-                </TableCell>
-                <TableCell className="py-2.5 text-xs text-right pr-4">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() => handleDownloadPdf(inv)}
-                      title={t("billing.download_pdf")}
-                      className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md border-border/80 hover:bg-muted/40 cursor-pointer"
-                    >
-                      <FileDown className="h-3 w-3" />
-                      <span>{t("billing.download_pdf")}</span>
-                    </Button>
-
-                    {inv.status === "PENDING" && inv.externalInvoiceUrl && /^https:\/\//i.test(inv.externalInvoiceUrl) ? (
-                      <Button
-                        size="xs"
-                        variant="default"
-                        onClick={() => window.open(inv.externalInvoiceUrl!, "_blank", "noopener,noreferrer")}
-                        className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md shadow-xs bg-foreground text-background hover:bg-foreground/90 cursor-pointer"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        <span>{t("license.tenant.invoice_action_pay")}</span>
-                      </Button>
-                    ) : inv.externalInvoiceUrl && /^https:\/\//i.test(inv.externalInvoiceUrl) ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => window.open(inv.externalInvoiceUrl!, "_blank", "noopener,noreferrer")}
-                        className="h-6 px-2 text-[11px] font-medium gap-1 rounded-md border-border/80 cursor-pointer"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        <span>{t("license.tenant.invoice_action_view")}</span>
-                      </Button>
-                    ) : null}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable
+      columns={columns}
+      data={invoices}
+      isLoading={isLoading}
+      density="compact"
+      showPagination={invoices.length > 10}
+      pageSize={10}
+      containerClassName={
+        flush ? "border-0 rounded-none shadow-none bg-transparent" : undefined
+      }
+      emptyState={{
+        icon: <FileText className="h-6 w-6 text-muted-foreground/50" />,
+        title: t("license.tenant.no_invoices"),
+      }}
+    />
   );
 }

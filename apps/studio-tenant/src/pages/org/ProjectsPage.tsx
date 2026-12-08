@@ -1,28 +1,18 @@
 import * as React from "react";
+import { Box, Layers, Network, Plus, Users } from "lucide-react";
 import {
-  Plus,
-  Search,
-  Box,
-  RefreshCcw,
-  LayoutGrid,
-  List,
-  ArrowUpDown,
-  Check,
-} from "lucide-react";
-import {
-  PageLayout,
   Button,
-  Input,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   EmptyState,
-  ActionTooltip,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  cn,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  useViewMode,
 } from "@k2net/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "@k2net/i18n";
@@ -31,19 +21,22 @@ import { useTenantSubscription } from "../../hooks/useTenantSubscription";
 import { usePermissions } from "../../hooks/use-permissions";
 import { ProjectUsageWidget } from "../../components/project/ProjectUsageWidget";
 import { ProjectCardGrid } from "../../components/project/ProjectCardGrid";
+import { ProjectTableView } from "../../components/project/ProjectTableView";
 import { ProjectCreateWizard } from "../../components/project/ProjectCreateWizard";
 import { ProjectActionDialogs } from "../../components/project/ProjectActionDialogs";
 import { TenantFeatureUpgradeModal } from "../../components/system/TenantFeatureUpgradeModal";
 
 type SortOption = "updatedAt" | "subscribers" | "cableLength" | "name";
+type StatusFilter = "ALL" | "ACTIVE" | "ARCHIVED";
 
 export function ProjectsPage() {
-  const { t } = useTranslation();
+  const { t, formatNumber } = useTranslation();
   const navigate = useNavigate();
   const { canAccess } = usePermissions();
   const hasCreatePermission = canAccess("projects.create");
   const hasArchivePermission = canAccess("projects.archive");
   const hasDeletePermission = canAccess("projects.delete");
+
   const {
     projects,
     isLoading,
@@ -52,6 +45,7 @@ export function ProjectsPage() {
     archiveProject,
     unarchiveProject,
   } = useProjects();
+
   const {
     canCreateProject,
     canArchiveProject,
@@ -66,65 +60,71 @@ export function ProjectsPage() {
 
   const [createModalOpen, setCreateModalOpen] = React.useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = React.useState(false);
-  const [upgradeModalType, setUpgradeModalType] = React.useState<"active_quota" | "archive_quota" | "trial">("active_quota");
+  const [upgradeModalType, setUpgradeModalType] = React.useState<
+    "active_quota" | "archive_quota" | "trial"
+  >("active_quota");
 
-  // Action Confirmation Dialog States
   const [restoreConfirmProject, setRestoreConfirmProject] = React.useState<Project | null>(null);
   const [archiveConfirmProject, setArchiveConfirmProject] = React.useState<Project | null>(null);
   const [deleteConfirmProject, setDeleteConfirmProject] = React.useState<Project | null>(null);
   const [isProcessingAction, setIsProcessingAction] = React.useState(false);
 
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<"ALL" | "ACTIVE" | "ARCHIVED">("ALL");
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
   const [sortBy, setSortBy] = React.useState<SortOption>("updatedAt");
-  const [viewMode, setViewMode] = React.useState<"grid" | "list">("grid");
+  const [compactView, setCompactView] = React.useState(false);
 
-  const activeProjectsCount = React.useMemo(
-    () => projects.filter((p) => p.status !== "ARCHIVED").length,
-    [projects]
-  );
-  const archivedProjectsCount = React.useMemo(
-    () => projects.filter((p) => p.status === "ARCHIVED").length,
-    [projects]
-  );
+  const [viewMode, setViewMode] = useViewMode({
+    storageKey: "k2net:tenant:projects:view",
+    defaultMode: "grid",
+    allowedModes: ["grid", "list", "table"] as const,
+  });
 
-  const sortLabels: Record<SortOption, string> = {
-    updatedAt: t("projects.sort_last_modified") || "Last Modified",
-    subscribers: t("projects.sort_subscribers") || "Most Subscribers",
-    cableLength: t("projects.sort_cable_length") || "Longest Cable",
-    name: t("projects.sort_name") || "Project Name (A - Z)",
-  };
+  const stats = React.useMemo(() => {
+    let active = 0;
+    let archived = 0;
+    let subscribers = 0;
+    let cableKm = 0;
+    let odc = 0;
+    let odp = 0;
+    for (const p of projects) {
+      if (p.status === "ARCHIVED") archived += 1;
+      else active += 1;
+      subscribers += p.totalSubscribers || 0;
+      cableKm += p.cableLengthKm || 0;
+      odc += p.odcCount || 0;
+      odp += p.odpCount || 0;
+    }
+    return { active, archived, subscribers, cableKm, odc, odp };
+  }, [projects]);
 
   const filteredAndSortedProjects = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     const filtered = projects.filter((p) => {
       const matchQuery =
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()));
-
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        Boolean(p.description && p.description.toLowerCase().includes(q));
       const matchStatus =
         statusFilter === "ALL" ||
         (statusFilter === "ACTIVE" && p.status !== "ARCHIVED") ||
         (statusFilter === "ARCHIVED" && p.status === "ARCHIVED");
-
       return matchQuery && matchStatus;
     });
 
     return filtered.sort((a: Project, b: Project) => {
-      if (sortBy === "subscribers") {
-        return (b.totalSubscribers || 0) - (a.totalSubscribers || 0);
-      }
-      if (sortBy === "cableLength") {
-        return (b.cableLengthKm || 0) - (a.cableLengthKm || 0);
-      }
-      if (sortBy === "name") {
-        return a.name.localeCompare(b.name);
-      }
-      const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
-      const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
-      return timeB - timeA;
+      if (sortBy === "subscribers") return (b.totalSubscribers || 0) - (a.totalSubscribers || 0);
+      if (sortBy === "cableLength") return (b.cableLengthKm || 0) - (a.cableLengthKm || 0);
+      if (sortBy === "name") return a.name.localeCompare(b.name);
+      return (
+        new Date(b.updatedAt || b.createdAt || 0).getTime() -
+        new Date(a.updatedAt || a.createdAt || 0).getTime()
+      );
     });
   }, [projects, searchQuery, statusFilter, sortBy]);
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "ALL" || sortBy !== "updatedAt";
 
   const handleOpenCreateProject = () => {
     if (isTrialExpired || status === "TRIAL_EXPIRED") {
@@ -141,15 +141,14 @@ export function ProjectsPage() {
   };
 
   const handleRequestRestore = (id: string) => {
-    const targetProject = projects.find((p) => p.id === id);
-    if (!targetProject) return;
-
+    const target = projects.find((p) => p.id === id);
+    if (!target) return;
     if (!canCreateProject) {
       setUpgradeModalType("active_quota");
       setUpgradeModalOpen(true);
       return;
     }
-    setRestoreConfirmProject(targetProject);
+    setRestoreConfirmProject(target);
   };
 
   const handleConfirmRestore = async () => {
@@ -173,15 +172,14 @@ export function ProjectsPage() {
   };
 
   const handleRequestArchive = (id: string) => {
-    const targetProject = projects.find((p) => p.id === id);
-    if (!targetProject) return;
-
+    const target = projects.find((p) => p.id === id);
+    if (!target) return;
     if (!canArchiveProject) {
       setUpgradeModalType("archive_quota");
       setUpgradeModalOpen(true);
       return;
     }
-    setArchiveConfirmProject(targetProject);
+    setArchiveConfirmProject(target);
   };
 
   const handleConfirmArchive = async () => {
@@ -198,12 +196,11 @@ export function ProjectsPage() {
   };
 
   const handleRequestDelete = (id: string) => {
-    const targetProject = projects.find((p) => p.id === id);
-    if (!targetProject) return;
-    setDeleteConfirmProject(targetProject);
+    const target = projects.find((p) => p.id === id);
+    if (target) setDeleteConfirmProject(target);
   };
 
-  const handleConfirmDelete = async (_reason?: string, _notes?: string) => {
+  const handleConfirmDelete = async () => {
     if (!deleteConfirmProject) return;
     setIsProcessingAction(true);
     try {
@@ -214,195 +211,165 @@ export function ProjectsPage() {
     }
   };
 
+  const createActionButton = hasCreatePermission ? (
+    <Button
+      size="sm"
+      onClick={handleOpenCreateProject}
+      className="h-7 px-2.5 text-xs font-medium gap-1.5 shadow-xs cursor-pointer"
+    >
+      <Plus className="size-3.5" />
+      <span>{t("gis.create_project")}</span>
+    </Button>
+  ) : undefined;
+
   return (
-    <PageLayout variant="dashboard">
-      <div className="space-y-6">
-        {/* Main 2-Column Responsive Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column (Wider): Toolbar + Project List/Grid */}
-          <div className="lg:col-span-8 xl:col-span-8 2xl:col-span-9 space-y-4">
-            {/* Toolbar */}
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-              {/* Left: Search + Status Filter */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 min-w-0">
-                <div className="relative w-full sm:w-56 shrink-0">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-                  <Input
-                    type="text"
-                    placeholder={t("gis.search_projects")}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="h-7 pl-8 text-xs bg-muted/20 border-border/80"
-                  />
-                </div>
-
-                <Tabs
+    <>
+      <EnterpriseCommandCenterShell
+        icon={<Box className="h-5 w-5" />}
+        title={t("projects.project_list_label")}
+        description={t("projects.overview_subtitle")}
+        compactView={compactView}
+        metaChips={[
+          { label: t("projects.tab_active"), count: stats.active },
+          { label: t("projects.tab_archived"), count: stats.archived, variant: "muted" },
+          { label: t("projects.project_capacity"), count: `${usedProjects}/${maxProjects}`, variant: "muted" },
+        ]}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("projects.active_project")}
+              icon={<Box className="size-3.5" />}
+              value={isLoading ? "..." : stats.active}
+              subValue={`${usedProjects}/${maxProjects}`}
+              description={`${tier.toUpperCase()} · ${stats.archived} ${t("projects.tab_archived")}`}
+            />
+            <RichKpiCard
+              title={t("projects.stats_total_subscribers")}
+              icon={<Users className="size-3.5" />}
+              value={isLoading ? "..." : formatNumber(stats.subscribers)}
+              description={t("projects.unit_subscribers")}
+            />
+            <RichKpiCard
+              title={t("projects.stats_cable_length")}
+              icon={<Network className="size-3.5" />}
+              value={isLoading ? "..." : `${stats.cableKm.toFixed(1)} km`}
+              description={t("projects.unit_km_cable")}
+            />
+            <RichKpiCard
+              title={t("gis.odc_odp_devices")}
+              icon={<Layers className="size-3.5" />}
+              value={isLoading ? "..." : `${stats.odc} / ${stats.odp}`}
+              description={`${t("projects.stats_odc_count")} / ${t("projects.stats_odp_count")}`}
+            />
+          </EnterpriseKpiGrid>
+        }
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={t("gis.search_projects")}
+            clearSearchLabel={t("common.clear_search")}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={() => {
+              setSearchQuery("");
+              setStatusFilter("ALL");
+              setSortBy("updatedAt");
+            }}
+            resetLabel={t("common.reset")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((v) => !v)}
+            compactViewLabel={compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            viewModes={["grid", "list", "table"] as const}
+            onRefresh={() => void refetch()}
+            isRefreshing={isLoading}
+            refreshLabel={t("gis.refresh_projects")}
+            filters={
+              <>
+                <Select
                   value={statusFilter}
-                  onValueChange={(val) => setStatusFilter(val as "ALL" | "ACTIVE" | "ARCHIVED")}
-                  className="w-full sm:w-auto overflow-x-auto custom-scrollbar"
+                  onValueChange={(val) => setStatusFilter(val as StatusFilter)}
                 >
-                  <TabsList size="sm" className="border border-border/60 bg-muted/60 shrink-0">
-                    <TabsTrigger value="ALL">
-                      {t("projects.tab_all")} ({projects.length})
-                    </TabsTrigger>
-                    <TabsTrigger value="ACTIVE">
-                      {t("projects.tab_active")} ({activeProjectsCount})
-                    </TabsTrigger>
-                    <TabsTrigger value="ARCHIVED">
-                      {t("projects.tab_archived")} ({archivedProjectsCount})
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              </div>
+                  <SelectTrigger className="h-7 text-xs w-[135px] bg-card border-border/80">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border-border text-foreground text-xs">
+                    <SelectItem value="ALL">{t("projects.tab_all")} ({projects.length})</SelectItem>
+                    <SelectItem value="ACTIVE">{t("projects.tab_active")} ({stats.active})</SelectItem>
+                    <SelectItem value="ARCHIVED">{t("projects.tab_archived")} ({stats.archived})</SelectItem>
+                  </SelectContent>
+                </Select>
 
-              {/* Right: Dropdown Sort + Refresh + View Mode Toggle + Plus Button */}
-              <div className="flex items-center gap-1.5 shrink-0 self-end md:self-auto flex-wrap">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2.5 text-xs font-medium gap-1.5 border-border/80 bg-card hover:bg-accent text-foreground cursor-pointer"
-                    >
-                      <ArrowUpDown className="size-3.5 text-muted-foreground" />
-                      <span className="hidden sm:inline text-muted-foreground">
-                        {t("projects.sort_by") || "Sort"}:
-                      </span>
-                      <span className="text-foreground">{sortLabels[sortBy]}</span>
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52 text-xs">
-                    {(Object.keys(sortLabels) as SortOption[]).map((option) => (
-                      <DropdownMenuItem
-                        key={option}
-                        onClick={() => setSortBy(option)}
-                        className="flex items-center justify-between cursor-pointer"
-                      >
-                        <span>{sortLabels[option]}</span>
-                        {sortBy === option && <Check className="size-3.5 text-foreground" />}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <ActionTooltip label={t("gis.refresh_projects")} shortcut="R" side="bottom">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refetch()}
-                    className="h-7 w-7 p-0 border-border/80 bg-card hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                    aria-label={t("gis.refresh_projects")}
-                  >
-                    <RefreshCcw className="size-3.5" />
-                  </Button>
-                </ActionTooltip>
-
-                <div className="flex items-center rounded-md border border-border/80 bg-card p-0.5">
-                  <ActionTooltip label={t("gis.grid_view")} side="bottom">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("grid")}
-                      className={cn(
-                        "p-1 rounded-sm text-muted-foreground hover:text-foreground transition-all cursor-pointer",
-                        viewMode === "grid"
-                          ? "bg-secondary text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                      aria-label={t("gis.grid_view")}
-                    >
-                      <LayoutGrid className="size-3.5" />
-                    </button>
-                  </ActionTooltip>
-                  <ActionTooltip label={t("gis.list_view")} side="bottom">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("list")}
-                      className={cn(
-                        "p-1 rounded-sm text-muted-foreground hover:text-foreground transition-all cursor-pointer",
-                        viewMode === "list"
-                          ? "bg-secondary text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                      aria-label={t("gis.list_view")}
-                    >
-                      <List className="size-3.5" />
-                    </button>
-                  </ActionTooltip>
-                </div>
-
-                {hasCreatePermission && (
-                  <ActionTooltip label={t("gis.create_project")} shortcut="N" side="bottom">
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={handleOpenCreateProject}
-                      className="h-7 px-2.5 text-xs font-medium gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Plus className="size-3.5" />
-                      <span className="hidden sm:inline">{t("gis.create_project")}</span>
-                    </Button>
-                  </ActionTooltip>
-                )}
-              </div>
-            </div>
-
-            {/* Projects Grid/List or Standard Empty State */}
-            {isLoading ? (
-              <div className="flex h-48 w-full items-center justify-center">
-                <div className="flex flex-col items-center gap-2">
-                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                  <span className="text-xs font-mono text-muted-foreground">
-                    {t("gis.loading_projects")}
-                  </span>
-                </div>
-              </div>
-            ) : filteredAndSortedProjects.length > 0 ? (
-              <ProjectCardGrid
-                projects={filteredAndSortedProjects}
-                viewMode={viewMode}
-                onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
-                onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
-                onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
-              />
-            ) : (
-              <EmptyState
-                icon={<Box className="size-6 text-muted-foreground/80" />}
-                title={t("gis.no_projects_found")}
-                description={
-                  searchQuery
-                    ? t("gis.no_projects_search_desc")
-                    : t("gis.no_projects_empty_desc")
-                }
-                action={
-                  hasCreatePermission ? (
-                    <Button
-                      size="sm"
-                      onClick={handleOpenCreateProject}
-                      className="h-7 px-2.5 text-xs font-medium gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Plus className="size-3.5" />
-                      {t("gis.create_new_project")}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            )}
-          </div>
-
-          {/* Right Column: Quota Usage List Widget */}
-          <div className="lg:col-span-4 xl:col-span-4 2xl:col-span-3">
+                <Select value={sortBy} onValueChange={(val) => setSortBy(val as SortOption)}>
+                  <SelectTrigger className="h-7 text-xs w-[165px] bg-card border-border/80">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border-border text-foreground text-xs">
+                    <SelectItem value="updatedAt">{t("projects.sort_last_modified")}</SelectItem>
+                    <SelectItem value="subscribers">{t("projects.sort_subscribers")}</SelectItem>
+                    <SelectItem value="cableLength">{t("projects.sort_cable_length")}</SelectItem>
+                    <SelectItem value="name">{t("projects.sort_name")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            }
+            primaryAction={createActionButton}
+          />
+        }
+        footer={
+          <div className="p-4 border-t border-border/60 bg-muted/10">
             <ProjectUsageWidget projects={projects} />
           </div>
-        </div>
-      </div>
+        }
+      >
+        {viewMode === "table" ? (
+          <ProjectTableView
+            projects={filteredAndSortedProjects}
+            isLoading={isLoading}
+            emptyDescription={
+              searchQuery ? t("gis.no_projects_search_desc") : t("gis.no_projects_empty_desc")
+            }
+            emptyAction={createActionButton}
+            onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
+            onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
+            onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
+          />
+        ) : isLoading ? (
+          <div className="flex h-48 w-full items-center justify-center">
+            <div className="flex flex-col items-center gap-2">
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              <span className="text-xs font-mono text-muted-foreground">
+                {t("gis.loading_projects")}
+              </span>
+            </div>
+          </div>
+        ) : filteredAndSortedProjects.length > 0 ? (
+          <div className="p-4">
+            <ProjectCardGrid
+              projects={filteredAndSortedProjects}
+              viewMode={viewMode}
+              onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
+              onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
+              onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
+            />
+          </div>
+        ) : (
+          <div className="p-6">
+            <EmptyState
+              icon={<Box className="size-6 text-muted-foreground/80" />}
+              title={t("gis.no_projects_found")}
+              description={
+                searchQuery ? t("gis.no_projects_search_desc") : t("gis.no_projects_empty_desc")
+              }
+              action={createActionButton}
+            />
+          </div>
+        )}
+      </EnterpriseCommandCenterShell>
 
-      {/* Create Project Wizard Modal */}
-      <ProjectCreateWizard
-        open={createModalOpen}
-        onOpenChange={setCreateModalOpen}
-      />
+      <ProjectCreateWizard open={createModalOpen} onOpenChange={setCreateModalOpen} />
 
-      {/* Action Confirmation Dialogs (Restore / Archive / Delete) */}
       <ProjectActionDialogs
         restoreProject={restoreConfirmProject}
         archiveProject={archiveConfirmProject}
@@ -416,7 +383,6 @@ export function ProjectsPage() {
         onConfirmDelete={handleConfirmDelete}
       />
 
-      {/* Upgrade Quota Limit & Trial Paused Modal */}
       <TenantFeatureUpgradeModal
         open={upgradeModalOpen}
         onOpenChange={setUpgradeModalOpen}
@@ -444,6 +410,6 @@ export function ProjectsPage() {
         }
         onUpgradeClick={() => navigate({ to: "/billing" })}
       />
-    </PageLayout>
+    </>
   );
 }

@@ -213,5 +213,12 @@
   "sessions_empty_title": "Tidak Ada Sesi Aktif",
   "sessions_empty_desc": "Saat ini tidak ada sesi aktif Keycloak yang cocok dengan filter.",
   "sessions_platform_realm": "Platform Inti (ftth-realm)",
-  "sessions_read_only_tooltip": "Akses Read-Only: Memerlukan izin system.security.manage"
+  "sessions_read_only_tooltip": "Akses Read-Only: Memerlukan izin system.security.manage",
+  "team_kpi_quota_sub": "Alokasi kursi anggota workspace",
+  "team_kpi_active_sub": "Akun terverifikasi & aktif",
+  "team_kpi_pending_sub": "Menunggu verifikasi email atau nonaktif",
+  "team_kpi_roles_sub": "Kebijakan RBAC tenant tersedia",
+  "team_filter_all_statuses": "Semua Status",
+  "team_filter_all_roles": "Semua Peran",
+  "team_empty_cards": "Tidak ada anggota tim yang cocok dengan filter saat ini."
 }

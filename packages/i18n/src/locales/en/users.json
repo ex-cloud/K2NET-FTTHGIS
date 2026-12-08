@@ -213,5 +213,12 @@
   "sessions_empty_title": "No Active Sessions Found",
   "sessions_empty_desc": "There are currently no matching active Keycloak user sessions.",
   "sessions_platform_realm": "Platform Core (ftth-realm)",
-  "sessions_read_only_tooltip": "Read-Only Access: Requires system.security.manage permission"
+  "sessions_read_only_tooltip": "Read-Only Access: Requires system.security.manage permission",
+  "team_kpi_quota_sub": "Workspace member seat allocation",
+  "team_kpi_active_sub": "Verified & enabled accounts",
+  "team_kpi_pending_sub": "Awaiting email verification or disabled",
+  "team_kpi_roles_sub": "Available tenant RBAC policies",
+  "team_filter_all_statuses": "All Statuses",
+  "team_filter_all_roles": "All Roles",
+  "team_empty_cards": "No team members match the current filter."
 }

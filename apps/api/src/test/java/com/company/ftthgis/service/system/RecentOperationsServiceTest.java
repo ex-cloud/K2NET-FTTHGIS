@@ -1,12 +1,14 @@
 package com.company.ftthgis.service.system;
 
 import com.company.ftthgis.api.system.dto.RecentOperationsDto;
+import com.company.ftthgis.config.RedisConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
@@ -162,5 +164,42 @@ class RecentOperationsServiceTest {
         assertThat(recentOperationsService.resolveHttpMethod("CREATE_ORGANIZATION", "{}")).isEqualTo("POST");
         assertThat(recentOperationsService.resolveHttpMethod("UPDATE_PROFILE", "{}")).isEqualTo("PUT");
         assertThat(recentOperationsService.resolveHttpMethod("VIEW_DASHBOARD", "{}")).isEqualTo("GET");
+    }
+
+    @Test
+    @DisplayName("Redis Typed Serialization — RecentOperationsDto round-trips cleanly without LinkedHashMap ClassCastException")
+    void testRedisRoundTripSerialization() {
+        Jackson2JsonRedisSerializer<RecentOperationsDto> serializer =
+                new Jackson2JsonRedisSerializer<>(RedisConfig.createCacheObjectMapper(), RecentOperationsDto.class);
+
+        RecentOperationsDto original = RecentOperationsDto.builder()
+                .organizations(List.of(RecentOperationsDto.OrganizationItem.builder()
+                        .id("org-1")
+                        .name("K2NET FTTH GIS")
+                        .slug("ops")
+                        .planTier("ENTERPRISE")
+                        .status("ACTIVE")
+                        .createdAt(LocalDateTime.of(2026, 12, 8, 5, 0, 0))
+                        .isTrial(false)
+                        .build()))
+                .securityAudits(List.of())
+                .backgroundJobs(List.of())
+                .systemAlerts(List.of())
+                .billingEvents(List.of())
+                .summaryCounts(RecentOperationsDto.SummaryCounts.builder()
+                        .totalOrganizationsCount(1)
+                        .activeAlertsCount(0)
+                        .build())
+                .build();
+
+        byte[] payload = serializer.serialize(original);
+        RecentOperationsDto deserialized = serializer.deserialize(payload);
+
+        assertThat(deserialized).isInstanceOf(RecentOperationsDto.class);
+        assertThat(deserialized.getOrganizations()).hasSize(1);
+        assertThat(deserialized.getOrganizations().get(0).getSlug()).isEqualTo("ops");
+        assertThat(deserialized.getOrganizations().get(0).getCreatedAt())
+                .isEqualTo(LocalDateTime.of(2026, 12, 8, 5, 0, 0));
+        assertThat(deserialized.getSummaryCounts().getTotalOrganizationsCount()).isEqualTo(1);
     }
 }

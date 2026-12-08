@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +52,7 @@ public class RecentOperationsService {
      *
      * @return DTO lengkap gabungan operasi terkini dengan summary counts
      */
+    @Cacheable(value = "recent_operations_stream", key = "'global_v2'", unless = "#result == null")
     @Transactional(readOnly = true)
     public RecentOperationsDto getRecentOperations() {
         log.info("Fetching unified recent operations & activity stream...");

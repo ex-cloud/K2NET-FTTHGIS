@@ -4,7 +4,6 @@ import com.company.ftthgis.api.system.dto.RecentOperationsDto;
 import com.company.ftthgis.service.system.RecentOperationsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,11 +32,11 @@ public class RecentOperationsController {
 
     /**
      * Mengambil snapshot terpadu stream operasi sistem terkini.
+     * Caching dikelola di {@link RecentOperationsService#getRecentOperations()} dengan typed DTO serializer.
      *
      * @return {@link ResponseEntity} membungkus {@link RecentOperationsDto}
      */
     @GetMapping
-    @Cacheable(value = "recent_operations_stream", key = "'global'", unless = "#result == null")
     public ResponseEntity<RecentOperationsDto> getRecentOperations() {
         log.info("API Request: getRecentOperations called");
         RecentOperationsDto response = recentOperationsService.getRecentOperations();

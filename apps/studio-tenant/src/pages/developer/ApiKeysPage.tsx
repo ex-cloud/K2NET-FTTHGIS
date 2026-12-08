@@ -2,14 +2,14 @@ import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  AlertTriangle,
   Ban,
+  CheckCircle2,
   Clock,
   Key,
   Network,
   Plus,
-  RefreshCw,
   RotateCw,
-  Search,
   ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,11 +17,6 @@ import { useTranslation } from "@k2net/i18n";
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   DataTable,
   DataTableColumnHeader,
   Dialog,
@@ -30,7 +25,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Input,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -43,6 +46,7 @@ import {
 } from "../../components/developer/CreateApiKeyModal";
 import { ShowApiKeySecretModal } from "../../components/developer/ShowApiKeySecretModal";
 import { RevokeApiKeyDialog } from "../../components/developer/RevokeApiKeyDialog";
+import { DeveloperNavTabs } from "../../components/developer/DeveloperNavTabs";
 
 export interface ApiKeyItem {
   id: string;
@@ -257,6 +261,9 @@ export const ApiKeysPage: React.FC = () => {
   const orgSlug = rawSlug && rawSlug !== "__invalid_reserved__" ? rawSlug : "";
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "EXPIRING" | "INACTIVE">("ALL");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | "SERVICE_ACCOUNT" | "PAT">("ALL");
+  const [compactView, setCompactView] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createdSecretKey, setCreatedSecretKey] = useState<ApiKeyItem | null>(null);
   const [keyToRotate, setKeyToRotate] = useState<ApiKeyItem | null>(null);
@@ -311,10 +318,31 @@ export const ApiKeysPage: React.FC = () => {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const stats = useMemo(() => {
+    let active = 0;
+    let expiring = 0;
+    let inactive = 0;
+    for (const item of keys) {
+      const expired = isKeyExpired(item);
+      if (!item.isActive || expired) inactive += 1;
+      else {
+        active += 1;
+        if (item.expiringSoon) expiring += 1;
+      }
+    }
+    return { active, expiring, inactive };
+  }, [keys]);
+
   const filteredKeys = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return keys;
     return keys.filter((item) => {
+      const expired = isKeyExpired(item);
+      const isActiveKey = item.isActive && !expired;
+      if (statusFilter === "ACTIVE" && !isActiveKey) return false;
+      if (statusFilter === "EXPIRING" && !(isActiveKey && item.expiringSoon)) return false;
+      if (statusFilter === "INACTIVE" && isActiveKey) return false;
+      if (typeFilter !== "ALL" && (item.tokenType || "SERVICE_ACCOUNT") !== typeFilter) return false;
+      if (!q) return true;
       const scopeMatch = (item.scopes || []).some((s) => s.toLowerCase().includes(q));
       return (
         item.name.toLowerCase().includes(q) ||
@@ -323,7 +351,10 @@ export const ApiKeysPage: React.FC = () => {
         scopeMatch
       );
     });
-  }, [keys, searchQuery]);
+  }, [keys, searchQuery, statusFilter, typeFilter]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || statusFilter !== "ALL" || typeFilter !== "ALL";
 
   const columns = useMemo(
     () =>
@@ -338,67 +369,142 @@ export const ApiKeysPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-base font-semibold">
-                {t("settings.developer.api_keys_title")}
-              </CardTitle>
-              <Badge variant="outline" className="gap-1 text-[10px]">
-                <ShieldCheck className="size-3 text-primary" />
-                {t("settings.developer.gateway_enforced_badge")}
-              </Badge>
+    <>
+      <EnterpriseCommandCenterShell
+        icon={<Key className="h-5 w-5" />}
+        title={t("settings.developer.api_keys_title")}
+        description={t("settings.developer.api_keys_subtitle")}
+        compactView={compactView}
+        badge={
+          <Badge variant="outline" className="gap-1 text-[10px] font-mono">
+            <ShieldCheck className="size-3 text-primary" />
+            {t("settings.developer.gateway_enforced_badge")}
+          </Badge>
+        }
+        metaChips={[
+          { label: t("settings.developer.kpi_active_keys"), count: stats.active },
+          { label: t("settings.developer.kpi_total_keys"), count: keys.length, variant: "muted" },
+        ]}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("settings.developer.kpi_total_keys")}
+              icon={<Key className="size-3.5" />}
+              value={isLoading ? "..." : keys.length}
+              description={t("settings.developer.kpi_total_keys_sub")}
+            />
+            <RichKpiCard
+              title={t("settings.developer.kpi_active_keys")}
+              icon={<CheckCircle2 className="size-3.5" />}
+              value={isLoading ? "..." : stats.active}
+              description={t("settings.developer.kpi_active_keys_sub")}
+            />
+            <RichKpiCard
+              title={t("settings.developer.kpi_expiring_keys")}
+              icon={<AlertTriangle className="size-3.5" />}
+              value={isLoading ? "..." : stats.expiring}
+              description={t("settings.developer.kpi_expiring_keys_sub")}
+            />
+            <RichKpiCard
+              title={t("settings.developer.kpi_inactive_keys")}
+              icon={<Ban className="size-3.5" />}
+              value={isLoading ? "..." : stats.inactive}
+              description={t("settings.developer.kpi_inactive_keys_sub")}
+            />
+          </EnterpriseKpiGrid>
+        }
+        toolbar={
+          <div className="flex flex-col gap-2.5 w-full">
+            <div className="flex items-center justify-between gap-2">
+              <DeveloperNavTabs active="api-keys" />
             </div>
-            <CardDescription className="text-xs">
-              {t("settings.developer.api_keys_subtitle")}
-            </CardDescription>
+            <EnterpriseToolbar
+              searchValue={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder={t("settings.developer.search_placeholder")}
+              clearSearchLabel={t("common.clear_search")}
+              hasActiveFilters={hasActiveFilters}
+              onResetFilters={() => {
+                setSearchQuery("");
+                setStatusFilter("ALL");
+                setTypeFilter("ALL");
+              }}
+              resetLabel={t("common.reset")}
+              compactView={compactView}
+              onToggleCompactView={() => setCompactView((v) => !v)}
+              compactViewLabel={
+                compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+              }
+              onRefresh={() => void refetch()}
+              isRefreshing={isFetching}
+              refreshLabel={t("common.refresh")}
+              filters={
+                <>
+                  <Select
+                    value={statusFilter}
+                    onValueChange={(v) =>
+                      setStatusFilter(v as "ALL" | "ACTIVE" | "EXPIRING" | "INACTIVE")
+                    }
+                  >
+                    <SelectTrigger className="h-7 text-xs w-[140px] bg-card border-border/80">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover border-border text-foreground text-xs">
+                      <SelectItem value="ALL">{t("settings.developer.filter_all_statuses")}</SelectItem>
+                      <SelectItem value="ACTIVE">{t("settings.developer.status_active")}</SelectItem>
+                      <SelectItem value="EXPIRING">{t("settings.developer.kpi_expiring_keys")}</SelectItem>
+                      <SelectItem value="INACTIVE">{t("settings.developer.kpi_inactive_keys")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={typeFilter}
+                    onValueChange={(v) =>
+                      setTypeFilter(v as "ALL" | "SERVICE_ACCOUNT" | "PAT")
+                    }
+                  >
+                    <SelectTrigger className="h-7 text-xs w-[145px] bg-card border-border/80">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover border-border text-foreground text-xs">
+                      <SelectItem value="ALL">{t("settings.developer.filter_all_types")}</SelectItem>
+                      <SelectItem value="SERVICE_ACCOUNT">
+                        {t("settings.developer.type_service_account")}
+                      </SelectItem>
+                      <SelectItem value="PAT">{t("settings.developer.type_pat")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              }
+              primaryAction={
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setIsCreateOpen(true)}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  <span>{t("settings.developer.create_key_btn")}</span>
+                </Button>
+              }
+            />
           </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
-              <RefreshCw className={`mr-1.5 size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-              {t("common.refresh")}
-            </Button>
-            <Button type="button" size="sm" onClick={() => setIsCreateOpen(true)}>
-              <Plus className="mr-1.5 size-3.5" />
-              {t("settings.developer.create_key_btn")}
-            </Button>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
-              <Input
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={t("settings.developer.search_placeholder")}
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {t("settings.developer.showing_keys", { shown: filteredKeys.length, total: keys.length })} ·{" "}
-              {t("settings.developer.total_keys")}: {keys.length}
-            </div>
-          </div>
-
-          <DataTable
-            columns={columns}
-            data={filteredKeys}
-            isLoading={isLoading}
-            density="compact"
-            showPagination
-            pageSize={10}
-            emptyState={{
-              icon: <Key className="size-5 text-muted-foreground" />,
-              title: t("settings.developer.empty_keys"),
-              description: t("settings.developer.empty_desc"),
-            }}
-          />
-        </CardContent>
-      </Card>
+        }
+      >
+        <DataTable
+          columns={columns}
+          data={filteredKeys}
+          isLoading={isLoading}
+          density="compact"
+          showPagination
+          pageSize={10}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          emptyState={{
+            icon: <Key className="size-5 text-muted-foreground" />,
+            title: t("settings.developer.empty_keys"),
+            description: t("settings.developer.empty_desc"),
+          }}
+        />
+      </EnterpriseCommandCenterShell>
 
       <CreateApiKeyModal
         isOpen={isCreateOpen}
@@ -445,6 +551,6 @@ export const ApiKeysPage: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 };
