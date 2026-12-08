@@ -74,9 +74,7 @@ export default function AiTemplatesPage() {
         }
         metaChips={[
           {
-            label: t("ai.templates_count_badge", {
-              count: KNOWLEDGE_TEMPLATES.length,
-            }),
+            label: t("ai.sop_template_catalog"),
             count: KNOWLEDGE_TEMPLATES.length,
           },
           {

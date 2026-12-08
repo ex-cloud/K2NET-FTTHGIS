@@ -128,7 +128,7 @@ export default function AiPromptsPage() {
                 >
                   {PROMPT_CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.label}
+                      {c.id === "ALL" ? t("common.all") : c.label}
                     </option>
                   ))}
                 </select>

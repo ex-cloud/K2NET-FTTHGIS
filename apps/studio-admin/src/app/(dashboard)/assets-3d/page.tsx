@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useUIStore, type LoginHeroFigureId } from "@/store/ui-store";
+import { useSystemSettings } from "@/hooks/useSystemSettings";
 
 export default function Assets3DPage() {
   const { t } = useTranslation();
@@ -40,6 +41,7 @@ export default function Assets3DPage() {
     (state) => state.setActiveLoginHeroId
   );
 
+  const { settings, updateSettings } = useSystemSettings();
   const [previewKey, setPreviewKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState("ALL");
@@ -51,17 +53,19 @@ export default function Assets3DPage() {
     allowedModes: ["grid", "table"] as const,
   });
 
-  // Sync with global API on mount
+  // Sync with live PostgreSQL system_settings (GET /api/v1/system/settings)
   useEffect(() => {
-    fetch("/api/system/login-hero")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.activeHeroId && data.activeHeroId !== activeLoginHeroId) {
-          setActiveLoginHeroId(data.activeHeroId as LoginHeroFigureId);
-        }
-      })
-      .catch(() => {});
-  }, [activeLoginHeroId, setActiveLoginHeroId]);
+    const remoteHeroId = settings.find(
+      (s) => s.key === "active_login_hero_id"
+    )?.value;
+    if (
+      remoteHeroId &&
+      remoteHeroId !== activeLoginHeroId &&
+      ISOMETRIC_FIGURES_LIST.some((fig) => fig.id === remoteHeroId)
+    ) {
+      setActiveLoginHeroId(remoteHeroId as LoginHeroFigureId);
+    }
+  }, [settings, activeLoginHeroId, setActiveLoginHeroId]);
 
   const handleSetLoginHero = useCallback(
     async (id: string, title: string) => {
@@ -91,14 +95,11 @@ export default function Assets3DPage() {
         // Ignored: Cookies might be restricted
       }
 
+      // Persist to PostgreSQL via live Spring Boot SystemSettingController
       try {
-        await fetch("/api/system/login-hero", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: heroId }),
-        });
+        await updateSettings({ active_login_hero_id: heroId });
       } catch {
-        // Ignored: Server sync is best-effort fallback
+        // Best-effort fallback if user has read-only system.settings permission
       }
 
       window.dispatchEvent(new Event("storage"));
@@ -107,7 +108,7 @@ export default function Assets3DPage() {
         description: t("ai.assets3d_toast_updated_desc"),
       });
     },
-    [setActiveLoginHeroId, t]
+    [setActiveLoginHeroId, updateSettings, t]
   );
 
   const tags = useMemo(
