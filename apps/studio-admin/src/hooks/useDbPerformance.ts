@@ -1,7 +1,15 @@
-
-
 import { useSession } from "@/lib/auth-compat";
 import { useState, useEffect, useCallback, useRef } from "react";
+
+export type QuerySortBy =
+  | "total_time"
+  | "mean_time"
+  | "max_time"
+  | "calls"
+  | "rows"
+  | "cache_hit_rate";
+
+export type QueryPreset = "all" | "slow" | "low_cache";
 
 export interface SlowQuery {
   query: string;
@@ -14,73 +22,77 @@ export interface SlowQuery {
   role: string;
   cacheHitRate: number;
   totalTimePercent?: number;
+  category?: string;
 }
 
 export interface SpatialIndex {
   tableName: string;
   indexName: string;
+  method: string;
   indexDef: string;
-  status: string;
+  scans: number;
+  tuplesRead: number;
+  sizeBytes: number;
   size: string;
+  status: string;
 }
 
 export interface DbPerfStats {
   slowQueriesCount: number;
+  totalStatements: number;
   cacheHitRate: number;
   avgRowsPerCall: number;
+  availableRoles: string[];
+  extensionAvailable: boolean;
 }
 
 const DEFAULT_STATS: DbPerfStats = {
   slowQueriesCount: 0,
+  totalStatements: 0,
   cacheHitRate: 100.0,
   avgRowsPerCall: 0.0,
+  availableRoles: [],
+  extensionAvailable: true,
 };
 
-const NON_DASHBOARD_PATTERNS = [
-  "pg_stat_statements",
-  "pg_timezone_names",
-  "pg_is_in_recovery",
-  "pg_indexes",
-  "pg_roles",
-  "pg_catalog",
-  "information_schema",
-  "show transaction_read_only",
-  "alter role",
-  "pgbouncer",
-  "discard all",
-  "deallocate",
-];
+interface SlowQueryFilterParams {
+  limit: number;
+  offset: number;
+  searchQuery: string;
+  sortBy: QuerySortBy;
+  includeSystem: boolean;
+  selectedRoles: string[];
+  minTotalTime: number | null;
+  preset: QueryPreset;
+  sourceFilter: "dashboard" | "nondashboard" | "";
+}
 
-const NON_DASHBOARD_PREFIXES = ["begin", "commit", "rollback", "set "];
+function buildSlowQueriesUrl(f: SlowQueryFilterParams): string {
+  const params = new URLSearchParams({
+    limit: String(f.limit),
+    offset: String(f.offset),
+    search: f.searchQuery.trim(),
+    sort: f.sortBy,
+    includeSystem: String(f.includeSystem),
+  });
+  if (f.selectedRoles.length > 0) params.set("role", f.selectedRoles.join(","));
+  if (f.minTotalTime !== null && f.minTotalTime > 0) {
+    params.set("minTotalTime", String(f.minTotalTime));
+  }
+  if (f.preset === "slow") params.set("minMeanTime", "50");
+  if (f.preset === "low_cache") params.set("maxCacheHitRate", "99");
+  if (f.sourceFilter) params.set("source", f.sourceFilter);
+  return `/api/v1/system/db-performance/slow-queries?${params.toString()}`;
+}
 
-const DASHBOARD_TABLE_PATTERNS = [
-  "projects",
-  "nodes",
-  "edges",
-  "customers",
-  "audit",
-  "organization",
-  "users",
-  "roles",
-  "permission",
-  "settings",
-  "members",
-  "olt",
-  "splice",
-  "payment",
-  "notification",
-  "get_mvt_data",
-  "fn_truncate_cache",
-];
-
-// Helper to classify dashboard vs non-dashboard queries
-const isDashboardQuery = (queryText: string): boolean => {
-  const q = queryText.toLowerCase().trim();
-  if (q === "select 1") return false;
-  if (NON_DASHBOARD_PREFIXES.some((prefix) => q.startsWith(prefix))) return false;
-  if (NON_DASHBOARD_PATTERNS.some((pattern) => q.includes(pattern))) return false;
-  return DASHBOARD_TABLE_PATTERNS.some((pattern) => q.includes(pattern));
-};
+function normalizeStats(raw: Partial<DbPerfStats> | null | undefined): DbPerfStats {
+  return {
+    ...DEFAULT_STATS,
+    ...raw,
+    availableRoles: Array.isArray(raw?.availableRoles) ? raw.availableRoles : [],
+    extensionAvailable: raw?.extensionAvailable ?? true,
+  };
+}
 
 export function useDbPerformance() {
   const { data: session } = useSession();
@@ -91,21 +103,20 @@ export function useDbPerformance() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Pagination & Filters States
+  // Server-side pagination & filter state
   const [hasMore, setHasMore] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState("total_time");
-  const [roleFilter, setRoleFilter] = useState("");
+  const [sortBy, setSortBy] = useState<QuerySortBy>("total_time");
   const [minTotalTime, setMinTotalTime] = useState<number | null>(null);
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [sourceFilter, setSourceFilter] = useState<"dashboard" | "nondashboard" | "">("");
+  const [preset, setPreset] = useState<QueryPreset>("all");
+  const [includeSystem, setIncludeSystem] = useState(false);
   const limit = 20;
 
   const mounted = useRef(true);
   const offsetRef = useRef(0);
   const loadingMoreRef = useRef(false);
-
-  // Skip initial run of the filter-change effect (mount fires initial load separately)
   const isFilterEffectMounted = useRef(false);
 
   const fetchData = useCallback(
@@ -128,43 +139,48 @@ export function useDbPerformance() {
         const headers = { Authorization: `Bearer ${session.accessToken}` };
         const currentOffset = offsetRef.current;
 
-        const minTimeParam =
-          minTotalTime !== null ? `&minTotalTime=${minTotalTime}` : "";
-        const slowQueriesUrl = `/api/v1/system/db-performance/slow-queries?limit=${limit}&offset=${currentOffset}&search=${encodeURIComponent(searchQuery)}&sort=${sortBy}&role=${roleFilter}${minTimeParam}`;
+        const slowQueriesUrl = buildSlowQueriesUrl({
+          limit,
+          offset: currentOffset,
+          searchQuery,
+          sortBy,
+          includeSystem,
+          selectedRoles,
+          minTotalTime,
+          preset,
+          sourceFilter,
+        });
 
-        // Concurrently fetch queries, indexes, and summary stats
+        const opts = { headers, cache: "no-store" as RequestCache };
         const [queriesRes, indexesRes, statsRes] = await Promise.all([
-          fetch(slowQueriesUrl, { headers, cache: "no-store" }),
-          fetch("/api/v1/system/db-performance/spatial-indexes", {
-            headers,
-            cache: "no-store",
-          }),
-          fetch("/api/v1/system/db-performance/stats", {
-            headers,
-            cache: "no-store",
-          }),
+          fetch(slowQueriesUrl, opts),
+          fetch("/api/v1/system/db-performance/spatial-indexes", opts),
+          fetch("/api/v1/system/db-performance/stats", opts),
         ]);
 
         if (!queriesRes.ok || !indexesRes.ok || !statsRes.ok) {
           throw new Error("Failed to fetch database performance metrics");
         }
 
-        const queriesData = await queriesRes.json();
-        const indexesData = await indexesRes.json();
-        const statsData = await statsRes.json();
+        const [queriesData, indexesData, statsData] = await Promise.all([
+          queriesRes.json(),
+          indexesRes.json(),
+          statsRes.json(),
+        ]);
 
         if (mounted.current) {
+          const normalizedQueries = Array.isArray(queriesData) ? queriesData : [];
           if (resetList) {
-            setSlowQueries(queriesData);
-            offsetRef.current = queriesData.length;
+            setSlowQueries(normalizedQueries);
+            offsetRef.current = normalizedQueries.length;
           } else {
-            setSlowQueries((prev) => [...prev, ...queriesData]);
-            offsetRef.current += queriesData.length;
+            setSlowQueries((prev) => [...prev, ...normalizedQueries]);
+            offsetRef.current += normalizedQueries.length;
           }
 
-          setHasMore(queriesData.length === limit);
-          setSpatialIndexes(indexesData);
-          setStats(statsData);
+          setHasMore(normalizedQueries.length === limit);
+          setSpatialIndexes(Array.isArray(indexesData) ? indexesData : []);
+          setStats(normalizeStats(statsData));
           setError(null);
         }
       } catch (err) {
@@ -181,30 +197,33 @@ export function useDbPerformance() {
         }
       }
     },
-    [session?.accessToken, searchQuery, sortBy, roleFilter, minTotalTime]
+    [
+      session?.accessToken,
+      searchQuery,
+      sortBy,
+      selectedRoles,
+      minTotalTime,
+      preset,
+      includeSystem,
+      sourceFilter,
+    ]
   );
 
-  // Always-current ref to the latest fetchData — avoids stale closure issues
   const fetchDataRef = useRef(fetchData);
 
   useEffect(() => {
     fetchDataRef.current = fetchData;
   }, [fetchData]);
 
-  // Infinite scroll fetch
   const fetchMore = useCallback(async () => {
     if (loading || loadingMore || !hasMore) return;
     await fetchData(false);
   }, [fetchData, loading, loadingMore, hasMore]);
 
-  // Stable refresh: never recreated, always calls the latest fetchData via ref.
-  // This prevents the double-fetch bug where both the mount-effect and the
-  // filter-effect used to fire on every filter change.
   const refresh = useCallback(() => {
     fetchDataRef.current(true);
   }, []);
 
-  // Reset pg_stat_statements AND all UI filter states so the page is clean.
   const resetPerformanceStats = useCallback(async () => {
     if (!session?.accessToken) return false;
     try {
@@ -214,23 +233,18 @@ export function useDbPerformance() {
         cache: "no-store",
       });
       if (res.ok) {
-        // 1. Reset all server-side filter states (clears filter chips in UI)
         setSearchQuery("");
         setSortBy("total_time");
-        setRoleFilter("");
         setMinTotalTime(null);
         setSelectedRoles([]);
         setSourceFilter("");
-        // 2. Clear local data immediately so UI shows 0 queries right away
+        setPreset("all");
+        setIncludeSystem(false);
         setSlowQueries([]);
         setStats(DEFAULT_STATS);
         offsetRef.current = 0;
         setHasMore(false);
         setError(null);
-        // Note: fetchData is NOT called here intentionally.
-        // page.tsx will call refresh() via setTimeout after React processes
-        // the state updates above, ensuring the new (empty) filter values
-        // are used in the outgoing request.
         return true;
       }
       return false;
@@ -240,23 +254,18 @@ export function useDbPerformance() {
     }
   }, [session?.accessToken]);
 
-  // ─── Effects ────────────────────────────────────────────────────────────────
-
-  // Initial data load — fires once on mount and again if the auth token changes.
   useEffect(() => {
     if (session?.accessToken) {
       fetchDataRef.current(true);
     }
   }, [session?.accessToken]);
 
-  // Clean up on unmount
   useEffect(() => {
     return () => {
       mounted.current = false;
     };
   }, []);
 
-  // Filter / sort change → refresh (skip the first/mount run to avoid double-fetch).
   useEffect(() => {
     if (!isFilterEffectMounted.current) {
       isFilterEffectMounted.current = true;
@@ -265,23 +274,20 @@ export function useDbPerformance() {
     if (session?.accessToken) {
       refresh();
     }
-  }, [searchQuery, sortBy, roleFilter, minTotalTime, session?.accessToken, refresh]);
-
-  // Client-side filter by role selection and source selection
-  const filteredSlowQueries = slowQueries.filter((q) => {
-    if (selectedRoles.length > 0 && !selectedRoles.includes(q.role))
-      return false;
-    if (sourceFilter) {
-      const isDash = isDashboardQuery(q.query);
-      if (sourceFilter === "dashboard" && !isDash) return false;
-      if (sourceFilter === "nondashboard" && isDash) return false;
-    }
-    return true;
-  });
+  }, [
+    searchQuery,
+    sortBy,
+    selectedRoles,
+    minTotalTime,
+    preset,
+    includeSystem,
+    sourceFilter,
+    session?.accessToken,
+    refresh,
+  ]);
 
   return {
-    slowQueries: filteredSlowQueries,
-    rawSlowQueries: slowQueries,
+    slowQueries,
     spatialIndexes,
     stats,
     loading,
@@ -292,14 +298,16 @@ export function useDbPerformance() {
     setSearchQuery,
     sortBy,
     setSortBy,
-    roleFilter,
-    setRoleFilter,
     minTotalTime,
     setMinTotalTime,
     selectedRoles,
     setSelectedRoles,
     sourceFilter,
     setSourceFilter,
+    preset,
+    setPreset,
+    includeSystem,
+    setIncludeSystem,
     fetchMore,
     refresh,
     resetPerformanceStats,

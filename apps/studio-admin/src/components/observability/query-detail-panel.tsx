@@ -299,9 +299,11 @@ export function QueryDetailPanel({ selectedQuery, onClose }: QueryDetailPanelPro
                     }
                   />
                   <MetadataRow
-                    label="Application"
+                    label="Category"
                     value={
-                      <span className="text-muted-foreground">n/a</span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-muted text-foreground border border-border text-[10px] font-mono font-medium">
+                        {selectedQuery.category ?? "CORE_API"}
+                      </span>
                     }
                   />
                 </div>

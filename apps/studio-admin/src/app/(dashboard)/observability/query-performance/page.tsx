@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   AlertCircle,
   RefreshCw,
@@ -14,20 +14,28 @@ import {
   Button,
   EnterpriseCommandCenterShell,
   EnterpriseKpiGrid,
-  EnterpriseToolbar,
   RichKpiCard,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
+import { Link } from "@/lib/navigation-compat";
 import { useDbPerformance, type SlowQuery } from "@/hooks/useDbPerformance";
 import { QueryPerformanceTable } from "@/components/observability/query-performance-table";
 import { SpatialIndexTable } from "@/components/observability/spatial-index-table";
+import {
+  SpatialIndexToolbar,
+  useSpatialIndexFilters,
+} from "@/components/observability/spatial-index-toolbar";
 import { QueryDetailPanel } from "@/components/observability/query-detail-panel";
 import { ResetConfirmModal } from "@/components/observability/reset-confirm-modal";
 import { QueryPerformanceBanner } from "@/components/observability/query-performance-banner";
-import { QueryPerformanceToolbar } from "@/components/observability/query-performance-toolbar";
+import {
+  QueryPerformanceToolbar,
+  QueryPresetBar,
+} from "@/components/observability/query-performance-toolbar";
 
 export default function QueryPerformancePage() {
   const { t } = useTranslation();
+  const perf = useDbPerformance();
   const {
     slowQueries,
     spatialIndexes,
@@ -36,20 +44,12 @@ export default function QueryPerformancePage() {
     loadingMore,
     hasMore,
     error,
-    searchQuery,
-    setSearchQuery,
-    sortBy,
-    setSortBy,
-    minTotalTime,
-    setMinTotalTime,
-    selectedRoles,
-    setSelectedRoles,
-    sourceFilter,
-    setSourceFilter,
     fetchMore,
     refresh,
     resetPerformanceStats,
-  } = useDbPerformance();
+  } = perf;
+
+  const spatialFilters = useSpatialIndexFilters(spatialIndexes);
 
   const [activeTab, setActiveTab] = useState<"queries" | "indexes">("queries");
   const [compactView, setCompactView] = useState(false);
@@ -61,11 +61,13 @@ export default function QueryPerformancePage() {
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const handleCopy = (text: string, idx: number) => {
+  const handleCopy = useCallback((text: string, idx: number) => {
     navigator.clipboard.writeText(text);
     setCopiedIdx(idx);
     setTimeout(() => setCopiedIdx(null), 2000);
-  };
+  }, []);
+
+  const toggleCompactView = useCallback(() => setCompactView((v) => !v), []);
 
   const handleResetReport = async () => {
     const success = await resetPerformanceStats();
@@ -104,6 +106,8 @@ export default function QueryPerformancePage() {
     };
   }, [fetchMore, hasMore, loadingMore, loading, activeTab, slowQueries.length]);
 
+  const activeIndexCount = spatialIndexes.filter((idx) => idx.status === "ACTIVE").length;
+
   return (
     <>
       <EnterpriseCommandCenterShell
@@ -112,13 +116,13 @@ export default function QueryPerformancePage() {
         description={t("observability.query_perf_subtitle")}
         compactView={compactView}
         badge={
-          error ? (
+          error || !stats.extensionAvailable ? (
             <Badge
               variant="outline"
-              className="text-[10px] font-mono border-amber-500/40 text-amber-500 bg-amber-500/10 gap-1"
+              className="text-[10px] font-mono border-destructive/40 text-destructive bg-destructive/10 gap-1"
             >
               <AlertCircle className="size-3" />
-              {error}
+              {error ?? t("observability.query_perf_extension_missing")}
             </Badge>
           ) : undefined
         }
@@ -129,14 +133,10 @@ export default function QueryPerformancePage() {
             asChild
             className="h-7 px-2.5 text-xs font-medium gap-1.5"
           >
-            <a
-              href="https://supabase.com/docs/guides/platform/performance"
-              target="_blank"
-              rel="noreferrer"
-            >
+            <Link href="/ai/templates">
               <FileText className="size-3.5" />
               {t("observability.query_perf_docs_btn")}
-            </a>
+            </Link>
           </Button>
         }
         metaChips={[
@@ -149,8 +149,8 @@ export default function QueryPerformancePage() {
             count: `${stats.cacheHitRate.toFixed(2)}%`,
           },
           {
-            label: t("observability.query_perf_kpi_rows"),
-            count: stats.avgRowsPerCall.toFixed(1),
+            label: t("observability.query_perf_kpi_indexes"),
+            count: spatialIndexes.length,
             variant: "muted",
           },
         ]}
@@ -160,6 +160,9 @@ export default function QueryPerformancePage() {
               title={t("observability.query_perf_kpi_slow")}
               icon={<Gauge className="size-3.5" />}
               value={loading ? "..." : stats.slowQueriesCount}
+              subValue={t("observability.query_perf_kpi_statements_sub", {
+                total: stats.totalStatements,
+              })}
               description={t("observability.query_perf_kpi_slow_sub")}
             />
             <RichKpiCard
@@ -178,13 +181,15 @@ export default function QueryPerformancePage() {
               title={t("observability.query_perf_kpi_indexes")}
               icon={<Layers className="size-3.5" />}
               value={loading ? "..." : spatialIndexes.length}
+              subValue={`${activeIndexCount} ACTIVE`}
               description={t("observability.query_perf_kpi_indexes_sub")}
+              onClick={() => setActiveTab("indexes")}
             />
           </EnterpriseKpiGrid>
         }
         toolbar={
           <div className="flex flex-col gap-2.5 w-full">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center rounded-md border border-border/80 bg-card p-0.5 shrink-0">
                 <button
                   type="button"
@@ -206,53 +211,63 @@ export default function QueryPerformancePage() {
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {t("observability.query_perf_tab_indexes")} (
-                  {spatialIndexes.length})
+                  {t("observability.query_perf_tab_indexes")} ({spatialIndexes.length})
                 </button>
               </div>
+
+              {activeTab === "queries" && (
+                <QueryPresetBar
+                  preset={perf.preset}
+                  setPreset={perf.setPreset}
+                  includeSystem={perf.includeSystem}
+                  setIncludeSystem={perf.setIncludeSystem}
+                />
+              )}
             </div>
 
             {activeTab === "queries" ? (
               <QueryPerformanceToolbar
-                searchQuery={searchQuery}
-                setSearchQuery={setSearchQuery}
-                sortBy={sortBy}
-                setSortBy={setSortBy}
-                minTotalTime={minTotalTime}
-                setMinTotalTime={setMinTotalTime}
-                selectedRoles={selectedRoles}
-                setSelectedRoles={setSelectedRoles}
-                sourceFilter={sourceFilter}
-                setSourceFilter={setSourceFilter}
+                searchQuery={perf.searchQuery}
+                setSearchQuery={perf.setSearchQuery}
+                sortBy={perf.sortBy}
+                setSortBy={perf.setSortBy}
+                minTotalTime={perf.minTotalTime}
+                setMinTotalTime={perf.setMinTotalTime}
+                selectedRoles={perf.selectedRoles}
+                setSelectedRoles={perf.setSelectedRoles}
+                availableRoles={stats.availableRoles}
+                sourceFilter={perf.sourceFilter}
+                setSourceFilter={perf.setSourceFilter}
+                preset={perf.preset}
+                setPreset={perf.setPreset}
+                includeSystem={perf.includeSystem}
+                setIncludeSystem={perf.setIncludeSystem}
                 compactView={compactView}
-                onToggleCompactView={() => setCompactView((v) => !v)}
+                onToggleCompactView={toggleCompactView}
                 loading={loading}
                 refresh={refresh}
                 onOpenResetModal={() => setResetConfirmOpen(true)}
                 slowQueries={slowQueries}
               />
             ) : (
-              <EnterpriseToolbar
+              <SpatialIndexToolbar
+                filters={spatialFilters}
                 compactView={compactView}
-                onToggleCompactView={() => setCompactView((v) => !v)}
-                compactViewLabel={
-                  compactView
-                    ? t("common.show_kpi_strip")
-                    : t("common.hide_kpi_strip")
-                }
-                onRefresh={refresh}
-                isRefreshing={loading}
-                refreshLabel={t("observability.query_perf_refresh")}
+                onToggleCompactView={toggleCompactView}
+                loading={loading}
+                refresh={refresh}
               />
             )}
           </div>
         }
         footer={
-          <QueryPerformanceBanner
-            show={showFooterBanner}
-            onClose={() => setShowFooterBanner(false)}
-            onOpenResetModal={() => setResetConfirmOpen(true)}
-          />
+          activeTab === "queries" ? (
+            <QueryPerformanceBanner
+              show={showFooterBanner}
+              onClose={() => setShowFooterBanner(false)}
+              onOpenResetModal={() => setResetConfirmOpen(true)}
+            />
+          ) : undefined
         }
       >
         {activeTab === "queries" ? (
@@ -285,9 +300,10 @@ export default function QueryPerformancePage() {
             </div>
           </div>
         ) : (
-          <div className="p-4">
-            <SpatialIndexTable spatialIndexes={spatialIndexes} />
-          </div>
+          <SpatialIndexTable
+            spatialIndexes={spatialFilters.filtered}
+            loading={loading}
+          />
         )}
       </EnterpriseCommandCenterShell>
 

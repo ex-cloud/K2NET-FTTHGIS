@@ -1,5 +1,3 @@
-
-
 import * as React from "react";
 import { usePathname, useSearchParams, Link } from "@/lib/navigation-compat";
 import {
@@ -354,7 +352,9 @@ function SidebarNavItem({
   const { t } = useTranslation();
   const isActive = isSidebarItemActive(item.url, pathname, searchParams);
   const Icon = ICON_MAP[item.icon] || FileText;
-  const isB2BLink = item.url.includes("scope=TENANT_TO_PLATFORM") || item.url.startsWith("/support");
+  const isB2BLink =
+    item.url.includes("scope=TENANT_TO_PLATFORM") ||
+    item.url === "/support/tickets";
   const orgBadgeCount = getOrgBadgeCount(item.url, orgCounts);
   const licenseBadge = getLicenseBadge(item.url, licenseOverview);
   const packageBadge = getPackageBadge(item.url, packageOverview);

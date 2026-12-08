@@ -27,30 +27,28 @@ class DatabaseObservabilityServiceTest {
     private DatabaseObservabilityService databaseObservabilityService;
 
     @Test
-    @DisplayName("getSlowQueries returns fallback slow queries when extension missing")
-    void testGetSlowQueriesFallback() {
+    @DisplayName("getSlowQueries returns empty list (no simulated mock data) when pg_stat_statements is missing")
+    void testGetSlowQueriesWhenExtensionMissing() {
         when(jdbcTemplate.query(contains("pg_extension"), any(RowMapper.class))).thenReturn(List.of());
 
         List<Map<String, Object>> queries = databaseObservabilityService.getSlowQueries(10, 0, "", "total_time", "", null);
         assertNotNull(queries);
-        assertFalse(queries.isEmpty());
-        for (Map<String, Object> q : queries) {
-            assertTrue(q.containsKey("query"));
-            assertTrue(q.containsKey("totalTimeMs"));
-            assertTrue(q.containsKey("calls"));
-        }
+        assertTrue(queries.isEmpty());
     }
 
     @Test
-    @DisplayName("getDbStats returns cache hit rate and slow query counts")
-    void testGetDbStats() {
+    @DisplayName("getDbStats returns honest zeroed stats with extensionAvailable=false when extension missing")
+    void testGetDbStatsWhenExtensionMissing() {
         when(jdbcTemplate.query(contains("pg_extension"), any(RowMapper.class))).thenReturn(List.of());
 
         Map<String, Object> stats = databaseObservabilityService.getDbStats();
         assertNotNull(stats);
-        assertTrue(stats.containsKey("slowQueriesCount"));
-        assertTrue(stats.containsKey("cacheHitRate"));
-        assertTrue(stats.containsKey("avgRowsPerCall"));
+        assertEquals(0, stats.get("slowQueriesCount"));
+        assertEquals(0, stats.get("totalStatements"));
+        assertEquals(100.0, stats.get("cacheHitRate"));
+        assertEquals(0.0, stats.get("avgRowsPerCall"));
+        assertEquals(false, stats.get("extensionAvailable"));
+        assertEquals(List.of(), stats.get("availableRoles"));
     }
 
     @Test
@@ -65,15 +63,39 @@ class DatabaseObservabilityServiceTest {
     }
 
     @Test
-    @DisplayName("getSpatialIndexes returns active spatial indexes with size")
-    void testGetSpatialIndexes() {
-        when(jdbcTemplate.query(contains("pg_indexes"), any(RowMapper.class))).thenReturn(List.of());
+    @DisplayName("getSpatialIndexes queries pg_index catalog safely and returns real rows without mock fallback")
+    void testGetSpatialIndexesQueriesCatalog() {
+        List<Map<String, Object>> mockCatalogRows = List.of(
+                Map.of(
+                        "tableName", "network_nodes",
+                        "indexName", "idx_network_nodes_geom_gist",
+                        "method", "GIST",
+                        "indexDef", "CREATE INDEX idx_network_nodes_geom_gist ON public.network_nodes USING gist (geom)",
+                        "scans", 4L,
+                        "tuplesRead", 75L,
+                        "sizeBytes", 8192L,
+                        "size", "8192 bytes",
+                        "status", "ACTIVE"
+                )
+        );
+        when(jdbcTemplate.query(contains("FROM pg_index ix"), any(RowMapper.class))).thenReturn(mockCatalogRows);
 
         List<Map<String, Object>> indexes = databaseObservabilityService.getSpatialIndexes();
         assertNotNull(indexes);
-        assertFalse(indexes.isEmpty());
-        assertEquals("projects", indexes.get(0).get("tableName"));
+        assertEquals(1, indexes.size());
+        assertEquals("network_nodes", indexes.get(0).get("tableName"));
+        assertEquals("GIST", indexes.get(0).get("method"));
         assertEquals("ACTIVE", indexes.get(0).get("status"));
+    }
+
+    @Test
+    @DisplayName("getSpatialIndexes returns empty list on empty catalog (never fake map_tiles)")
+    void testGetSpatialIndexesNoMockFallback() {
+        when(jdbcTemplate.query(contains("FROM pg_index ix"), any(RowMapper.class))).thenReturn(List.of());
+
+        List<Map<String, Object>> indexes = databaseObservabilityService.getSpatialIndexes();
+        assertNotNull(indexes);
+        assertTrue(indexes.isEmpty());
     }
 
     @Test

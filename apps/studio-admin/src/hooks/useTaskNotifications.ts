@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useSession } from "@/lib/auth-compat";
 import { getBackendBaseUrl } from "@/lib/api-config";
+import { httpClient } from "@/lib/httpClient";
 import { toast } from "sonner";
 import { useTaskStore } from "@/store/task-store";
 import { useRouter } from "@/lib/navigation-compat";
@@ -50,6 +51,34 @@ export function useTaskNotifications() {
   const reconnectCountRef = useRef<number>(0);
   const isConnectingRef = useRef<boolean>(false);
   const maxReconnects = 5;
+
+  // ── Hydrate initial unread B2B ticket count immediately on login/mount ────
+  useEffect(() => {
+    const token = session?.accessToken;
+    if (!token) return;
+    let cancelled = false;
+
+    const hydrateUnreadB2B = async () => {
+      try {
+        const res = await httpClient(
+          `${getBackendBaseUrl()}/tasks/summary?scope=TENANT_TO_PLATFORM`,
+          { token }
+        );
+        if (!res.ok || cancelled) return;
+        const data: { totalOpen?: number } = await res.json();
+        if (!cancelled && typeof data.totalOpen === "number") {
+          useTaskStore.getState().setUnreadCount(data.totalOpen);
+        }
+      } catch {
+        // Non-fatal: SSE listener still tracks incoming tickets
+      }
+    };
+
+    hydrateUnreadB2B();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.accessToken]);
 
   // ── Main effect: open SSE when token arrives, close on unmount/token change ──
   useEffect(() => {

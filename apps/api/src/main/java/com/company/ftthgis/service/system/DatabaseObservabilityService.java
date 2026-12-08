@@ -12,128 +12,227 @@ import java.util.*;
 /**
  * Encapsulates PostgreSQL database performance monitoring, pg_stat_statements query analysis,
  * spatial index inspection, database file sizing, and connection state statistics.
+ *
+ * Strictly returns live PostgreSQL telemetry with zero simulated/mock fallback data.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class DatabaseObservabilityService {
 
+    private static final String SYSTEM_QUERY_EXCLUSION_SQL =
+            "AND q.query NOT ILIKE '%pg_stat_statements%' " +
+            "AND q.query NOT ILIKE '%pg_stat_user_indexes%' " +
+            "AND q.query NOT ILIKE '%pg_stat_user_tables%' " +
+            "AND q.query NOT ILIKE '%pg_statio_user_tables%' " +
+            "AND q.query NOT ILIKE '%pg_stat_activity%' " +
+            "AND q.query NOT ILIKE '%pg_index%' " +
+            "AND q.query NOT ILIKE '%pg_timezone_names%' " +
+            "AND q.query NOT ILIKE '%pg_database_size%' " +
+            "AND q.query NOT ILIKE '%pg_ls_waldir%' " +
+            "AND q.query NOT ILIKE '%pg_extension%' " +
+            "AND q.query NOT ILIKE '%information_schema%' " +
+            "AND LOWER(TRIM(q.query)) NOT IN ('begin', 'commit', 'rollback', 'select 1', 'discard all', 'deallocate all') ";
+
+    private static final String SYSTEM_ONLY_FILTER_SQL =
+            "AND (q.query ILIKE '%pg_stat%' " +
+            "OR q.query ILIKE '%pg_catalog%' " +
+            "OR q.query ILIKE '%pg_index%' " +
+            "OR q.query ILIKE '%pg_class%' " +
+            "OR q.query ILIKE '%pg_roles%' " +
+            "OR q.query ILIKE '%information_schema%' " +
+            "OR LOWER(TRIM(q.query)) IN ('begin', 'commit', 'rollback', 'select 1', 'discard all', 'deallocate all')) ";
+
     private final JdbcTemplate jdbcTemplate;
 
     /**
-     * Retrieves slow query execution metrics from pg_stat_statements with fallback simulation.
+     * Backwards-compatible overload preserving existing signature.
      */
-    public List<Map<String, Object>> getSlowQueries(int limit, int offset, String search, String sort, String role, Double minTotalTime) {
+    public List<Map<String, Object>> getSlowQueries(
+            int limit,
+            int offset,
+            String search,
+            String sort,
+            String role,
+            Double minTotalTime
+    ) {
+        return getSlowQueries(limit, offset, search, sort, role, minTotalTime, null, null, false, "");
+    }
+
+    /**
+     * Retrieves live query execution metrics from pg_stat_statements.
+     * Excludes profiler self-polling queries by default unless includeSystem=true.
+     */
+    public List<Map<String, Object>> getSlowQueries(
+            int limit,
+            int offset,
+            String search,
+            String sort,
+            String role,
+            Double minTotalTime,
+            Double minMeanTime,
+            Double maxCacheHitRate,
+            boolean includeSystem,
+            String source
+    ) {
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        int safeOffset = Math.max(0, offset);
         List<Map<String, Object>> slowQueries = new ArrayList<>();
+
         try {
-            String checkQuery = "SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'";
-            List<Integer> extensionExists = jdbcTemplate.query(checkQuery, (rs, rowNum) -> rs.getInt(1));
-
-            if (!extensionExists.isEmpty()) {
-                Double totalGlobalTimeVal = jdbcTemplate.queryForObject(
-                        "SELECT COALESCE(SUM(total_exec_time), 0.0) FROM pg_stat_statements", Double.class);
-                final double totalGlobalTime = (totalGlobalTimeVal == null || totalGlobalTimeVal == 0.0) ? 1.0 : totalGlobalTimeVal;
-
-                List<Object> params = new ArrayList<>();
-                StringBuilder sql = new StringBuilder("SELECT q.query, q.calls, q.total_exec_time as total_time, " +
-                        "q.mean_exec_time as mean_time, q.min_exec_time as min_time, q.max_exec_time as max_time, " +
-                        "q.rows, COALESCE(r.rolname, 'postgres') as role, " +
-                        "CASE WHEN (q.shared_blks_hit + q.shared_blks_read) > 0 " +
-                        "THEN ROUND(100.0 * q.shared_blks_hit / (q.shared_blks_hit + q.shared_blks_read), 2) " +
-                        "ELSE 100.0 END as cache_hit_rate " +
-                        "FROM pg_stat_statements q " +
-                        "LEFT JOIN pg_roles r ON q.userid = r.oid " +
-                        "WHERE 1=1 ");
-
-                if (search != null && !search.trim().isEmpty()) {
-                    sql.append("AND q.query ILIKE ? ");
-                    params.add("%" + search.trim() + "%");
-                }
-                if (role != null && !role.trim().isEmpty()) {
-                    sql.append("AND r.rolname = ? ");
-                    params.add(role.trim());
-                }
-                if (minTotalTime != null && minTotalTime > 0) {
-                    sql.append("AND q.total_exec_time >= ? ");
-                    params.add(minTotalTime);
-                }
-
-                String sortColumn = "q.total_exec_time";
-                if ("calls".equalsIgnoreCase(sort)) sortColumn = "q.calls";
-                else if ("mean_time".equalsIgnoreCase(sort)) sortColumn = "q.mean_exec_time";
-                else if ("max_time".equalsIgnoreCase(sort)) sortColumn = "q.max_exec_time";
-                else if ("min_time".equalsIgnoreCase(sort)) sortColumn = "q.min_exec_time";
-                else if ("rows".equalsIgnoreCase(sort)) sortColumn = "q.rows";
-                else if ("cache_hit_rate".equalsIgnoreCase(sort)) sortColumn = "cache_hit_rate";
-
-                sql.append("ORDER BY ").append(sortColumn).append(" DESC ");
-                sql.append("LIMIT ? OFFSET ?");
-                params.add(limit);
-                params.add(offset);
-
-                slowQueries = jdbcTemplate.query(sql.toString(), params.toArray(), (rs, rowNum) -> {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("query", rs.getString("query"));
-                    map.put("calls", rs.getLong("calls"));
-                    double totalTime = rs.getDouble("total_time");
-                    map.put("totalTimeMs", totalTime);
-                    map.put("meanTimeMs", rs.getDouble("mean_time"));
-                    map.put("minTimeMs", rs.getDouble("min_time"));
-                    map.put("maxTimeMs", rs.getDouble("max_time"));
-                    map.put("rows", rs.getLong("rows"));
-                    map.put("role", rs.getString("role"));
-                    map.put("cacheHitRate", rs.getDouble("cache_hit_rate"));
-
-                    double percent = (totalTime / totalGlobalTime) * 100.0;
-                    map.put("totalTimePercent", Math.round(percent * 100.0) / 100.0);
-                    return map;
-                });
-            } else {
-                log.info("pg_stat_statements extension is not installed. Loading fallback simulated slow queries.");
-                slowQueries = getFallbackSlowQueries(limit, offset, search, sort, role);
+            if (!isPgStatStatementsInstalled()) {
+                log.warn("pg_stat_statements extension is not installed; returning empty query telemetry.");
+                return slowQueries;
             }
+
+            boolean filterSystemOut = !includeSystem && !"nondashboard".equalsIgnoreCase(source) && !"system".equalsIgnoreCase(source);
+            String baseScopeWhere = filterSystemOut ? "WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL : "WHERE 1=1 ";
+
+            Double totalGlobalTimeVal = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(q.total_exec_time), 0.0) FROM pg_stat_statements q " + baseScopeWhere,
+                    Double.class
+            );
+            final double totalGlobalTime = (totalGlobalTimeVal == null || totalGlobalTimeVal <= 0.0) ? 1.0 : totalGlobalTimeVal;
+
+            List<Object> params = new ArrayList<>();
+            StringBuilder sql = new StringBuilder(
+                    "SELECT q.query, q.calls, q.total_exec_time AS total_time, " +
+                    "q.mean_exec_time AS mean_time, q.min_exec_time AS min_time, q.max_exec_time AS max_time, " +
+                    "q.rows, COALESCE(r.rolname, 'postgres') AS role, " +
+                    "CASE WHEN (q.shared_blks_hit + q.shared_blks_read) > 0 " +
+                    "THEN ROUND(100.0 * q.shared_blks_hit / (q.shared_blks_hit + q.shared_blks_read), 2) " +
+                    "ELSE 100.0 END AS cache_hit_rate " +
+                    "FROM pg_stat_statements q " +
+                    "LEFT JOIN pg_roles r ON q.userid = r.oid " +
+                    baseScopeWhere
+            );
+
+            if ("nondashboard".equalsIgnoreCase(source) || "system".equalsIgnoreCase(source)) {
+                sql.append(SYSTEM_ONLY_FILTER_SQL);
+            } else if ("dashboard".equalsIgnoreCase(source) || "application".equalsIgnoreCase(source)) {
+                if (!filterSystemOut) {
+                    sql.append(SYSTEM_QUERY_EXCLUSION_SQL);
+                }
+            }
+
+            if (search != null && !search.trim().isEmpty()) {
+                sql.append("AND q.query ILIKE ? ");
+                params.add("%" + search.trim() + "%");
+            }
+            if (role != null && !role.trim().isEmpty()) {
+                List<String> roleList = Arrays.stream(role.split(","))
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .toList();
+                if (roleList.size() == 1) {
+                    sql.append("AND COALESCE(r.rolname, 'postgres') = ? ");
+                    params.add(roleList.get(0));
+                } else if (roleList.size() > 1) {
+                    String placeholders = String.join(",", Collections.nCopies(roleList.size(), "?"));
+                    sql.append("AND COALESCE(r.rolname, 'postgres') IN (").append(placeholders).append(") ");
+                    params.addAll(roleList);
+                }
+            }
+            if (minTotalTime != null && minTotalTime > 0) {
+                sql.append("AND q.total_exec_time >= ? ");
+                params.add(minTotalTime);
+            }
+            if (minMeanTime != null && minMeanTime > 0) {
+                sql.append("AND q.mean_exec_time >= ? ");
+                params.add(minMeanTime);
+            }
+            if (maxCacheHitRate != null && maxCacheHitRate > 0 && maxCacheHitRate < 100) {
+                sql.append("AND (q.shared_blks_hit + q.shared_blks_read) > 0 ");
+                sql.append("AND (100.0 * q.shared_blks_hit / (q.shared_blks_hit + q.shared_blks_read)) <= ? ");
+                params.add(maxCacheHitRate);
+            }
+
+            String sortColumn = resolveSortColumn(sort);
+            String sortDirection = "cache_hit_rate".equalsIgnoreCase(sort) ? "ASC" : "DESC";
+            sql.append("ORDER BY ").append(sortColumn).append(" ").append(sortDirection).append(" ");
+            sql.append("LIMIT ? OFFSET ?");
+            params.add(safeLimit);
+            params.add(safeOffset);
+
+            slowQueries = jdbcTemplate.query(sql.toString(), params.toArray(), (rs, rowNum) -> {
+                String queryText = rs.getString("query");
+                Map<String, Object> map = new HashMap<>();
+                map.put("query", queryText);
+                map.put("calls", rs.getLong("calls"));
+                double totalTime = rs.getDouble("total_time");
+                map.put("totalTimeMs", totalTime);
+                map.put("meanTimeMs", rs.getDouble("mean_time"));
+                map.put("minTimeMs", rs.getDouble("min_time"));
+                map.put("maxTimeMs", rs.getDouble("max_time"));
+                map.put("rows", rs.getLong("rows"));
+                map.put("role", rs.getString("role"));
+                map.put("cacheHitRate", rs.getDouble("cache_hit_rate"));
+                map.put("category", classifyQueryCategory(queryText));
+
+                double percent = Math.min(100.0, (totalTime / totalGlobalTime) * 100.0);
+                map.put("totalTimePercent", Math.round(percent * 100.0) / 100.0);
+                return map;
+            });
         } catch (Exception e) {
-            log.warn("Failed to fetch slow queries from pg_stat_statements: {}. Using simulated slow queries.", e.getMessage());
-            slowQueries = getFallbackSlowQueries(limit, offset, search, sort, role);
+            log.warn("Failed to fetch live slow queries from pg_stat_statements: {}", e.getMessage());
         }
         return slowQueries;
     }
 
     /**
-     * Returns aggregate database performance statistics.
+     * Returns live aggregate database performance statistics (excluding profiler self-queries).
      */
     public Map<String, Object> getDbStats() {
         Map<String, Object> stats = new HashMap<>();
+        stats.put("slowQueriesCount", 0);
+        stats.put("totalStatements", 0);
+        stats.put("cacheHitRate", 100.0);
+        stats.put("avgRowsPerCall", 0.0);
+        stats.put("availableRoles", List.of());
+        stats.put("extensionAvailable", false);
+
         try {
-            String checkQuery = "SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'";
-            List<Integer> extensionExists = jdbcTemplate.query(checkQuery, (rs, rowNum) -> rs.getInt(1));
-
-            if (!extensionExists.isEmpty()) {
-                Integer slowQueries = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(*)::int FROM pg_stat_statements WHERE mean_exec_time > 50", Integer.class);
-                stats.put("slowQueriesCount", slowQueries != null ? slowQueries : 0);
-
-                Double cacheHitRate = jdbcTemplate.queryForObject(
-                        "SELECT CASE WHEN sum(shared_blks_hit + shared_blks_read) > 0 " +
-                        "THEN round(100.0 * sum(shared_blks_hit) / sum(shared_blks_hit + shared_blks_read), 2) " +
-                        "ELSE 100.0 END FROM pg_stat_statements", Double.class);
-                stats.put("cacheHitRate", cacheHitRate != null ? cacheHitRate : 100.0);
-
-                Double avgRows = jdbcTemplate.queryForObject(
-                        "SELECT CASE WHEN sum(calls) > 0 " +
-                        "THEN round(sum(rows)::numeric / sum(calls), 1) " +
-                        "ELSE 0.0 END FROM pg_stat_statements", Double.class);
-                stats.put("avgRowsPerCall", avgRows != null ? avgRows : 0.0);
-            } else {
-                stats.put("slowQueriesCount", 4);
-                stats.put("cacheHitRate", 99.81);
-                stats.put("avgRowsPerCall", 13.5);
+            if (!isPgStatStatementsInstalled()) {
+                return stats;
             }
+            stats.put("extensionAvailable", true);
+
+            Integer slowQueries = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*)::int FROM pg_stat_statements q WHERE q.mean_exec_time > 50 " + SYSTEM_QUERY_EXCLUSION_SQL,
+                    Integer.class
+            );
+            stats.put("slowQueriesCount", slowQueries != null ? slowQueries : 0);
+
+            Integer totalStatements = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*)::int FROM pg_stat_statements q WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL,
+                    Integer.class
+            );
+            stats.put("totalStatements", totalStatements != null ? totalStatements : 0);
+
+            Double cacheHitRate = jdbcTemplate.queryForObject(
+                    "SELECT CASE WHEN SUM(q.shared_blks_hit + q.shared_blks_read) > 0 " +
+                    "THEN ROUND(100.0 * SUM(q.shared_blks_hit) / SUM(q.shared_blks_hit + q.shared_blks_read), 2) " +
+                    "ELSE 100.0 END FROM pg_stat_statements q WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL,
+                    Double.class
+            );
+            stats.put("cacheHitRate", cacheHitRate != null ? cacheHitRate : 100.0);
+
+            Double avgRows = jdbcTemplate.queryForObject(
+                    "SELECT CASE WHEN SUM(q.calls) > 0 " +
+                    "THEN ROUND(SUM(q.rows)::numeric / SUM(q.calls), 1) " +
+                    "ELSE 0.0 END FROM pg_stat_statements q WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL,
+                    Double.class
+            );
+            stats.put("avgRowsPerCall", avgRows != null ? avgRows : 0.0);
+
+            List<String> roles = jdbcTemplate.query(
+                    "SELECT DISTINCT COALESCE(r.rolname, 'postgres') AS rolname " +
+                    "FROM pg_stat_statements q LEFT JOIN pg_roles r ON q.userid = r.oid ORDER BY 1",
+                    (rs, rowNum) -> rs.getString("rolname")
+            );
+            stats.put("availableRoles", roles);
         } catch (Exception e) {
-            log.warn("Failed to query pg_stat_statements stats: {}", e.getMessage());
-            stats.put("slowQueriesCount", 4);
-            stats.put("cacheHitRate", 99.81);
-            stats.put("avgRowsPerCall", 13.5);
+            log.warn("Failed to query live pg_stat_statements stats: {}", e.getMessage());
         }
         return stats;
     }
@@ -144,10 +243,7 @@ public class DatabaseObservabilityService {
     public Map<String, Object> resetStats() {
         Map<String, Object> response = new HashMap<>();
         try {
-            String checkQuery = "SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'";
-            List<Integer> extensionExists = jdbcTemplate.query(checkQuery, (rs, rowNum) -> rs.getInt(1));
-
-            if (!extensionExists.isEmpty()) {
+            if (isPgStatStatementsInstalled()) {
                 jdbcTemplate.execute("SELECT pg_stat_statements_reset();");
                 response.put("success", true);
                 response.put("message", "Statistics reset successfully");
@@ -164,38 +260,48 @@ public class DatabaseObservabilityService {
     }
 
     /**
-     * Lists active spatial GiST/GIN indexes and their disk sizes.
+     * Lists live PostGIS GiST, SP-GiST, and GIN indexes directly from pg_index/pg_class/pg_am
+     * joined with pg_stat_user_indexes for real scan counts and disk sizes.
+     * Avoids scanning pg_indexes globally so unrelated extension indexes cannot abort the query.
      */
     public List<Map<String, Object>> getSpatialIndexes() {
         List<Map<String, Object>> indexes = new ArrayList<>();
         try {
-            String sql = "SELECT tablename, indexname, indexdef " +
-                         "FROM pg_indexes " +
-                         "WHERE schemaname = 'public' AND (indexdef LIKE '%gist%' OR indexdef LIKE '%gin%')";
+            String sql =
+                    "SELECT t.relname AS table_name, " +
+                    "       i.relname AS index_name, " +
+                    "       UPPER(am.amname) AS method, " +
+                    "       pg_get_indexdef(i.oid) AS index_def, " +
+                    "       COALESCE(s.idx_scan, 0) AS scans, " +
+                    "       COALESCE(s.idx_tup_read, 0) AS tuples_read, " +
+                    "       pg_relation_size(i.oid) AS size_bytes, " +
+                    "       pg_size_pretty(pg_relation_size(i.oid)) AS size " +
+                    "FROM pg_index ix " +
+                    "JOIN pg_class t ON t.oid = ix.indrelid " +
+                    "JOIN pg_class i ON i.oid = ix.indexrelid " +
+                    "JOIN pg_am am ON am.oid = i.relam " +
+                    "JOIN pg_namespace n ON n.oid = t.relnamespace " +
+                    "LEFT JOIN pg_stat_user_indexes s ON s.indexrelid = i.oid " +
+                    "WHERE n.nspname = 'public' " +
+                    "  AND am.amname IN ('gist', 'spgist', 'gin') " +
+                    "ORDER BY COALESCE(s.idx_scan, 0) DESC, pg_relation_size(i.oid) DESC, t.relname, i.relname";
+
             indexes = jdbcTemplate.query(sql, (rs, rowNum) -> {
+                long scans = rs.getLong("scans");
                 Map<String, Object> map = new HashMap<>();
-                map.put("tableName", rs.getString("tablename"));
-                map.put("indexName", rs.getString("indexname"));
-                map.put("indexDef", rs.getString("indexdef"));
-                map.put("status", "ACTIVE");
-                try {
-                    String indexName = rs.getString("indexname");
-                    String sizeSql = "SELECT pg_size_pretty(pg_relation_size('\"" + indexName.replace("\"", "\"\"") + "\"'::regclass))";
-                    String size = jdbcTemplate.queryForObject(sizeSql, String.class);
-                    map.put("size", size);
-                } catch (Exception e) {
-                    map.put("size", "N/A");
-                }
+                map.put("tableName", rs.getString("table_name"));
+                map.put("indexName", rs.getString("index_name"));
+                map.put("method", rs.getString("method"));
+                map.put("indexDef", rs.getString("index_def"));
+                map.put("scans", scans);
+                map.put("tuplesRead", rs.getLong("tuples_read"));
+                map.put("sizeBytes", rs.getLong("size_bytes"));
+                map.put("size", rs.getString("size"));
+                map.put("status", scans > 0 ? "ACTIVE" : "IDLE");
                 return map;
             });
-
-            if (indexes.isEmpty()) {
-                log.info("No spatial indexes found in schema 'public'. Using simulated spatial indexes.");
-                indexes = getFallbackSpatialIndexes();
-            }
         } catch (Exception e) {
-            log.warn("Failed to query spatial indexes: {}. Using simulated spatial indexes.", e.getMessage());
-            indexes = getFallbackSpatialIndexes();
+            log.warn("Failed to query live spatial indexes from PostgreSQL catalog: {}", e.getMessage());
         }
         return indexes;
     }
@@ -248,8 +354,8 @@ public class DatabaseObservabilityService {
             Long size = jdbcTemplate.queryForObject("SELECT sum(size) FROM pg_ls_waldir()", Long.class);
             return size != null ? size : 0L;
         } catch (Exception e) {
-            log.debug("Failed to query pg_ls_waldir(), returning estimated fallback WAL size: {}", e.getMessage());
-            return 32L * 1024 * 1024;
+            log.debug("Failed to query pg_ls_waldir(), returning 0: {}", e.getMessage());
+            return 0L;
         }
     }
 
@@ -262,7 +368,7 @@ public class DatabaseObservabilityService {
             return new DiskInfo(total, used, free);
         } catch (Exception e) {
             log.warn("Failed to retrieve disk storage info: {}", e.getMessage());
-            return new DiskInfo(100L * 1024 * 1024 * 1024, 40L * 1024 * 1024 * 1024, 60L * 1024 * 1024 * 1024);
+            return new DiskInfo(0L, 0L, 0L);
         }
     }
 
@@ -276,7 +382,7 @@ public class DatabaseObservabilityService {
         } catch (Exception e) {
             log.warn("Failed to calculate PG cache hit rate: {}", e.getMessage());
         }
-        return 99.0;
+        return 100.0;
     }
 
     public Map<String, Integer> getConnectionsByState() {
@@ -303,8 +409,6 @@ public class DatabaseObservabilityService {
             }
         } catch (Exception e) {
             log.warn("Failed to retrieve connections by state: {}", e.getMessage());
-            conns.put("active", 1);
-            conns.put("idle", 7);
         }
         return conns;
     }
@@ -335,92 +439,42 @@ public class DatabaseObservabilityService {
         return list;
     }
 
-    private List<Map<String, Object>> getFallbackSlowQueries(int limit, int offset, String search, String sort, String role) {
-        List<Map<String, Object>> list = new ArrayList<>();
-
-        Map<String, Object> q1 = new HashMap<>();
-        q1.put("query", "SELECT o.*, (SELECT count(*) FROM members m WHERE m.org_id = o.id) AS member_count FROM organizations o WHERE o.status = 'ACTIVE' ORDER BY o.created_at DESC");
-        q1.put("calls", 1420L);
-        q1.put("totalTimeMs", 1162400.0);
-        q1.put("meanTimeMs", 818.5);
-        q1.put("minTimeMs", 120.0);
-        q1.put("maxTimeMs", 1250.0);
-        q1.put("rows", 14200L);
-        q1.put("role", "postgres");
-        q1.put("cacheHitRate", 99.81);
-        q1.put("totalTimePercent", 68.32);
-        list.add(q1);
-
-        Map<String, Object> q2 = new HashMap<>();
-        q2.put("query", "SELECT p.*, ST_AsGeoJSON(p.boundary_geom)::jsonb AS geom FROM projects p WHERE ST_Contains(p.boundary_geom, ST_SetSRID(ST_Point(?, ?), 4326))");
-        q2.put("calls", 430L);
-        q2.put("totalTimeMs", 262300.0);
-        q2.put("meanTimeMs", 610.0);
-        q2.put("minTimeMs", 85.0);
-        q2.put("maxTimeMs", 920.0);
-        q2.put("rows", 430L);
-        q2.put("role", "postgres");
-        q2.put("cacheHitRate", 99.93);
-        q2.put("totalTimePercent", 15.42);
-        list.add(q2);
-
-        Map<String, Object> q3 = new HashMap<>();
-        q3.put("query", "SELECT * FROM audit_logs a WHERE a.severity = 'ERROR' AND a.created_at > NOW() - INTERVAL '7 DAYS' ORDER BY a.created_at DESC LIMIT 100 OFFSET 0");
-        q3.put("calls", 290L);
-        q3.put("totalTimeMs", 168200.0);
-        q3.put("meanTimeMs", 580.0);
-        q3.put("minTimeMs", 25.0);
-        q3.put("maxTimeMs", 750.0);
-        q3.put("rows", 2900L);
-        q3.put("role", "postgres");
-        q3.put("cacheHitRate", 99.87);
-        q3.put("totalTimePercent", 9.89);
-        list.add(q3);
-
-        Map<String, Object> q4 = new HashMap<>();
-        q4.put("query", "SELECT u.*, r.role_name FROM users u JOIN user_roles ur ON u.id = ur.user_id JOIN roles r ON ur.role_id = r.id WHERE u.tenant_id = ? AND r.role_name = 'super_admin'");
-        q4.put("calls", 810L);
-        q4.put("totalTimeMs", 121500.0);
-        q4.put("meanTimeMs", 150.0);
-        q4.put("minTimeMs", 10.0);
-        q4.put("maxTimeMs", 350.0);
-        q4.put("rows", 810L);
-        q4.put("role", "authenticator");
-        q4.put("cacheHitRate", 100.00);
-        q4.put("totalTimePercent", 7.14);
-        list.add(q4);
-
-        if (search != null && !search.trim().isEmpty()) {
-            list.removeIf(item -> !item.get("query").toString().toLowerCase().contains(search.toLowerCase().trim()));
-        }
-        if (role != null && !role.trim().isEmpty()) {
-            list.removeIf(item -> !item.get("role").toString().equalsIgnoreCase(role.trim()));
-        }
-
-        int fromIndex = Math.min(offset, list.size());
-        int toIndex = Math.min(offset + limit, list.size());
-        return list.subList(fromIndex, toIndex);
+    private boolean isPgStatStatementsInstalled() {
+        List<Integer> extensionExists = jdbcTemplate.query(
+                "SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'",
+                (rs, rowNum) -> rs.getInt(1)
+        );
+        return !extensionExists.isEmpty();
     }
 
-    private List<Map<String, Object>> getFallbackSpatialIndexes() {
-        List<Map<String, Object>> list = new ArrayList<>();
+    private String resolveSortColumn(String sort) {
+        if ("calls".equalsIgnoreCase(sort)) return "q.calls";
+        if ("mean_time".equalsIgnoreCase(sort)) return "q.mean_exec_time";
+        if ("max_time".equalsIgnoreCase(sort)) return "q.max_exec_time";
+        if ("min_time".equalsIgnoreCase(sort)) return "q.min_exec_time";
+        if ("rows".equalsIgnoreCase(sort)) return "q.rows";
+        if ("cache_hit_rate".equalsIgnoreCase(sort)) return "cache_hit_rate";
+        return "q.total_exec_time";
+    }
 
-        Map<String, Object> idx1 = new HashMap<>();
-        idx1.put("tableName", "projects");
-        idx1.put("indexName", "idx_projects_boundary_geom");
-        idx1.put("indexDef", "CREATE INDEX idx_projects_boundary_geom ON public.projects USING gist (boundary_geom)");
-        idx1.put("status", "ACTIVE");
-        idx1.put("size", "2.4 MB");
-        list.add(idx1);
-
-        Map<String, Object> idx2 = new HashMap<>();
-        idx2.put("tableName", "map_tiles");
-        idx2.put("indexName", "idx_map_tiles_tile_geom");
-        idx2.put("indexDef", "CREATE INDEX idx_map_tiles_tile_geom ON public.map_tiles USING gist (tile_geom)");
-        idx2.put("status", "ACTIVE");
-        idx2.put("size", "412 MB");
-        list.add(idx2);
-
-        return list;
+    private String classifyQueryCategory(String query) {
+        if (query == null) return "CORE_API";
+        String q = query.toLowerCase(Locale.ROOT);
+        if (q.contains("pg_stat") || q.contains("pg_catalog") || q.contains("pg_index") || q.contains("information_schema")) {
+            return "SYSTEM_CATALOG";
+        }
+        if (q.contains("refresh materialized view") || q.contains("mv_clustered")) {
+            return "MATERIALIZED_VIEW";
+        }
+        if (q.contains("st_") || q.contains("get_mvt") || q.contains("network_nodes") || q.contains("network_edges") || q.contains("boundary_geom")) {
+            return "SPATIAL_GIS";
+        }
+        if (q.contains("users") || q.contains("roles") || q.contains("permission") || q.contains("impersonation") || q.contains("sso")) {
+            return "IDENTITY_IAM";
+        }
+        if (q.contains("subscription") || q.contains("invoice") || q.contains("license") || q.contains("platform_package")) {
+            return "BILLING_LICENSE";
+        }
+        return "CORE_API";
     }
 }
