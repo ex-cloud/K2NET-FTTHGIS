@@ -125,4 +125,61 @@ class DatabaseObservabilityServiceTest {
         assertEquals(1, response.largeObjects().size());
         assertEquals("public.network_nodes", response.largeObjects().get(0).name());
     }
+
+    @Test
+    @DisplayName("getSlowQueries applies server-side filters, excludes profiler self-queries, and sorts cache_hit_rate ASC")
+    void testGetSlowQueriesServerSideFilteringAndCacheSort() {
+        when(jdbcTemplate.query(contains("pg_extension"), any(RowMapper.class))).thenReturn(List.of(1));
+        when(jdbcTemplate.queryForObject(contains("SUM(q.total_exec_time)"), eq(Double.class))).thenReturn(1000.0);
+
+        List<Map<String, Object>> mockRows = List.of(
+                Map.ofEntries(
+                        Map.entry("query", "SELECT * FROM network_nodes WHERE ST_Intersects(geom, $1)"),
+                        Map.entry("calls", 12L),
+                        Map.entry("totalTimeMs", 600.0),
+                        Map.entry("meanTimeMs", 50.0),
+                        Map.entry("minTimeMs", 10.0),
+                        Map.entry("maxTimeMs", 120.0),
+                        Map.entry("rows", 240L),
+                        Map.entry("role", "postgres"),
+                        Map.entry("cacheHitRate", 94.5),
+                        Map.entry("category", "SPATIAL_GIS"),
+                        Map.entry("totalTimePercent", 60.0)
+                )
+        );
+        when(jdbcTemplate.query(
+                argThat((String sql) -> sql != null
+                        && sql.contains("NOT ILIKE '%pg_stat_statements%'")
+                        && sql.contains("q.mean_exec_time >= ?")
+                        && sql.contains("ORDER BY cache_hit_rate ASC")),
+                any(Object[].class),
+                any(RowMapper.class)
+        )).thenReturn(mockRows);
+
+        List<Map<String, Object>> result = databaseObservabilityService.getSlowQueries(
+                20, 0, "network_nodes", "cache_hit_rate", "postgres", 100.0, 50.0, 99.0, false, "dashboard"
+        );
+        assertEquals(1, result.size());
+        assertEquals("SPATIAL_GIS", result.get(0).get("category"));
+    }
+
+    @Test
+    @DisplayName("getDbStats returns live availableRoles and totalStatements when extension is installed")
+    void testGetDbStatsWhenExtensionInstalled() {
+        when(jdbcTemplate.query(contains("pg_extension"), any(RowMapper.class))).thenReturn(List.of(1));
+        when(jdbcTemplate.queryForObject(contains("q.mean_exec_time > 50"), eq(Integer.class))).thenReturn(2);
+        when(jdbcTemplate.queryForObject(contains("COUNT(*)::int FROM pg_stat_statements q WHERE 1=1"), eq(Integer.class))).thenReturn(45);
+        when(jdbcTemplate.queryForObject(contains("SUM(q.shared_blks_hit)"), eq(Double.class))).thenReturn(99.85);
+        when(jdbcTemplate.queryForObject(contains("SUM(q.rows)::numeric"), eq(Double.class))).thenReturn(4.2);
+        when(jdbcTemplate.query(contains("SELECT DISTINCT COALESCE(r.rolname"), any(RowMapper.class)))
+                .thenReturn(List.of("ftth_user", "postgres"));
+
+        Map<String, Object> stats = databaseObservabilityService.getDbStats();
+        assertEquals(true, stats.get("extensionAvailable"));
+        assertEquals(2, stats.get("slowQueriesCount"));
+        assertEquals(45, stats.get("totalStatements"));
+        assertEquals(99.85, stats.get("cacheHitRate"));
+        assertEquals(4.2, stats.get("avgRowsPerCall"));
+        assertEquals(List.of("ftth_user", "postgres"), stats.get("availableRoles"));
+    }
 }
