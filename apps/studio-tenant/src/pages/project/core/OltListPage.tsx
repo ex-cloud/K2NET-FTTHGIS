@@ -1,65 +1,92 @@
 import * as React from "react";
 import { useParams } from "@tanstack/react-router";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
-  Plus,
-  Search,
-  MoreVertical,
-  Server,
-  Loader2,
   Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Plus,
+  Server,
+  Trash2,
 } from "lucide-react";
 import {
-  PageLayout,
-  PageHero,
-  Card,
+  Badge,
   Button,
-  Input,
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DataTable,
+  DataTableColumnHeader,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  useViewMode,
 } from "@k2net/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { useTranslation } from "@k2net/i18n";
+import { usePermissions } from "../../../hooks/use-permissions";
 import { OltTelemetryModal } from "../../../components/inventory/OltTelemetryModal";
+import {
+  AddOltModal,
+  type CreateOltPayload,
+} from "../../../components/inventory/AddOltModal";
+import {
+  OltCardsGrid,
+  type OltItem,
+} from "../../../components/inventory/OltCardsGrid";
 
-interface OltItem {
-  id: string;
-  code: string;
-  name: string;
-  brand?: string;
-  model?: string;
-  ipAddress?: string;
-  ponPortsTotal?: number;
-  ponPortsUsed?: number;
-  status?: string;
-  healthStatus?: string;
-  projectId?: string;
-  lat?: number;
-  lng?: number;
-}
+type StatusFilter = "ALL" | "ACTIVE" | "MAINTENANCE" | "OFFLINE";
 
 export function OltListPage() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const { canAccess } = usePermissions();
+  const canManage = canAccess("network.manage");
   const params = useParams({ strict: false }) as { projectId?: string };
   const projectId = params?.projectId || "";
-  const [searchQuery, setSearchQuery] = React.useState("");
-  const [selectedTelemetryOlt, setSelectedTelemetryOlt] = React.useState<OltItem | null>(null);
 
-  const { data: oltData, isLoading } = useQuery<{ content: OltItem[] } | OltItem[]>({
-    queryKey: ["project-olts", projectId, searchQuery],
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
+  const [compactView, setCompactView] = React.useState(false);
+  const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [selectedTelemetryOlt, setSelectedTelemetryOlt] =
+    React.useState<OltItem | null>(null);
+  const [oltToDelete, setOltToDelete] = React.useState<OltItem | null>(null);
+
+  const [viewMode, setViewMode] = useViewMode({
+    storageKey: "k2net:tenant:core-olt:view",
+    defaultMode: "table",
+    allowedModes: ["table", "card"] as const,
+  });
+
+  const queryKey = ["project-olts", projectId];
+
+  const {
+    data: oltData,
+    isLoading,
+    isFetching,
+    refetch,
+  } = useQuery<{ content: OltItem[] } | OltItem[]>({
+    queryKey,
     queryFn: async () => {
       try {
-        const queryParam = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : "";
+        const projParam = projectId
+          ? `&projectId=${encodeURIComponent(projectId)}`
+          : "";
         return await apiClient<{ content: OltItem[] } | OltItem[]>(
-          `/api/v1/network/olts?size=50${queryParam}`
+          `/api/v1/network/olts?size=100${projParam}`
         );
       } catch (err) {
         console.warn("Failed to fetch OLTs:", err);
@@ -69,128 +96,371 @@ export function OltListPage() {
     staleTime: 30 * 1000,
   });
 
-  const olts: OltItem[] = React.useMemo(() => {
+  const createMutation = useMutation({
+    mutationFn: (payload: CreateOltPayload) =>
+      apiClient<OltItem>("/api/v1/network/olts", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      setAddModalOpen(false);
+      toast.success(t("inventory.core_olt_created"));
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (err: unknown) => {
+      toast.error((err as Error)?.message || t("common.error"));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiClient<void>(
+        `/api/v1/network/olts/${id}?reason=${encodeURIComponent("Removed from OLT Registry")}`,
+        { method: "DELETE" }
+      ),
+    onSuccess: () => {
+      setOltToDelete(null);
+      toast.success(t("inventory.core_olt_deleted"));
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (err: unknown) => {
+      toast.error((err as Error)?.message || t("common.error"));
+    },
+  });
+
+  const olts = React.useMemo<OltItem[]>(() => {
     if (!oltData) return [];
     if (Array.isArray(oltData)) return oltData;
     if (Array.isArray(oltData.content)) return oltData.content;
     return [];
   }, [oltData]);
 
+  const stats = React.useMemo(() => {
+    let online = 0;
+    let attention = 0;
+    let totalPon = 0;
+    for (const o of olts) {
+      const s = (o.status || "ACTIVE").toUpperCase();
+      if (s === "ACTIVE" || s === "ONLINE") online += 1;
+      else attention += 1;
+      totalPon += o.ponPortsTotal ?? 16;
+    }
+    return { online, attention, totalPon };
+  }, [olts]);
+
+  const filteredOlts = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return olts.filter((olt) => {
+      const st = (olt.status || "ACTIVE").toUpperCase();
+      if (statusFilter === "ACTIVE" && st !== "ACTIVE" && st !== "ONLINE") return false;
+      if (statusFilter === "MAINTENANCE" && st !== "MAINTENANCE") return false;
+      if (statusFilter === "OFFLINE" && st !== "OFFLINE" && st !== "DOWN") return false;
+      if (!q) return true;
+      return (
+        (olt.name || "").toLowerCase().includes(q) ||
+        (olt.code || "").toLowerCase().includes(q) ||
+        (olt.ipAddress || "").toLowerCase().includes(q) ||
+        (olt.brand || "").toLowerCase().includes(q) ||
+        (olt.model || "").toLowerCase().includes(q)
+      );
+    });
+  }, [olts, searchQuery, statusFilter]);
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "ALL";
+
+  const columns = React.useMemo<ColumnDef<OltItem>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("inventory.olt_name")} />
+        ),
+        cell: ({ row }) => (
+          <div className="min-w-0 max-w-[260px]">
+            <div className="font-semibold text-xs text-foreground truncate">
+              {row.original.name || row.original.code}
+            </div>
+            <div className="text-[11px] font-mono text-muted-foreground truncate">
+              {row.original.code}
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "brand",
+        header: t("inventory.vendor"),
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground">
+            {row.original.brand || row.original.model || "GPON / EPON"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "ipAddress",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("inventory.ip_address")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-foreground">
+            {row.original.ipAddress || "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "ponPortsTotal",
+        header: t("inventory.pon_ports"),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {row.original.ponPortsUsed ?? 0} / {row.original.ponPortsTotal ?? 16}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("common.status")} />
+        ),
+        cell: ({ row }) => {
+          const st = (row.original.status || "ACTIVE").toUpperCase();
+          const healthy = st === "ACTIVE" || st === "ONLINE";
+          return (
+            <Badge
+              variant="outline"
+              className={
+                healthy
+                  ? "text-[10px] font-mono h-5 px-1.5 bg-primary/10 text-primary border-primary/20"
+                  : "text-[10px] font-mono h-5 px-1.5 bg-muted/40 text-muted-foreground border-border"
+              }
+            >
+              {st}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: "actions",
+        header: () => <div className="text-right">{t("common.actions")}</div>,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => setSelectedTelemetryOlt(row.original)}
+              className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+            >
+              <Activity className="size-3" />
+              <span>{t("inventory.btn_telemetry")}</span>
+            </Button>
+            {canManage && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setOltToDelete(row.original)}
+                aria-label={t("common.delete")}
+                className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive border-border cursor-pointer"
+              >
+                <Trash2 className="size-3" />
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [t, canManage]
+  );
+
+  const addOltButton = canManage ? (
+    <Button
+      size="sm"
+      onClick={() => setAddModalOpen(true)}
+      className="h-7 px-2.5 text-xs font-medium gap-1.5 shadow-xs cursor-pointer"
+    >
+      <Plus className="size-3.5" />
+      <span>{t("inventory.add_olt")}</span>
+    </Button>
+  ) : undefined;
+
   return (
-    <PageLayout variant="workspace" spaceY="space-y-6">
-      <PageHero
+    <>
+      <EnterpriseCommandCenterShell
+        icon={<Server className="h-5 w-5" />}
         title={t("inventory.olt_title")}
-        subtitle={t("inventory.olt_subtitle")}
-        icon={Server}
-        actions={
-          <Button size="sm" className="h-7 px-2.5 text-xs font-medium gap-1.5 shadow-xs rounded-md">
-            <Plus className="h-3.5 w-3.5" />
-            {t("inventory.add_olt")}
-          </Button>
+        description={t("inventory.olt_subtitle")}
+        compactView={compactView}
+        metaChips={[
+          { label: t("inventory.core_kpi_online_olts"), count: stats.online },
+          { label: t("inventory.core_kpi_total_olts"), count: olts.length, variant: "muted" },
+        ]}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("inventory.core_kpi_total_olts")}
+              icon={<Server className="size-3.5" />}
+              value={isLoading ? "..." : olts.length}
+              description={t("inventory.core_kpi_total_olts_sub")}
+            />
+            <RichKpiCard
+              title={t("inventory.core_kpi_online_olts")}
+              icon={<CheckCircle2 className="size-3.5" />}
+              value={isLoading ? "..." : stats.online}
+              description={t("inventory.core_kpi_online_olts_sub")}
+            />
+            <RichKpiCard
+              title={t("inventory.core_kpi_pon_ports")}
+              icon={<Cpu className="size-3.5" />}
+              value={isLoading ? "..." : stats.totalPon}
+              description={t("inventory.core_kpi_pon_ports_sub")}
+            />
+            <RichKpiCard
+              title={t("inventory.core_kpi_attention")}
+              icon={<AlertTriangle className="size-3.5" />}
+              value={isLoading ? "..." : stats.attention}
+              description={t("inventory.core_kpi_attention_sub")}
+            />
+          </EnterpriseKpiGrid>
         }
-      />
-
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            placeholder={t("common.search")}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-7.5 pl-8 text-xs bg-muted/20 border-border/80"
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={t("inventory.core_olt_search_placeholder")}
+            clearSearchLabel={t("common.clear_search")}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={() => {
+              setSearchQuery("");
+              setStatusFilter("ALL");
+            }}
+            resetLabel={t("common.reset")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((v) => !v)}
+            compactViewLabel={
+              compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+            }
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            viewModes={["table", "card"] as const}
+            onRefresh={() => void refetch()}
+            isRefreshing={isFetching}
+            refreshLabel={t("common.refresh")}
+            filters={
+              <Select
+                value={statusFilter}
+                onValueChange={(v) => setStatusFilter(v as StatusFilter)}
+              >
+                <SelectTrigger className="h-7 text-xs w-[140px] bg-card border-border/80">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-popover border-border text-foreground text-xs">
+                  <SelectItem value="ALL">{t("inventory.core_all_statuses")}</SelectItem>
+                  <SelectItem value="ACTIVE">{t("inventory.core_status_active")}</SelectItem>
+                  <SelectItem value="MAINTENANCE">{t("inventory.core_status_maintenance")}</SelectItem>
+                  <SelectItem value="OFFLINE">{t("inventory.core_status_offline")}</SelectItem>
+                </SelectContent>
+              </Select>
+            }
+            primaryAction={addOltButton}
           />
-        </div>
-      </div>
+        }
+      >
+        {viewMode === "card" ? (
+          <OltCardsGrid
+            items={filteredOlts}
+            isLoading={isLoading}
+            canManage={canManage}
+            emptyAction={addOltButton}
+            onInspectTelemetry={setSelectedTelemetryOlt}
+            onRequestDelete={setOltToDelete}
+          />
+        ) : (
+          <DataTable
+            columns={columns}
+            data={filteredOlts}
+            isLoading={isLoading}
+            density="compact"
+            showPagination={filteredOlts.length > 15}
+            pageSize={15}
+            containerClassName="border-0 rounded-none shadow-none bg-transparent"
+            emptyState={{
+              icon: <Server className="size-6 text-muted-foreground/60" />,
+              title: t("common.no_results"),
+              description: t("inventory.olt_subtitle"),
+              action: addOltButton,
+            }}
+          />
+        )}
+      </EnterpriseCommandCenterShell>
 
-        <Card className="border-border/60 overflow-hidden shadow-xs">
-          {isLoading ? (
-            <div className="flex h-40 items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : olts.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40 text-[11px]">
-                  <TableHead className="font-bold">{t("inventory.olt_name").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("inventory.vendor").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("inventory.ip_address").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("inventory.pon_ports").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("common.status").toUpperCase()}</TableHead>
-                  <TableHead className="w-28 text-right" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {olts.map((olt) => (
-                  <TableRow key={olt.id} className="text-xs">
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <span className="font-bold font-mono text-primary block">{olt.code}</span>
-                        <span className="text-muted-foreground text-[11px]">{olt.name || "-"}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-medium text-foreground">
-                      {olt.brand ? `${olt.brand} ${olt.model || ""}` : "GPON OLT"}
-                    </TableCell>
-                    <TableCell className="font-mono text-muted-foreground">{olt.ipAddress || "-"}</TableCell>
-                    <TableCell className="font-mono font-semibold">
-                      {olt.ponPortsUsed || 0} / {olt.ponPortsTotal || 16} Ports
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                          olt.status === "ACTIVE" || olt.status === "ONLINE" || olt.status === "UP"
-                            ? "bg-primary/10 text-primary border-primary/20"
-                            : "bg-muted/40 text-muted-foreground border-border"
-                        }`}
-                      >
-                        {olt.status || "ACTIVE"}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          onClick={() => setSelectedTelemetryOlt(olt)}
-                          className="h-6 px-2 text-[11px] font-medium gap-1 text-primary border-primary/20 hover:bg-primary/10"
-                        >
-                          <Activity className="size-3 text-primary animate-pulse" />
-                          {t("inventory.btn_telemetry")}
-                        </Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground">
-                              <MoreVertical className="h-3 w-3" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="text-xs">
-                            <DropdownMenuItem>{t("common.edit")}</DropdownMenuItem>
-                            <DropdownMenuItem className="text-destructive">{t("common.delete")}</DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <div className="p-8 text-center space-y-2">
-              <Server className="h-8 w-8 text-muted-foreground mx-auto" />
-              <p className="text-xs font-semibold text-foreground">{t("common.no_data")}</p>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                {t("inventory.olt_subtitle")}
-              </p>
-            </div>
-          )}
-        </Card>
+      <AddOltModal
+        open={addModalOpen}
+        onOpenChange={setAddModalOpen}
+        projectId={projectId}
+        isSubmitting={createMutation.isPending}
+        onSubmit={(payload) => createMutation.mutate(payload)}
+      />
 
       <OltTelemetryModal
         open={Boolean(selectedTelemetryOlt)}
-        onOpenChange={(open) => !open && setSelectedTelemetryOlt(null)}
-        olt={selectedTelemetryOlt}
+        onOpenChange={(open) => {
+          if (!open) setSelectedTelemetryOlt(null);
+        }}
+        olt={
+          selectedTelemetryOlt
+            ? {
+                id: selectedTelemetryOlt.id,
+                code: selectedTelemetryOlt.code,
+                name: selectedTelemetryOlt.name || selectedTelemetryOlt.code,
+                ipAddress: selectedTelemetryOlt.ipAddress,
+              }
+            : null
+        }
       />
-    </PageLayout>
+
+      <Dialog
+        open={Boolean(oltToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setOltToDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md border-border bg-card">
+          <DialogHeader>
+            <DialogTitle>{t("inventory.core_olt_delete_title")}</DialogTitle>
+            <DialogDescription>
+              {oltToDelete
+                ? t("inventory.core_olt_delete_desc", {
+                    name: oltToDelete.name || oltToDelete.code,
+                    code: oltToDelete.code,
+                  })
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setOltToDelete(null)}
+              className="h-7 px-2.5 text-xs cursor-pointer"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (oltToDelete) deleteMutation.mutate(oltToDelete.id);
+              }}
+              className="h-7 px-2.5 text-xs cursor-pointer"
+            >
+              {deleteMutation.isPending ? t("common.processing") : t("common.delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
-

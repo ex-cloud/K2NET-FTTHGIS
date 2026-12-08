@@ -41,10 +41,19 @@ public class OLTService {
 
     @Transactional(readOnly = true)
     public Page<OLTDto> getOlts(String search, String status, String name, String code, Pageable pageable) {
-        log.info("Fetching OLT list with search: {}, status: {}, name: {}, code: {}", search, status, name, code);
+        return getOlts(search, status, name, code, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<OLTDto> getOlts(String search, String status, String name, String code, UUID projectId, Pageable pageable) {
+        log.info("Fetching OLT list with search: {}, status: {}, name: {}, code: {}, projectId: {}", search, status, name, code, projectId);
         
         org.springframework.data.jpa.domain.Specification<OLT> spec = (root, query, cb) -> {
             var predicates = cb.conjunction();
+
+            if (projectId != null) {
+                predicates = cb.and(predicates, cb.equal(root.get("project").get("id"), projectId));
+            }
             
             if (org.springframework.util.StringUtils.hasText(search)) {
                 String likePattern = "%" + search.toLowerCase() + "%";

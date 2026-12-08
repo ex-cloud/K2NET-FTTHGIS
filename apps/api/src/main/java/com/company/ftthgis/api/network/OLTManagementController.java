@@ -33,8 +33,9 @@ public class OLTManagementController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String name,
             @RequestParam(required = false) String code,
+            @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
-        return ResponseEntity.ok(oltService.getOlts(search, status, name, code, pageable));
+        return ResponseEntity.ok(oltService.getOlts(search, status, name, code, projectId, pageable));
     }
 
     @GetMapping("/{code}")
