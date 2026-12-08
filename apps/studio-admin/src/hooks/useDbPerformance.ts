@@ -55,11 +55,8 @@ const DEFAULT_STATS: DbPerfStats = {
   extensionAvailable: true,
 };
 
-interface SlowQueryFilterParams {
-  limit: number;
-  offset: number;
+interface QueryFilterState {
   searchQuery: string;
-  sortBy: QuerySortBy;
   includeSystem: boolean;
   selectedRoles: string[];
   minTotalTime: number | null;
@@ -67,12 +64,9 @@ interface SlowQueryFilterParams {
   sourceFilter: "dashboard" | "nondashboard" | "";
 }
 
-function buildSlowQueriesUrl(f: SlowQueryFilterParams): string {
+function buildSharedFilterParams(f: QueryFilterState): URLSearchParams {
   const params = new URLSearchParams({
-    limit: String(f.limit),
-    offset: String(f.offset),
     search: f.searchQuery.trim(),
-    sort: f.sortBy,
     includeSystem: String(f.includeSystem),
   });
   if (f.selectedRoles.length > 0) params.set("role", f.selectedRoles.join(","));
@@ -82,7 +76,7 @@ function buildSlowQueriesUrl(f: SlowQueryFilterParams): string {
   if (f.preset === "slow") params.set("minMeanTime", "50");
   if (f.preset === "low_cache") params.set("maxCacheHitRate", "99");
   if (f.sourceFilter) params.set("source", f.sourceFilter);
-  return `/api/v1/system/db-performance/slow-queries?${params.toString()}`;
+  return params;
 }
 
 function normalizeStats(raw: Partial<DbPerfStats> | null | undefined): DbPerfStats {
@@ -94,16 +88,62 @@ function normalizeStats(raw: Partial<DbPerfStats> | null | undefined): DbPerfSta
   };
 }
 
+async function fetchSpatialIndexesApi(token: string): Promise<SpatialIndex[]> {
+  const res = await fetch("/api/v1/system/db-performance/spatial-indexes", {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Failed to fetch spatial indexes");
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+async function fetchQueriesBatchApi(
+  token: string,
+  filterState: QueryFilterState,
+  limit: number,
+  offset: number,
+  sortBy: QuerySortBy,
+  includeStats: boolean
+): Promise<{ queries: SlowQuery[]; stats?: DbPerfStats }> {
+  const opts: RequestInit = {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  };
+  const qParams = buildSharedFilterParams(filterState);
+  qParams.set("limit", String(limit));
+  qParams.set("offset", String(offset));
+  qParams.set("sort", sortBy);
+  const queriesUrl = `/api/v1/system/db-performance/slow-queries?${qParams.toString()}`;
+
+  if (!includeStats) {
+    const res = await fetch(queriesUrl, opts);
+    if (!res.ok) throw new Error("Failed to load more queries");
+    const data = await res.json();
+    return { queries: Array.isArray(data) ? data : [] };
+  }
+
+  const statsUrl = `/api/v1/system/db-performance/stats?${buildSharedFilterParams(filterState).toString()}`;
+  const [qRes, sRes] = await Promise.all([fetch(queriesUrl, opts), fetch(statsUrl, opts)]);
+  if (!qRes.ok || !sRes.ok) throw new Error("Failed to fetch database performance metrics");
+  const [qData, sData] = await Promise.all([qRes.json(), sRes.json()]);
+  return {
+    queries: Array.isArray(qData) ? qData : [],
+    stats: normalizeStats(sData),
+  };
+}
+
 export function useDbPerformance() {
   const { data: session } = useSession();
   const [slowQueries, setSlowQueries] = useState<SlowQuery[]>([]);
   const [spatialIndexes, setSpatialIndexes] = useState<SpatialIndex[]>([]);
   const [stats, setStats] = useState<DbPerfStats>(DEFAULT_STATS);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [indexesLoading, setIndexesLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Server-side pagination & filter state
   const [hasMore, setHasMore] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<QuerySortBy>("total_time");
@@ -119,13 +159,33 @@ export function useDbPerformance() {
   const loadingMoreRef = useRef(false);
   const isFilterEffectMounted = useRef(false);
 
-  const fetchData = useCallback(
+  const fetchSpatialIndexes = useCallback(async () => {
+    const token = session?.accessToken;
+    if (!token) {
+      setIndexesLoading(false);
+      return;
+    }
+    setIndexesLoading(true);
+    try {
+      const list = await fetchSpatialIndexesApi(token);
+      if (mounted.current) setSpatialIndexes(list);
+    } catch (err) {
+      if (mounted.current) {
+        setError(err instanceof Error ? err.message : "Database API unavailable");
+      }
+    } finally {
+      if (mounted.current) setIndexesLoading(false);
+    }
+  }, [session?.accessToken]);
+
+  const fetchQueriesAndStats = useCallback(
     async (resetList = true) => {
-      if (!session?.accessToken) {
+      const token = session?.accessToken;
+      if (!token) {
         setLoading(false);
+        setInitialLoading(false);
         return;
       }
-
       if (resetList) {
         setLoading(true);
         offsetRef.current = 0;
@@ -136,62 +196,37 @@ export function useDbPerformance() {
       }
 
       try {
-        const headers = { Authorization: `Bearer ${session.accessToken}` };
-        const currentOffset = offsetRef.current;
-
-        const slowQueriesUrl = buildSlowQueriesUrl({
-          limit,
-          offset: currentOffset,
+        const filterState: QueryFilterState = {
           searchQuery,
-          sortBy,
           includeSystem,
           selectedRoles,
           minTotalTime,
           preset,
           sourceFilter,
-        });
-
-        const opts = { headers, cache: "no-store" as RequestCache };
-        const [queriesRes, indexesRes, statsRes] = await Promise.all([
-          fetch(slowQueriesUrl, opts),
-          fetch("/api/v1/system/db-performance/spatial-indexes", opts),
-          fetch("/api/v1/system/db-performance/stats", opts),
-        ]);
-
-        if (!queriesRes.ok || !indexesRes.ok || !statsRes.ok) {
-          throw new Error("Failed to fetch database performance metrics");
-        }
-
-        const [queriesData, indexesData, statsData] = await Promise.all([
-          queriesRes.json(),
-          indexesRes.json(),
-          statsRes.json(),
-        ]);
-
+        };
+        const { queries, stats: nextStats } = await fetchQueriesBatchApi(
+          token,
+          filterState,
+          limit,
+          offsetRef.current,
+          sortBy,
+          resetList
+        );
         if (mounted.current) {
-          const normalizedQueries = Array.isArray(queriesData) ? queriesData : [];
-          if (resetList) {
-            setSlowQueries(normalizedQueries);
-            offsetRef.current = normalizedQueries.length;
-          } else {
-            setSlowQueries((prev) => [...prev, ...normalizedQueries]);
-            offsetRef.current += normalizedQueries.length;
-          }
-
-          setHasMore(normalizedQueries.length === limit);
-          setSpatialIndexes(Array.isArray(indexesData) ? indexesData : []);
-          setStats(normalizeStats(statsData));
+          setSlowQueries((prev) => (resetList ? queries : [...prev, ...queries]));
+          offsetRef.current = resetList ? queries.length : offsetRef.current + queries.length;
+          setHasMore(queries.length === limit);
+          if (nextStats) setStats(nextStats);
           setError(null);
         }
       } catch (err) {
         if (mounted.current) {
-          setError(
-            err instanceof Error ? err.message : "Database API unavailable"
-          );
+          setError(err instanceof Error ? err.message : "Database API unavailable");
         }
       } finally {
         if (mounted.current) {
           setLoading(false);
+          setInitialLoading(false);
           setLoadingMore(false);
           loadingMoreRef.current = false;
         }
@@ -209,19 +244,23 @@ export function useDbPerformance() {
     ]
   );
 
-  const fetchDataRef = useRef(fetchData);
-
+  const fetchQueriesRef = useRef(fetchQueriesAndStats);
+  const fetchIndexesRef = useRef(fetchSpatialIndexes);
   useEffect(() => {
-    fetchDataRef.current = fetchData;
-  }, [fetchData]);
+    fetchQueriesRef.current = fetchQueriesAndStats;
+  }, [fetchQueriesAndStats]);
+  useEffect(() => {
+    fetchIndexesRef.current = fetchSpatialIndexes;
+  }, [fetchSpatialIndexes]);
 
   const fetchMore = useCallback(async () => {
     if (loading || loadingMore || !hasMore) return;
-    await fetchData(false);
-  }, [fetchData, loading, loadingMore, hasMore]);
+    await fetchQueriesAndStats(false);
+  }, [fetchQueriesAndStats, loading, loadingMore, hasMore]);
 
   const refresh = useCallback(() => {
-    fetchDataRef.current(true);
+    fetchQueriesRef.current(true);
+    fetchIndexesRef.current();
   }, []);
 
   const resetPerformanceStats = useCallback(async () => {
@@ -232,22 +271,20 @@ export function useDbPerformance() {
         headers: { Authorization: `Bearer ${session.accessToken}` },
         cache: "no-store",
       });
-      if (res.ok) {
-        setSearchQuery("");
-        setSortBy("total_time");
-        setMinTotalTime(null);
-        setSelectedRoles([]);
-        setSourceFilter("");
-        setPreset("all");
-        setIncludeSystem(false);
-        setSlowQueries([]);
-        setStats(DEFAULT_STATS);
-        offsetRef.current = 0;
-        setHasMore(false);
-        setError(null);
-        return true;
-      }
-      return false;
+      if (!res.ok) return false;
+      setSearchQuery("");
+      setSortBy("total_time");
+      setMinTotalTime(null);
+      setSelectedRoles([]);
+      setSourceFilter("");
+      setPreset("all");
+      setIncludeSystem(false);
+      setSlowQueries([]);
+      setStats(DEFAULT_STATS);
+      offsetRef.current = 0;
+      setHasMore(false);
+      setError(null);
+      return true;
     } catch (err) {
       console.error("Failed to reset database statistics:", err);
       return false;
@@ -256,41 +293,28 @@ export function useDbPerformance() {
 
   useEffect(() => {
     if (session?.accessToken) {
-      fetchDataRef.current(true);
+      fetchQueriesRef.current(true);
+      fetchIndexesRef.current();
     }
   }, [session?.accessToken]);
 
-  useEffect(() => {
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   useEffect(() => {
     if (!isFilterEffectMounted.current) {
       isFilterEffectMounted.current = true;
       return;
     }
-    if (session?.accessToken) {
-      refresh();
-    }
-  }, [
-    searchQuery,
-    sortBy,
-    selectedRoles,
-    minTotalTime,
-    preset,
-    includeSystem,
-    sourceFilter,
-    session?.accessToken,
-    refresh,
-  ]);
+    if (session?.accessToken) fetchQueriesRef.current(true);
+  }, [searchQuery, sortBy, selectedRoles, minTotalTime, preset, includeSystem, sourceFilter, session?.accessToken]);
 
   return {
     slowQueries,
     spatialIndexes,
     stats,
+    initialLoading,
     loading,
+    indexesLoading,
     loadingMore,
     hasMore,
     error,

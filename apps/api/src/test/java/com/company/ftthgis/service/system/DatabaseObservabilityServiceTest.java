@@ -164,22 +164,33 @@ class DatabaseObservabilityServiceTest {
     }
 
     @Test
-    @DisplayName("getDbStats returns live availableRoles and totalStatements when extension is installed")
+    @DisplayName("getDbStats applies active query filters and keeps availableRoles globally populated")
     void testGetDbStatsWhenExtensionInstalled() {
         when(jdbcTemplate.query(contains("pg_extension"), any(RowMapper.class))).thenReturn(List.of(1));
-        when(jdbcTemplate.queryForObject(contains("q.mean_exec_time > 50"), eq(Integer.class))).thenReturn(2);
-        when(jdbcTemplate.queryForObject(contains("COUNT(*)::int FROM pg_stat_statements q WHERE 1=1"), eq(Integer.class))).thenReturn(45);
-        when(jdbcTemplate.queryForObject(contains("SUM(q.shared_blks_hit)"), eq(Double.class))).thenReturn(99.85);
-        when(jdbcTemplate.queryForObject(contains("SUM(q.rows)::numeric"), eq(Double.class))).thenReturn(4.2);
+        when(jdbcTemplate.query(
+                argThat((String sql) -> sql != null
+                        && sql.contains("COUNT(*) FILTER (WHERE q.mean_exec_time > 50)")
+                        && sql.contains("q.mean_exec_time >= ?")
+                        && sql.contains("q.total_exec_time >= ?")),
+                any(Object[].class),
+                any(RowMapper.class)
+        )).thenReturn(List.of(Map.of(
+                "slowQueriesCount", 6,
+                "totalStatements", 6,
+                "cacheHitRate", 91.42,
+                "avgRowsPerCall", 18.5
+        )));
         when(jdbcTemplate.query(contains("SELECT DISTINCT COALESCE(r.rolname"), any(RowMapper.class)))
                 .thenReturn(List.of("ftth_user", "postgres"));
 
-        Map<String, Object> stats = databaseObservabilityService.getDbStats();
+        Map<String, Object> stats = databaseObservabilityService.getDbStats(
+                "", "postgres", 100.0, 50.0, 99.0, false, "dashboard"
+        );
         assertEquals(true, stats.get("extensionAvailable"));
-        assertEquals(2, stats.get("slowQueriesCount"));
-        assertEquals(45, stats.get("totalStatements"));
-        assertEquals(99.85, stats.get("cacheHitRate"));
-        assertEquals(4.2, stats.get("avgRowsPerCall"));
+        assertEquals(6, stats.get("slowQueriesCount"));
+        assertEquals(6, stats.get("totalStatements"));
+        assertEquals(91.42, stats.get("cacheHitRate"));
+        assertEquals(18.5, stats.get("avgRowsPerCall"));
         assertEquals(List.of("ftth_user", "postgres"), stats.get("availableRoles"));
     }
 }

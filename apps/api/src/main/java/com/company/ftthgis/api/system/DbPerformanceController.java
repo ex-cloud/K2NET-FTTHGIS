@@ -53,8 +53,26 @@ public class DbPerformanceController {
     }
 
     @GetMapping("/stats")
-    public ResponseEntity<Map<String, Object>> getDbStats() {
-        return ResponseEntity.ok(databaseObservabilityService.getDbStats());
+    public ResponseEntity<Map<String, Object>> getDbStats(
+            @RequestParam(value = "search", defaultValue = "") String search,
+            @RequestParam(value = "role", defaultValue = "") String role,
+            @RequestParam(value = "minTotalTime", required = false) Double minTotalTime,
+            @RequestParam(value = "minMeanTime", required = false) Double minMeanTime,
+            @RequestParam(value = "maxCacheHitRate", required = false) Double maxCacheHitRate,
+            @RequestParam(value = "includeSystem", defaultValue = "false") boolean includeSystem,
+            @RequestParam(value = "source", defaultValue = "") String source
+    ) {
+        return ResponseEntity.ok(
+                databaseObservabilityService.getDbStats(
+                        search,
+                        role,
+                        minTotalTime,
+                        minMeanTime,
+                        maxCacheHitRate,
+                        includeSystem,
+                        source
+                )
+        );
     }
 
     @PostMapping("/reset")

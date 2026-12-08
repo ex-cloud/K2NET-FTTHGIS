@@ -85,16 +85,17 @@ public class DatabaseObservabilityService {
                 return slowQueries;
             }
 
-            boolean filterSystemOut = !includeSystem && !"nondashboard".equalsIgnoreCase(source) && !"system".equalsIgnoreCase(source);
-            String baseScopeWhere = filterSystemOut ? "WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL : "WHERE 1=1 ";
+            QueryFilterClause filterClause = buildQueryFilterClause(
+                    search, role, minTotalTime, minMeanTime, maxCacheHitRate, includeSystem, source
+            );
 
             Double totalGlobalTimeVal = jdbcTemplate.queryForObject(
-                    "SELECT COALESCE(SUM(q.total_exec_time), 0.0) FROM pg_stat_statements q " + baseScopeWhere,
+                    "SELECT COALESCE(SUM(q.total_exec_time), 0.0) FROM pg_stat_statements q " + filterClause.baseScopeWhere(),
                     Double.class
             );
             final double totalGlobalTime = (totalGlobalTimeVal == null || totalGlobalTimeVal <= 0.0) ? 1.0 : totalGlobalTimeVal;
 
-            List<Object> params = new ArrayList<>();
+            List<Object> params = new ArrayList<>(filterClause.params());
             StringBuilder sql = new StringBuilder(
                     "SELECT q.query, q.calls, q.total_exec_time AS total_time, " +
                     "q.mean_exec_time AS mean_time, q.min_exec_time AS min_time, q.max_exec_time AS max_time, " +
@@ -103,49 +104,8 @@ public class DatabaseObservabilityService {
                     "THEN ROUND(100.0 * q.shared_blks_hit / (q.shared_blks_hit + q.shared_blks_read), 2) " +
                     "ELSE 100.0 END AS cache_hit_rate " +
                     "FROM pg_stat_statements q " +
-                    "LEFT JOIN pg_roles r ON q.userid = r.oid " +
-                    baseScopeWhere
-            );
-
-            if ("nondashboard".equalsIgnoreCase(source) || "system".equalsIgnoreCase(source)) {
-                sql.append(SYSTEM_ONLY_FILTER_SQL);
-            } else if ("dashboard".equalsIgnoreCase(source) || "application".equalsIgnoreCase(source)) {
-                if (!filterSystemOut) {
-                    sql.append(SYSTEM_QUERY_EXCLUSION_SQL);
-                }
-            }
-
-            if (search != null && !search.trim().isEmpty()) {
-                sql.append("AND q.query ILIKE ? ");
-                params.add("%" + search.trim() + "%");
-            }
-            if (role != null && !role.trim().isEmpty()) {
-                List<String> roleList = Arrays.stream(role.split(","))
-                        .map(String::trim)
-                        .filter(s -> !s.isEmpty())
-                        .toList();
-                if (roleList.size() == 1) {
-                    sql.append("AND COALESCE(r.rolname, 'postgres') = ? ");
-                    params.add(roleList.get(0));
-                } else if (roleList.size() > 1) {
-                    String placeholders = String.join(",", Collections.nCopies(roleList.size(), "?"));
-                    sql.append("AND COALESCE(r.rolname, 'postgres') IN (").append(placeholders).append(") ");
-                    params.addAll(roleList);
-                }
-            }
-            if (minTotalTime != null && minTotalTime > 0) {
-                sql.append("AND q.total_exec_time >= ? ");
-                params.add(minTotalTime);
-            }
-            if (minMeanTime != null && minMeanTime > 0) {
-                sql.append("AND q.mean_exec_time >= ? ");
-                params.add(minMeanTime);
-            }
-            if (maxCacheHitRate != null && maxCacheHitRate > 0 && maxCacheHitRate < 100) {
-                sql.append("AND (q.shared_blks_hit + q.shared_blks_read) > 0 ");
-                sql.append("AND (100.0 * q.shared_blks_hit / (q.shared_blks_hit + q.shared_blks_read)) <= ? ");
-                params.add(maxCacheHitRate);
-            }
+                    "LEFT JOIN pg_roles r ON q.userid = r.oid "
+            ).append(filterClause.whereSql());
 
             String sortColumn = resolveSortColumn(sort);
             String sortDirection = "cache_hit_rate".equalsIgnoreCase(sort) ? "ASC" : "DESC";
@@ -180,9 +140,25 @@ public class DatabaseObservabilityService {
     }
 
     /**
-     * Returns live aggregate database performance statistics (excluding profiler self-queries).
+     * Backwards-compatible overload returning unfiltered aggregate stats.
      */
     public Map<String, Object> getDbStats() {
+        return getDbStats("", "", null, null, null, false, "");
+    }
+
+    /**
+     * Returns live aggregate database performance statistics scoped to the active query filters,
+     * while keeping availableRoles globally populated from pg_stat_statements.
+     */
+    public Map<String, Object> getDbStats(
+            String search,
+            String role,
+            Double minTotalTime,
+            Double minMeanTime,
+            Double maxCacheHitRate,
+            boolean includeSystem,
+            String source
+    ) {
         Map<String, Object> stats = new HashMap<>();
         stats.put("slowQueriesCount", 0);
         stats.put("totalStatements", 0);
@@ -197,33 +173,39 @@ public class DatabaseObservabilityService {
             }
             stats.put("extensionAvailable", true);
 
-            Integer slowQueries = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*)::int FROM pg_stat_statements q WHERE q.mean_exec_time > 50 " + SYSTEM_QUERY_EXCLUSION_SQL,
-                    Integer.class
+            QueryFilterClause filterClause = buildQueryFilterClause(
+                    search, role, minTotalTime, minMeanTime, maxCacheHitRate, includeSystem, source
             );
-            stats.put("slowQueriesCount", slowQueries != null ? slowQueries : 0);
 
-            Integer totalStatements = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*)::int FROM pg_stat_statements q WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL,
-                    Integer.class
-            );
-            stats.put("totalStatements", totalStatements != null ? totalStatements : 0);
+            String aggregateSql =
+                    "SELECT " +
+                    "  COUNT(*) FILTER (WHERE q.mean_exec_time > 50)::int AS slow_queries_count, " +
+                    "  COUNT(*)::int AS total_statements, " +
+                    "  CASE WHEN COALESCE(SUM(q.shared_blks_hit + q.shared_blks_read), 0) > 0 " +
+                    "    THEN ROUND(100.0 * SUM(q.shared_blks_hit) / SUM(q.shared_blks_hit + q.shared_blks_read), 2) " +
+                    "    ELSE 100.0 END AS cache_hit_rate, " +
+                    "  CASE WHEN COALESCE(SUM(q.calls), 0) > 0 " +
+                    "    THEN ROUND(SUM(q.rows)::numeric / SUM(q.calls), 1) " +
+                    "    ELSE 0.0 END AS avg_rows_per_call " +
+                    "FROM pg_stat_statements q " +
+                    "LEFT JOIN pg_roles r ON q.userid = r.oid " +
+                    filterClause.whereSql();
 
-            Double cacheHitRate = jdbcTemplate.queryForObject(
-                    "SELECT CASE WHEN SUM(q.shared_blks_hit + q.shared_blks_read) > 0 " +
-                    "THEN ROUND(100.0 * SUM(q.shared_blks_hit) / SUM(q.shared_blks_hit + q.shared_blks_read), 2) " +
-                    "ELSE 100.0 END FROM pg_stat_statements q WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL,
-                    Double.class
+            List<Map<String, Object>> aggregateRows = jdbcTemplate.query(
+                    aggregateSql,
+                    filterClause.params().toArray(),
+                    (rs, rowNum) -> {
+                        Map<String, Object> row = new HashMap<>();
+                        row.put("slowQueriesCount", rs.getInt("slow_queries_count"));
+                        row.put("totalStatements", rs.getInt("total_statements"));
+                        row.put("cacheHitRate", rs.getDouble("cache_hit_rate"));
+                        row.put("avgRowsPerCall", rs.getDouble("avg_rows_per_call"));
+                        return row;
+                    }
             );
-            stats.put("cacheHitRate", cacheHitRate != null ? cacheHitRate : 100.0);
-
-            Double avgRows = jdbcTemplate.queryForObject(
-                    "SELECT CASE WHEN SUM(q.calls) > 0 " +
-                    "THEN ROUND(SUM(q.rows)::numeric / SUM(q.calls), 1) " +
-                    "ELSE 0.0 END FROM pg_stat_statements q WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL,
-                    Double.class
-            );
-            stats.put("avgRowsPerCall", avgRows != null ? avgRows : 0.0);
+            if (!aggregateRows.isEmpty()) {
+                stats.putAll(aggregateRows.get(0));
+            }
 
             List<String> roles = jdbcTemplate.query(
                     "SELECT DISTINCT COALESCE(r.rolname, 'postgres') AS rolname " +
@@ -235,6 +217,66 @@ public class DatabaseObservabilityService {
             log.warn("Failed to query live pg_stat_statements stats: {}", e.getMessage());
         }
         return stats;
+    }
+
+    private record QueryFilterClause(String baseScopeWhere, String whereSql, List<Object> params) {}
+
+    private QueryFilterClause buildQueryFilterClause(
+            String search,
+            String role,
+            Double minTotalTime,
+            Double minMeanTime,
+            Double maxCacheHitRate,
+            boolean includeSystem,
+            String source
+    ) {
+        boolean filterSystemOut = !includeSystem
+                && !"nondashboard".equalsIgnoreCase(source)
+                && !"system".equalsIgnoreCase(source);
+        String baseScopeWhere = filterSystemOut ? "WHERE 1=1 " + SYSTEM_QUERY_EXCLUSION_SQL : "WHERE 1=1 ";
+
+        StringBuilder where = new StringBuilder(baseScopeWhere);
+        List<Object> params = new ArrayList<>();
+
+        if ("nondashboard".equalsIgnoreCase(source) || "system".equalsIgnoreCase(source)) {
+            where.append(SYSTEM_ONLY_FILTER_SQL);
+        } else if (("dashboard".equalsIgnoreCase(source) || "application".equalsIgnoreCase(source)) && !filterSystemOut) {
+            where.append(SYSTEM_QUERY_EXCLUSION_SQL);
+        }
+
+        if (search != null && !search.trim().isEmpty()) {
+            where.append("AND q.query ILIKE ? ");
+            params.add("%" + search.trim() + "%");
+        }
+        if (role != null && !role.trim().isEmpty()) {
+            List<String> roleList = Arrays.stream(role.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            if (roleList.size() == 1) {
+                where.append("AND COALESCE(r.rolname, 'postgres') = ? ");
+                params.add(roleList.get(0));
+            } else if (roleList.size() > 1) {
+                String placeholders = String.join(",", Collections.nCopies(roleList.size(), "?"));
+                where.append("AND COALESCE(r.rolname, 'postgres') IN (").append(placeholders).append(") ");
+                params.addAll(roleList);
+            }
+        }
+        if (minTotalTime != null && minTotalTime > 0) {
+            where.append("AND q.total_exec_time >= ? ");
+            params.add(minTotalTime);
+        }
+        if (minMeanTime != null && minMeanTime > 0) {
+            where.append("AND q.mean_exec_time >= ? ");
+            params.add(minMeanTime);
+        }
+        if (maxCacheHitRate != null && maxCacheHitRate > 0 && maxCacheHitRate < 100) {
+            where.append("AND (q.shared_blks_hit + q.shared_blks_read) > 0 ");
+            where.append("AND (100.0 * q.shared_blks_hit / (q.shared_blks_hit + q.shared_blks_read)) <= ? ");
+            params.add(maxCacheHitRate);
+        }
+
+        return new QueryFilterClause(baseScopeWhere, where.toString(), params);
     }
 
     /**

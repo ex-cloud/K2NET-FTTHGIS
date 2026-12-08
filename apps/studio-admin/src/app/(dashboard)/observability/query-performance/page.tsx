@@ -40,7 +40,9 @@ export default function QueryPerformancePage() {
     slowQueries,
     spatialIndexes,
     stats,
+    initialLoading,
     loading,
+    indexesLoading,
     loadingMore,
     hasMore,
     error,
@@ -107,6 +109,17 @@ export default function QueryPerformancePage() {
   }, [fetchMore, hasMore, loadingMore, loading, activeTab, slowQueries.length]);
 
   const activeIndexCount = spatialIndexes.filter((idx) => idx.status === "ACTIVE").length;
+  const filteredActiveIndexCount = spatialFilters.filtered.filter(
+    (idx) => idx.status === "ACTIVE"
+  ).length;
+  const showFilteredSpatialCount =
+    activeTab === "indexes" && spatialFilters.hasActiveFilters;
+  const displayedIndexValue = showFilteredSpatialCount
+    ? `${spatialFilters.filtered.length} / ${spatialIndexes.length}`
+    : spatialIndexes.length;
+  const displayedIndexActiveCount = showFilteredSpatialCount
+    ? filteredActiveIndexCount
+    : activeIndexCount;
 
   return (
     <>
@@ -150,7 +163,7 @@ export default function QueryPerformancePage() {
           },
           {
             label: t("observability.query_perf_kpi_indexes"),
-            count: spatialIndexes.length,
+            count: displayedIndexValue,
             variant: "muted",
           },
         ]}
@@ -159,7 +172,7 @@ export default function QueryPerformancePage() {
             <RichKpiCard
               title={t("observability.query_perf_kpi_slow")}
               icon={<Gauge className="size-3.5" />}
-              value={loading ? "..." : stats.slowQueriesCount}
+              value={initialLoading ? "..." : stats.slowQueriesCount}
               subValue={t("observability.query_perf_kpi_statements_sub", {
                 total: stats.totalStatements,
               })}
@@ -168,20 +181,20 @@ export default function QueryPerformancePage() {
             <RichKpiCard
               title={t("observability.query_perf_kpi_cache")}
               icon={<HardDrive className="size-3.5" />}
-              value={loading ? "..." : `${stats.cacheHitRate.toFixed(2)}%`}
+              value={initialLoading ? "..." : `${stats.cacheHitRate.toFixed(2)}%`}
               description={t("observability.query_perf_kpi_cache_sub")}
             />
             <RichKpiCard
               title={t("observability.query_perf_kpi_rows")}
               icon={<Rows3 className="size-3.5" />}
-              value={loading ? "..." : stats.avgRowsPerCall.toFixed(1)}
+              value={initialLoading ? "..." : stats.avgRowsPerCall.toFixed(1)}
               description={t("observability.query_perf_kpi_rows_sub")}
             />
             <RichKpiCard
               title={t("observability.query_perf_kpi_indexes")}
               icon={<Layers className="size-3.5" />}
-              value={loading ? "..." : spatialIndexes.length}
-              subValue={`${activeIndexCount} ACTIVE`}
+              value={initialLoading && indexesLoading ? "..." : displayedIndexValue}
+              subValue={`${displayedIndexActiveCount} ACTIVE`}
               description={t("observability.query_perf_kpi_indexes_sub")}
               onClick={() => setActiveTab("indexes")}
             />
@@ -254,7 +267,7 @@ export default function QueryPerformancePage() {
                 filters={spatialFilters}
                 compactView={compactView}
                 onToggleCompactView={toggleCompactView}
-                loading={loading}
+                loading={indexesLoading}
                 refresh={refresh}
               />
             )}
@@ -302,7 +315,7 @@ export default function QueryPerformancePage() {
         ) : (
           <SpatialIndexTable
             spatialIndexes={spatialFilters.filtered}
-            loading={loading}
+            loading={indexesLoading}
           />
         )}
       </EnterpriseCommandCenterShell>
