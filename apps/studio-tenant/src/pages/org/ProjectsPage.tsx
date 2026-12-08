@@ -3,9 +3,11 @@ import { Box, Layers, Network, Plus, Users } from "lucide-react";
 import {
   Button,
   EmptyState,
-  EnterpriseCommandCenterShell,
+  EnterpriseDataShell,
   EnterpriseKpiGrid,
   EnterpriseToolbar,
+  PageHero,
+  PageLayout,
   RichKpiCard,
   Select,
   SelectContent,
@@ -103,9 +105,10 @@ export function ProjectsPage() {
     const filtered = projects.filter((p) => {
       const matchQuery =
         !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        Boolean(p.description && p.description.toLowerCase().includes(q));
+        (p.name || "").toLowerCase().includes(q) ||
+        (p.code || "").toLowerCase().includes(q) ||
+        (p.region || "").toLowerCase().includes(q) ||
+        (p.description || "").toLowerCase().includes(q);
       const matchStatus =
         statusFilter === "ALL" ||
         (statusFilter === "ACTIVE" && p.status !== "ARCHIVED") ||
@@ -116,7 +119,7 @@ export function ProjectsPage() {
     return filtered.sort((a: Project, b: Project) => {
       if (sortBy === "subscribers") return (b.totalSubscribers || 0) - (a.totalSubscribers || 0);
       if (sortBy === "cableLength") return (b.cableLengthKm || 0) - (a.cableLengthKm || 0);
-      if (sortBy === "name") return a.name.localeCompare(b.name);
+      if (sortBy === "name") return (a.name || "").localeCompare(b.name || "");
       return (
         new Date(b.updatedAt || b.createdAt || 0).getTime() -
         new Date(a.updatedAt || a.createdAt || 0).getTime()
@@ -124,7 +127,8 @@ export function ProjectsPage() {
     });
   }, [projects, searchQuery, statusFilter, sortBy]);
 
-  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "ALL" || sortBy !== "updatedAt";
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || statusFilter !== "ALL" || sortBy !== "updatedAt";
 
   const handleOpenCreateProject = () => {
     if (isTrialExpired || status === "TRIAL_EXPIRED") {
@@ -223,150 +227,184 @@ export function ProjectsPage() {
   ) : undefined;
 
   return (
-    <>
-      <EnterpriseCommandCenterShell
-        icon={<Box className="h-5 w-5" />}
+    <PageLayout variant="workspace" spaceY="space-y-5">
+      <PageHero
+        bordered={false}
+        className="pb-0"
         title={t("projects.project_list_label")}
-        description={t("projects.overview_subtitle")}
-        compactView={compactView}
-        metaChips={[
-          { label: t("projects.tab_active"), count: stats.active },
-          { label: t("projects.tab_archived"), count: stats.archived, variant: "muted" },
-          { label: t("projects.project_capacity"), count: `${usedProjects}/${maxProjects}`, variant: "muted" },
-        ]}
-        kpiGrid={
-          <EnterpriseKpiGrid columns={4}>
-            <RichKpiCard
-              title={t("projects.active_project")}
-              icon={<Box className="size-3.5" />}
-              value={isLoading ? "..." : stats.active}
-              subValue={`${usedProjects}/${maxProjects}`}
-              description={`${tier.toUpperCase()} · ${stats.archived} ${t("projects.tab_archived")}`}
-            />
-            <RichKpiCard
-              title={t("projects.stats_total_subscribers")}
-              icon={<Users className="size-3.5" />}
-              value={isLoading ? "..." : formatNumber(stats.subscribers)}
-              description={t("projects.unit_subscribers")}
-            />
-            <RichKpiCard
-              title={t("projects.stats_cable_length")}
-              icon={<Network className="size-3.5" />}
-              value={isLoading ? "..." : `${stats.cableKm.toFixed(1)} km`}
-              description={t("projects.unit_km_cable")}
-            />
-            <RichKpiCard
-              title={t("gis.odc_odp_devices")}
-              icon={<Layers className="size-3.5" />}
-              value={isLoading ? "..." : `${stats.odc} / ${stats.odp}`}
-              description={`${t("projects.stats_odc_count")} / ${t("projects.stats_odp_count")}`}
-            />
-          </EnterpriseKpiGrid>
+        icon={Box}
+        subtitle={t("projects.overview_subtitle")}
+        meta={
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
+            <span>
+              <strong className="font-mono text-foreground">{stats.active}</strong>{" "}
+              {t("projects.tab_active")}
+            </span>
+            <span className="text-muted-foreground/40">/</span>
+            <span>
+              <strong className="font-mono text-foreground">{stats.archived}</strong>{" "}
+              {t("projects.tab_archived")}
+            </span>
+            <span className="text-muted-foreground/40">/</span>
+            <span>
+              <strong className="font-mono text-foreground">
+                {usedProjects}/{maxProjects}
+              </strong>{" "}
+              {t("projects.project_capacity")}
+            </span>
+          </div>
         }
-        toolbar={
-          <EnterpriseToolbar
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            searchPlaceholder={t("gis.search_projects")}
-            clearSearchLabel={t("common.clear_search")}
-            hasActiveFilters={hasActiveFilters}
-            onResetFilters={() => {
-              setSearchQuery("");
-              setStatusFilter("ALL");
-              setSortBy("updatedAt");
-            }}
-            resetLabel={t("common.reset")}
-            compactView={compactView}
-            onToggleCompactView={() => setCompactView((v) => !v)}
-            compactViewLabel={compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            viewModes={["grid", "list", "table"] as const}
-            onRefresh={() => void refetch()}
-            isRefreshing={isLoading}
-            refreshLabel={t("gis.refresh_projects")}
-            filters={
-              <>
-                <Select
-                  value={statusFilter}
-                  onValueChange={(val) => setStatusFilter(val as StatusFilter)}
-                >
-                  <SelectTrigger className="h-7 text-xs w-[135px] bg-card border-border/80">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-border text-foreground text-xs">
-                    <SelectItem value="ALL">{t("projects.tab_all")} ({projects.length})</SelectItem>
-                    <SelectItem value="ACTIVE">{t("projects.tab_active")} ({stats.active})</SelectItem>
-                    <SelectItem value="ARCHIVED">{t("projects.tab_archived")} ({stats.archived})</SelectItem>
-                  </SelectContent>
-                </Select>
+      />
 
-                <Select value={sortBy} onValueChange={(val) => setSortBy(val as SortOption)}>
-                  <SelectTrigger className="h-7 text-xs w-[165px] bg-card border-border/80">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-border text-foreground text-xs">
-                    <SelectItem value="updatedAt">{t("projects.sort_last_modified")}</SelectItem>
-                    <SelectItem value="subscribers">{t("projects.sort_subscribers")}</SelectItem>
-                    <SelectItem value="cableLength">{t("projects.sort_cable_length")}</SelectItem>
-                    <SelectItem value="name">{t("projects.sort_name")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </>
+      {/* Responsive 2-Column Layout: Left = KPI + EnterpriseDataShell, Right = Compact Quota Usage Widget */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
+          {!compactView && (
+            <EnterpriseKpiGrid columns={4}>
+              <RichKpiCard
+                title={t("projects.active_project")}
+                icon={<Box className="size-3.5" />}
+                value={isLoading ? "..." : stats.active}
+                subValue={`${usedProjects}/${maxProjects}`}
+                description={`${tier.toUpperCase()} · ${stats.archived} ${t("projects.tab_archived")}`}
+              />
+              <RichKpiCard
+                title={t("projects.stats_total_subscribers")}
+                icon={<Users className="size-3.5" />}
+                value={isLoading ? "..." : formatNumber(stats.subscribers)}
+                description={t("projects.unit_subscribers")}
+              />
+              <RichKpiCard
+                title={t("projects.stats_cable_length")}
+                icon={<Network className="size-3.5" />}
+                value={isLoading ? "..." : `${stats.cableKm.toFixed(1)} km`}
+                description={t("projects.unit_km_cable")}
+              />
+              <RichKpiCard
+                title={t("gis.odc_odp_devices")}
+                icon={<Layers className="size-3.5" />}
+                value={isLoading ? "..." : `${stats.odc} / ${stats.odp}`}
+                description={`${t("projects.stats_odc_count")} / ${t("projects.stats_odp_count")}`}
+              />
+            </EnterpriseKpiGrid>
+          )}
+
+          <EnterpriseDataShell
+            className="flex-none"
+            toolbar={
+              <EnterpriseToolbar
+                searchValue={searchQuery}
+                onSearchChange={setSearchQuery}
+                searchPlaceholder={t("gis.search_projects")}
+                clearSearchLabel={t("common.clear_search")}
+                hasActiveFilters={hasActiveFilters}
+                onResetFilters={() => {
+                  setSearchQuery("");
+                  setStatusFilter("ALL");
+                  setSortBy("updatedAt");
+                }}
+                resetLabel={t("common.reset")}
+                compactView={compactView}
+                onToggleCompactView={() => setCompactView((v) => !v)}
+                compactViewLabel={
+                  compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+                }
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                viewModes={["grid", "list", "table"] as const}
+                onRefresh={() => void refetch()}
+                isRefreshing={isLoading}
+                refreshLabel={t("gis.refresh_projects")}
+                filters={
+                  <>
+                    <Select
+                      value={statusFilter}
+                      onValueChange={(val) => setStatusFilter(val as StatusFilter)}
+                    >
+                      <SelectTrigger className="h-7 text-xs w-[130px] bg-card border-border/80">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-popover border-border text-foreground text-xs">
+                        <SelectItem value="ALL">
+                          {t("projects.tab_all")} ({projects.length})
+                        </SelectItem>
+                        <SelectItem value="ACTIVE">
+                          {t("projects.tab_active")} ({stats.active})
+                        </SelectItem>
+                        <SelectItem value="ARCHIVED">
+                          {t("projects.tab_archived")} ({stats.archived})
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    <Select value={sortBy} onValueChange={(val) => setSortBy(val as SortOption)}>
+                      <SelectTrigger className="h-7 text-xs w-[155px] bg-card border-border/80">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-popover border-border text-foreground text-xs">
+                        <SelectItem value="updatedAt">{t("projects.sort_last_modified")}</SelectItem>
+                        <SelectItem value="subscribers">{t("projects.sort_subscribers")}</SelectItem>
+                        <SelectItem value="cableLength">{t("projects.sort_cable_length")}</SelectItem>
+                        <SelectItem value="name">{t("projects.sort_name")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </>
+                }
+                primaryAction={createActionButton}
+              />
             }
-            primaryAction={createActionButton}
-          />
-        }
-        footer={
-          <div className="p-4 border-t border-border/60 bg-muted/10">
-            <ProjectUsageWidget projects={projects} />
-          </div>
-        }
-      >
-        {viewMode === "table" ? (
-          <ProjectTableView
-            projects={filteredAndSortedProjects}
-            isLoading={isLoading}
-            emptyDescription={
-              searchQuery ? t("gis.no_projects_search_desc") : t("gis.no_projects_empty_desc")
-            }
-            emptyAction={createActionButton}
-            onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
-            onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
-            onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
-          />
-        ) : isLoading ? (
-          <div className="flex h-48 w-full items-center justify-center">
-            <div className="flex flex-col items-center gap-2">
-              <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              <span className="text-xs font-mono text-muted-foreground">
-                {t("gis.loading_projects")}
-              </span>
-            </div>
-          </div>
-        ) : filteredAndSortedProjects.length > 0 ? (
-          <div className="p-4">
-            <ProjectCardGrid
-              projects={filteredAndSortedProjects}
-              viewMode={viewMode}
-              onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
-              onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
-              onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
-            />
-          </div>
-        ) : (
-          <div className="p-6">
-            <EmptyState
-              icon={<Box className="size-6 text-muted-foreground/80" />}
-              title={t("gis.no_projects_found")}
-              description={
-                searchQuery ? t("gis.no_projects_search_desc") : t("gis.no_projects_empty_desc")
-              }
-              action={createActionButton}
-            />
-          </div>
-        )}
-      </EnterpriseCommandCenterShell>
+          >
+            {viewMode === "table" ? (
+              <ProjectTableView
+                projects={filteredAndSortedProjects}
+                isLoading={isLoading}
+                emptyDescription={
+                  searchQuery ? t("gis.no_projects_search_desc") : t("gis.no_projects_empty_desc")
+                }
+                emptyAction={createActionButton}
+                onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
+                onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
+                onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
+              />
+            ) : isLoading ? (
+              <div className="flex h-48 w-full items-center justify-center">
+                <div className="flex flex-col items-center gap-2">
+                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                  <span className="text-xs font-mono text-muted-foreground">
+                    {t("gis.loading_projects")}
+                  </span>
+                </div>
+              </div>
+            ) : filteredAndSortedProjects.length > 0 ? (
+              <div className="p-4">
+                <ProjectCardGrid
+                  projects={filteredAndSortedProjects}
+                  viewMode={viewMode}
+                  onDeleteProject={hasDeletePermission ? handleRequestDelete : undefined}
+                  onArchiveProject={hasArchivePermission ? handleRequestArchive : undefined}
+                  onUnarchiveProject={hasArchivePermission ? handleRequestRestore : undefined}
+                />
+              </div>
+            ) : (
+              <div className="p-6">
+                <EmptyState
+                  icon={<Box className="size-6 text-muted-foreground/80" />}
+                  title={t("gis.no_projects_found")}
+                  description={
+                    searchQuery ? t("gis.no_projects_search_desc") : t("gis.no_projects_empty_desc")
+                  }
+                  action={createActionButton}
+                />
+              </div>
+            )}
+          </EnterpriseDataShell>
+        </div>
+
+        {/* Right Column: Compact Plan Quota Usage Widget (separate from project list/table) */}
+        <div className="lg:col-span-4 xl:col-span-3 min-w-0">
+          <ProjectUsageWidget projects={projects} />
+        </div>
+      </div>
 
       <ProjectCreateWizard open={createModalOpen} onOpenChange={setCreateModalOpen} />
 
@@ -410,6 +448,6 @@ export function ProjectsPage() {
         }
         onUpgradeClick={() => navigate({ to: "/billing" })}
       />
-    </>
+    </PageLayout>
   );
 }

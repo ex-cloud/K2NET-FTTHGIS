@@ -58,7 +58,7 @@ export function InvoicesHistoryPage() {
       if (statusFilter !== "ALL" && inv.status !== statusFilter) return false;
       if (!q) return true;
       return (
-        inv.invoiceNumber.toLowerCase().includes(q) ||
+        (inv.invoiceNumber || "").toLowerCase().includes(q) ||
         (inv.description || "").toLowerCase().includes(q) ||
         (inv.paymentMethod || "").toLowerCase().includes(q)
       );

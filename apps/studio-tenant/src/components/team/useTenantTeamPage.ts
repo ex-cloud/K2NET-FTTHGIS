@@ -17,7 +17,7 @@ export function useTenantTeamPage() {
   const routerState = useRouterState();
   const pathname = routerState.location.pathname;
   const orgSlug = getCurrentOrgSlug() || "system";
-  const { tier } = useTenantSubscription();
+  const { maxMembers } = useTenantSubscription();
   const { canAccess } = usePermissions();
 
   const translate: UnifiedTranslateFn = React.useCallback(
@@ -119,10 +119,6 @@ export function useTenantTeamPage() {
       return true;
     });
   }, [members, searchQuery, statusFilter, roleFilter]);
-
-  // Fix: starter tier previously fell into enterprise (100) branch
-  const maxMembers =
-    tier === "free" ? 1 : tier === "starter" ? 5 : tier === "pro" ? 10 : 100;
 
   const refetchMembers = React.useCallback(() => {
     void queryClient.invalidateQueries({

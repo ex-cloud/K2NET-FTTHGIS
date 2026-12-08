@@ -28,6 +28,8 @@ public class SubscriptionSummaryResponse {
     private int effectiveMaxProjects;
     private int archivedProjects;
     private int maxArchivedProjects;
+    private int maxMembers;
+    private int effectiveMaxMembers;
 
     // Deprecated fields kept for backward compatibility with studio-admin
     private int maxOlts;

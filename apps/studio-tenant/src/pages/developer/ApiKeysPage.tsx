@@ -343,11 +343,11 @@ export const ApiKeysPage: React.FC = () => {
       if (statusFilter === "INACTIVE" && isActiveKey) return false;
       if (typeFilter !== "ALL" && (item.tokenType || "SERVICE_ACCOUNT") !== typeFilter) return false;
       if (!q) return true;
-      const scopeMatch = (item.scopes || []).some((s) => s.toLowerCase().includes(q));
+      const scopeMatch = (item.scopes || []).some((s) => (s || "").toLowerCase().includes(q));
       return (
-        item.name.toLowerCase().includes(q) ||
-        item.keyPrefix.toLowerCase().includes(q) ||
-        item.maskedKey.toLowerCase().includes(q) ||
+        (item.name || "").toLowerCase().includes(q) ||
+        (item.keyPrefix || "").toLowerCase().includes(q) ||
+        (item.maskedKey || "").toLowerCase().includes(q) ||
         scopeMatch
       );
     });

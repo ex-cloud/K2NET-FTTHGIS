@@ -20,6 +20,8 @@ export interface SubscriptionSummary {
   effectiveMaxProjects?: number;
   archivedProjects?: number;
   maxArchivedProjects?: number;
+  maxMembers?: number;
+  effectiveMaxMembers?: number;
 
   // Hardware Quotas & Live Usage
   maxOlts: number;
@@ -61,6 +63,13 @@ const TIER_PROJECT_LIMITS: Record<NormalizedTier, number> = {
   starter: 2,
   pro: 6,
   enterprise: 25,
+};
+
+const TIER_MEMBER_LIMITS: Record<NormalizedTier, number> = {
+  free: 1,
+  starter: 5,
+  pro: 10,
+  enterprise: 100,
 };
 
 function parseTier(rawInput?: string): NormalizedTier {
@@ -294,6 +303,13 @@ export function useTenantSubscription() {
     maxArchivedProjects,
     archivedPercentage,
     canArchiveProject,
+
+    // Workspace Member seat quota (from backend DB SubscriptionSummary)
+    maxMembers:
+      summary?.effectiveMaxMembers ??
+      summary?.maxMembers ??
+      TIER_MEMBER_LIMITS[tier] ??
+      1,
 
     // ODP limits
     usedOdps,

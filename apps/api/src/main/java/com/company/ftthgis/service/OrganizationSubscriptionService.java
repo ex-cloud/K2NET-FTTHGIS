@@ -144,6 +144,12 @@ public class OrganizationSubscriptionService {
         int apiRateLimitMax = getConfigInt(org, "api_rate_limit_max", defaultApiRateLimit);
         int apiRateLimitUsed = getConfigInt(org, "api_rate_limit_used", 0);
 
+        String resolvedPlanName = plan != null && plan.getName() != null ? plan.getName().toUpperCase(Locale.ROOT) : "PRO";
+        int defaultMaxMembers = resolvedPlanName.contains("ENTERPRISE") || resolvedPlanName.contains("TELCO") ? 100
+                : resolvedPlanName.contains("PRO") ? 10
+                : resolvedPlanName.contains("STARTER") || resolvedPlanName.contains("LITE") ? 5 : 1;
+        int effectiveMaxMembers = getConfigInt(org, "max_members", defaultMaxMembers);
+
         // 2. Booster Status
         boolean isBoosterActive = org.isBoosterActive();
         int boosterOlts = org.getBoosterOlts() != null ? org.getBoosterOlts() : 0;
@@ -187,6 +193,8 @@ public class OrganizationSubscriptionService {
                 .effectiveMaxProjects(effectiveMaxProjects)
                 .archivedProjects(archivedProjects)
                 .maxArchivedProjects(maxArchivedProjects)
+                .maxMembers(effectiveMaxMembers)
+                .effectiveMaxMembers(effectiveMaxMembers)
                 // Hardware OLT fields (independent from projects)
                 .maxOlts(effectiveMaxOlts)
                 .usedOlts(usedOlts)

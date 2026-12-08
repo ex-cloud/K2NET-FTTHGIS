@@ -70,7 +70,7 @@ export function ProjectTableView({
                   {project.name}
                 </Link>
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <span className="font-mono uppercase">{project.code}</span>
+                  <span className="font-mono uppercase">{project.code || "—"}</span>
                   <span>·</span>
                   <span className="inline-flex items-center gap-0.5 truncate">
                     <MapPin className="size-3 shrink-0" />

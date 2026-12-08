@@ -360,9 +360,9 @@ export function WebhooksPage() {
       }
       if (!q) return true;
       return (
-        w.name.toLowerCase().includes(q) ||
-        w.url.toLowerCase().includes(q) ||
-        w.events.some((ev) => ev.toLowerCase().includes(q))
+        (w.name || "").toLowerCase().includes(q) ||
+        (w.url || "").toLowerCase().includes(q) ||
+        (w.events || []).some((ev) => (ev || "").toLowerCase().includes(q))
       );
     });
   }, [webhooks, searchQuery, statusFilter]);
