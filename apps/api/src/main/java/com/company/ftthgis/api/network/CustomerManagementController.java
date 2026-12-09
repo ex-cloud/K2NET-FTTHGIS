@@ -34,8 +34,9 @@ public class CustomerManagementController {
             @RequestParam(required = false) String name,
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String odpCode,
+            @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
-        return ResponseEntity.ok(customerService.getCustomers(search, status, name, code, odpCode, pageable));
+        return ResponseEntity.ok(customerService.getCustomers(search, status, name, code, odpCode, projectId, pageable));
     }
 
     @GetMapping("/{code}")

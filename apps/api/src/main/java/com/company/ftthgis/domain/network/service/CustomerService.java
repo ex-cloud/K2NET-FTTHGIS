@@ -44,8 +44,17 @@ public class CustomerService {
 
     @Transactional(readOnly = true)
     public Page<CustomerDto> getCustomers(String search, String status, String name, String code, String odpCode, Pageable pageable) {
+        return getCustomers(search, status, name, code, odpCode, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<CustomerDto> getCustomers(String search, String status, String name, String code, String odpCode, UUID projectId, Pageable pageable) {
         Specification<Customer> spec = (root, query, cb) -> {
             var predicates = cb.conjunction();
+
+            if (projectId != null) {
+                predicates = cb.and(predicates, cb.equal(root.get("project").get("id"), projectId));
+            }
             
             if (StringUtils.hasText(search)) {
                 String likePattern = "%" + search.toLowerCase() + "%";
@@ -107,8 +116,7 @@ public class CustomerService {
             organizationRepository.findById(orgId).ifPresent(org -> {
                 SubscriptionPlan plan = org.getSubscriptionPlan();
                 if (plan != null && plan.getMaxCustomers() != null) {
-                    String projectIdStr = TenantContext.getTenantId();
-                    UUID projectId = projectIdStr != null ? UUID.fromString(projectIdStr) : null;
+                    UUID projectId = resolveProjectUuid(dto.getProjectId());
                     long currentCount = projectId != null
                             ? networkNodeRepository.countByTypeAndProjectId("CUSTOMER", projectId)
                             : 0;
@@ -125,20 +133,19 @@ public class CustomerService {
         // --- ABAC: Geofencing Check ---
         // Geofencing is applied after coordinates are resolved (may come from geocoding)
         // so we build the point first, then validate
-        String projectIdStr = TenantContext.getTenantId();
+        UUID geofenceProjectId = resolveProjectUuid(dto.getProjectId());
 
         Customer customer = new Customer();
         updateEntityFromDto(customer, dto);
 
-        if (projectIdStr != null && customer.getGeom() != null) {
-            UUID projectId = UUID.fromString(projectIdStr);
-            projectRepository.findById(projectId).ifPresent(project -> {
+        if (geofenceProjectId != null && customer.getGeom() != null) {
+            projectRepository.findById(geofenceProjectId).ifPresent(project -> {
                 if (project.getBoundaryGeom() != null) {
                     if (!project.getBoundaryGeom().contains(customer.getGeom())) {
                         throw new RuntimeException(
                                 "Geofencing violation: Customer location is outside the project's boundary area.");
                     }
-                    log.debug("✅ Customer geofencing OK for project: {}", projectId);
+                    log.debug("✅ Customer geofencing OK for project: {}", geofenceProjectId);
                 }
             });
         }
@@ -274,6 +281,21 @@ public class CustomerService {
         }
         if (StringUtils.hasText(dto.getLastNote())) {
             customer.setLastNote(dto.getLastNote());
+        }
+    }
+
+    private UUID resolveProjectUuid(UUID dtoProjectId) {
+        if (dtoProjectId != null) {
+            return dtoProjectId;
+        }
+        String raw = TenantContext.getTenantId();
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return null;
         }
     }
 }

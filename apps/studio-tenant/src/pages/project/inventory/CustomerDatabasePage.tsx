@@ -1,39 +1,39 @@
 import * as React from "react";
-import { useParams } from "@tanstack/react-router";
-import {
-  Plus,
-  Search,
-  MoreVertical,
-  Signal,
-  Loader2,
-  Users,
-} from "lucide-react";
-import {
-  PageLayout,
-  PageHero,
-  Card,
-  Button,
-  Input,
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@k2net/ui";
-import { useQuery } from "@tanstack/react-query";
-import { apiClient } from "../../../lib/api-client";
-import { AssetDialog } from "../../../components/inventory/AssetDialogs";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import type { ColumnDef } from "@tanstack/react-table";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@k2net/i18n";
+import {
+  Badge,
+  Button,
+  DataTable,
+  DataTableColumnHeader,
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  EnterpriseToolbar,
+  RichKpiCard,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@k2net/ui";
+import { AlertTriangle, Link2, MapPin, Plus, Signal, Trash2, Users } from "lucide-react";
+import { toast } from "sonner";
+import { apiClient } from "../../../lib/api-client";
+import { networkApi } from "../../../lib/api/network";
+import { usePermissions } from "../../../hooks/use-permissions";
+import { AssetDialog } from "../../../components/inventory/AssetDialogs";
+import {
+  InventoryDeleteDialog,
+  getInventoryStatusBadgeVariant,
+} from "../../../components/inventory/InventorySharedParts";
 
-interface CustomerItem {
+interface CustomerRecord {
   id: string;
   code: string;
-  name: string;
+  name?: string;
+  phone?: string;
   address?: string;
   status?: string;
   healthStatus?: string;
@@ -43,151 +43,321 @@ interface CustomerItem {
   lng?: number;
 }
 
+type StatusFilter = "ALL" | "ACTIVE" | "ONLINE" | "INACTIVE" | "OFFLINE";
+
 export function CustomerDatabasePage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { canAccess } = usePermissions();
+  const canManage = canAccess("network.manage");
   const params = useParams({ strict: false }) as { projectId?: string };
   const projectId = params?.projectId || "";
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [searchQuery, setSearchQuery] = React.useState("");
 
-  const { data: customerData, isLoading } = useQuery<{ content: CustomerItem[] } | CustomerItem[]>({
-    queryKey: ["project-customers", projectId, searchQuery],
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
+  const [compactView, setCompactView] = React.useState(false);
+  const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<CustomerRecord | null>(null);
+
+  const { data: customerData, isLoading, isFetching, refetch } = useQuery<
+    { content: CustomerRecord[] } | CustomerRecord[]
+  >({
+    queryKey: ["project-customers", projectId],
     queryFn: async () => {
-      try {
-        const queryParam = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : "";
-        return await apiClient<{ content: CustomerItem[] } | CustomerItem[]>(
-          `/api/v1/network/customers?size=50${queryParam}`
-        );
-      } catch (err) {
-        console.warn("Failed to fetch customers:", err);
-        return [];
-      }
+      const projParam = projectId ? `&projectId=${encodeURIComponent(projectId)}` : "";
+      return apiClient<{ content: CustomerRecord[] } | CustomerRecord[]>(
+        `/api/v1/network/customers?size=100${projParam}`
+      );
     },
     staleTime: 30 * 1000,
   });
 
-  const customers: CustomerItem[] = React.useMemo(() => {
+  const customers = React.useMemo<CustomerRecord[]>(() => {
     if (!customerData) return [];
     if (Array.isArray(customerData)) return customerData;
-    if (Array.isArray(customerData.content)) return customerData.content;
-    return [];
+    return Array.isArray(customerData.content) ? customerData.content : [];
   }, [customerData]);
 
-  return (
-    <PageLayout variant="workspace" spaceY="space-y-6">
-      <PageHero
-        title={t("inventory.customer_title")}
-        subtitle={t("inventory.customer_subtitle")}
-        icon={Users}
-        actions={
-          <Button
-            size="sm"
-            onClick={() => setModalOpen(true)}
-            className="h-7 px-2.5 text-xs font-medium gap-1.5 shadow-xs rounded-md"
+  const filteredCustomers = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return customers.filter((item) => {
+      if (statusFilter !== "ALL" && (item.status || "").toUpperCase() !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (item.code || "").toLowerCase().includes(q) ||
+        (item.name || "").toLowerCase().includes(q) ||
+        (item.odpCode || "").toLowerCase().includes(q) ||
+        (item.phone || "").toLowerCase().includes(q) ||
+        (item.address || "").toLowerCase().includes(q)
+      );
+    });
+  }, [customers, searchQuery, statusFilter]);
+
+  const stats = React.useMemo(() => {
+    const total = customers.length;
+    const active = customers.filter((c) => {
+      const s = (c.status || "").toUpperCase();
+      return s === "ACTIVE" || s === "ONLINE";
+    }).length;
+    const connectedOdp = customers.filter((c) => Boolean(c.odpCode)).length;
+    const unlinked = customers.filter((c) => {
+      const s = (c.status || "").toUpperCase();
+      return !c.odpCode || s === "OFFLINE" || s === "INACTIVE";
+    }).length;
+    return { total, active, connectedOdp, unlinked };
+  }, [customers]);
+
+  const deleteMutation = useMutation({
+    mutationFn: async (item: CustomerRecord) => {
+      await networkApi.deleteAsset("CUSTOMER", item.id, "Removed from Subscriber Database", projectId);
+      return item;
+    },
+    onSuccess: (item) => {
+      toast.success(t("inventory.inv_asset_deleted", { code: item.code }));
+      setDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
+    },
+    onError: (err: unknown) => {
+      toast.error((err as Error)?.message || t("common.error_occurred"));
+    },
+  });
+
+  const handleViewMap = React.useCallback(
+    (item: CustomerRecord) => {
+      if (!projectId) return;
+      navigate({
+        to: "/project/$projectId/infrastructure/topology",
+        params: { projectId },
+        search: { focus: item.code } as Record<string, string>,
+      });
+    },
+    [navigate, projectId]
+  );
+
+  const columns = React.useMemo<ColumnDef<CustomerRecord>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("inventory.customer_name")} />
+        ),
+        cell: ({ row }) => (
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-foreground block truncate">
+              {row.original.name || t("inventory.default_name")}
+            </span>
+            <span className="font-mono text-[11px] text-muted-foreground block truncate">
+              {row.original.code}
+            </span>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "odpCode",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("inventory.odp_port")} />
+        ),
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-foreground">
+            {row.original.odpCode || t("inventory.not_connected")}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "phone",
+        header: () => <span>{t("inventory.inv_contact")}</span>,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {row.original.phone || "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "address",
+        header: () => <span>{t("inventory.address")}</span>,
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground max-w-[240px] truncate block">
+            {row.original.address || "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("common.status")} />
+        ),
+        cell: ({ row }) => (
+          <Badge
+            variant={getInventoryStatusBadgeVariant(row.original.status)}
+            className="text-[10px] font-mono uppercase gap-1"
           >
-            <Plus className="h-3.5 w-3.5" />
-            {t("inventory.add_customer")}
-          </Button>
+            <Signal className="size-3" />
+            {row.original.status || "ACTIVE"}
+          </Badge>
+        ),
+      },
+      {
+        id: "actions",
+        header: () => <div className="text-right">{t("common.actions")}</div>,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => handleViewMap(row.original)}
+              className="gap-1"
+            >
+              <MapPin className="size-3" />
+              {t("inventory.view_on_map")}
+            </Button>
+            {canManage && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setDeleteTarget(row.original)}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
+                aria-label={t("common.delete")}
+              >
+                <Trash2 className="size-3" />
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [canManage, handleViewMap, t]
+  );
+
+  const addButton = canManage ? (
+    <Button size="sm" onClick={() => setAddModalOpen(true)} className="gap-1.5">
+      <Plus className="size-3.5" />
+      <span>{t("inventory.add_customer")}</span>
+    </Button>
+  ) : undefined;
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "ALL";
+
+  return (
+    <>
+      <EnterpriseCommandCenterShell
+        icon={<Users className="size-5" />}
+        title={t("inventory.customer_title")}
+        description={t("inventory.customer_subtitle")}
+        compactView={compactView}
+        metaChips={[
+          { label: t("inventory.inv_customer_kpi_active"), count: stats.active },
+          { label: t("inventory.inv_customer_kpi_total"), count: stats.total, variant: "muted" },
+        ]}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard
+              title={t("inventory.inv_customer_kpi_total")}
+              value={isLoading ? "..." : stats.total}
+              description={t("inventory.inv_customer_kpi_total_sub")}
+              icon={<Users className="size-3.5" />}
+            />
+            <RichKpiCard
+              title={t("inventory.inv_customer_kpi_active")}
+              value={isLoading ? "..." : stats.active}
+              description={t("inventory.inv_customer_kpi_active_sub")}
+              icon={<Signal className="size-3.5" />}
+            />
+            <RichKpiCard
+              title={t("inventory.inv_customer_kpi_connected_odp")}
+              value={isLoading ? "..." : stats.connectedOdp}
+              description={t("inventory.inv_customer_kpi_connected_odp_sub")}
+              icon={<Link2 className="size-3.5" />}
+            />
+            <RichKpiCard
+              title={t("inventory.inv_customer_kpi_unlinked")}
+              value={isLoading ? "..." : stats.unlinked}
+              description={t("inventory.inv_customer_kpi_unlinked_sub")}
+              icon={<AlertTriangle className="size-3.5" />}
+            />
+          </EnterpriseKpiGrid>
         }
-      />
-
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            placeholder={t("common.search")}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-7.5 pl-8 text-xs bg-muted/20 border-border/80"
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={t("inventory.inv_customer_search_placeholder")}
+            clearSearchLabel={t("common.clear_search")}
+            hasActiveFilters={hasActiveFilters}
+            onResetFilters={() => {
+              setSearchQuery("");
+              setStatusFilter("ALL");
+            }}
+            resetLabel={t("common.reset")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((prev) => !prev)}
+            compactViewLabel={
+              compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
+            }
+            onRefresh={() => void refetch()}
+            isRefreshing={isFetching}
+            refreshLabel={t("common.refresh")}
+            filters={
+              <Select
+                value={statusFilter}
+                onValueChange={(v) => setStatusFilter(v as StatusFilter)}
+              >
+                <SelectTrigger className="h-7 w-[140px] text-xs bg-card border-border/80">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-popover border-border text-foreground text-xs">
+                  <SelectItem value="ALL">{t("inventory.core_all_statuses")}</SelectItem>
+                  <SelectItem value="ACTIVE">{t("inventory.core_status_active")}</SelectItem>
+                  <SelectItem value="ONLINE">{t("inventory.inv_status_online")}</SelectItem>
+                  <SelectItem value="INACTIVE">{t("inventory.inv_status_inactive")}</SelectItem>
+                  <SelectItem value="OFFLINE">{t("inventory.core_status_offline")}</SelectItem>
+                </SelectContent>
+              </Select>
+            }
+            primaryAction={addButton}
           />
-        </div>
-      </div>
-
-        <Card className="border-border/60 overflow-hidden shadow-xs">
-          {isLoading ? (
-            <div className="flex h-40 items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : customers.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40 text-[11px]">
-                  <TableHead className="font-bold">{t("inventory.customer_id").toUpperCase()} & {t("inventory.customer_name").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("inventory.odp_port").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("inventory.address").toUpperCase()}</TableHead>
-                  <TableHead className="font-bold">{t("common.status").toUpperCase()}</TableHead>
-                  <TableHead className="w-12 text-right" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {customers.map((c) => (
-                  <TableRow key={c.id} className="text-xs">
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <span className="font-bold text-foreground block">{c.name || "Pelanggan"}</span>
-                        <span className="text-[11px] font-mono text-muted-foreground">
-                          {c.code || c.id}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-mono text-primary font-semibold">
-                      {c.odpCode || "Belum Terhubung"}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground max-w-xs truncate">
-                      {c.address || "-"}
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                          c.status === "ONLINE" || c.status === "ACTIVE"
-                            ? "bg-primary/10 text-primary border-primary/20"
-                            : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1">
-                          <Signal className="h-3 w-3" />
-                          {c.status || "ACTIVE"}
-                        </span>
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground">
-                            <MoreVertical className="h-3 w-3" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="text-xs">
-                          <DropdownMenuItem>{t("inventory.scan_ont_signal")}</DropdownMenuItem>
-                          <DropdownMenuItem>{t("inventory.view_on_map")}</DropdownMenuItem>
-                          <DropdownMenuItem>{t("common.edit")}</DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive">{t("common.delete")}</DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <div className="p-8 text-center space-y-2">
-              <Users className="h-8 w-8 text-muted-foreground mx-auto" />
-              <p className="text-xs font-semibold text-foreground">{t("common.no_results")}</p>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                {searchQuery
-                  ? t("common.no_results")
-                  : t("inventory.customer_subtitle")}
-              </p>
-            </div>
-          )}
-        </Card>
+        }
+      >
+        <DataTable
+          columns={columns}
+          data={filteredCustomers}
+          isLoading={isLoading}
+          density="compact"
+          showPagination={filteredCustomers.length > 15}
+          pageSize={15}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          emptyState={{
+            icon: <Users className="size-6 text-muted-foreground/60" />,
+            title: t("common.no_results"),
+            description: t("inventory.customer_subtitle"),
+            action: addButton,
+          }}
+        />
+      </EnterpriseCommandCenterShell>
 
       <AssetDialog
         type="CUSTOMER"
-        open={modalOpen}
-        onOpenChange={setModalOpen}
+        open={addModalOpen}
+        onOpenChange={setAddModalOpen}
         projectId={projectId}
+        onSuccess={() => {
+          queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
+        }}
       />
-    </PageLayout>
+
+      <InventoryDeleteDialog
+        assetType="CUSTOMER"
+        target={deleteTarget}
+        isDeleting={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget);
+        }}
+      />
+    </>
   );
 }

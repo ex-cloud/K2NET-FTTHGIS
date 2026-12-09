@@ -3,6 +3,7 @@ package com.company.ftthgis.domain.network.repository;
 import com.company.ftthgis.domain.network.entity.FiberCable;
 import com.company.ftthgis.domain.network.repository.projection.FiberCableProjection;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Repository
-public interface FiberCableRepository extends JpaRepository<FiberCable, UUID> {
+public interface FiberCableRepository extends JpaRepository<FiberCable, UUID>, JpaSpecificationExecutor<FiberCable> {
         boolean existsByCode(String code);
 
         java.util.Optional<FiberCable> findByCode(String code);

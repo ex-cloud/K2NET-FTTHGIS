@@ -43,8 +43,17 @@ public class ODPService {
 
     @Transactional(readOnly = true)
     public Page<ODPDto> getOdps(String search, String status, String name, String code, String odcCode, Pageable pageable) {
+        return getOdps(search, status, name, code, odcCode, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ODPDto> getOdps(String search, String status, String name, String code, String odcCode, UUID projectId, Pageable pageable) {
         Specification<ODP> spec = (root, query, cb) -> {
             var predicates = cb.conjunction();
+
+            if (projectId != null) {
+                predicates = cb.and(predicates, cb.equal(root.get("project").get("id"), projectId));
+            }
             
             if (StringUtils.hasText(search)) {
                 String likePattern = "%" + search.toLowerCase() + "%";
@@ -113,10 +122,9 @@ public class ODPService {
         }
 
         // --- ABAC: Geofencing Check ---
-        String projectIdStr = TenantContext.getTenantId();
-        if (projectIdStr != null && dto.getLng() != null && dto.getLat() != null) {
-            UUID projectId = UUID.fromString(projectIdStr);
-            projectRepository.findById(projectId).ifPresent(project -> {
+        UUID geofenceProjectId = resolveProjectUuid(dto.getProjectId());
+        if (geofenceProjectId != null && dto.getLng() != null && dto.getLat() != null) {
+            projectRepository.findById(geofenceProjectId).ifPresent(project -> {
                 if (project.getBoundaryGeom() != null) {
                     GeometryFactory gf = new GeometryFactory();
                     Point point = gf.createPoint(new Coordinate(dto.getLng(), dto.getLat()));
@@ -125,7 +133,7 @@ public class ODPService {
                         throw new RuntimeException(
                                 "Geofencing violation: ODP coordinates are outside the project's boundary area.");
                     }
-                    log.debug("✅ ODP geofencing OK for project: {}", projectId);
+                    log.debug("✅ ODP geofencing OK for project: {}", geofenceProjectId);
                 }
             });
         }
@@ -202,13 +210,35 @@ public class ODPService {
             dto.setLng(odp.getGeom().getX());
             dto.setLat(odp.getGeom().getY());
         }
+        if (odp.getProject() != null) {
+            dto.setProjectId(odp.getProject().getId());
+        }
         return dto;
+    }
+
+    private UUID resolveProjectUuid(UUID dtoProjectId) {
+        if (dtoProjectId != null) {
+            return dtoProjectId;
+        }
+        String raw = TenantContext.getTenantId();
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private void updateEntityFromDto(ODP odp, ODPDto dto) {
         odp.setCode(dto.getCode());
-        odp.setTotalPort(dto.getTotalPort());
-        odp.setUsedPort(dto.getUsedPort());
+        odp.setTotalPort(dto.getTotalPort() != null ? dto.getTotalPort() : 16);
+        if (dto.getUsedPort() != null) {
+            odp.setUsedPort(dto.getUsedPort());
+        } else if (odp.getId() == null) {
+            odp.setUsedPort(0);
+        }
 
         if (dto.getStatus() != null) {
             odp.setStatus(dto.getStatus());

@@ -7,10 +7,15 @@ import com.company.ftthgis.domain.network.repository.FiberCableRepository;
 import com.company.ftthgis.domain.network.mapper.NetworkMapper;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.LineString;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import java.util.UUID;
 
 @Service
@@ -24,7 +29,32 @@ public class FiberCableService {
 
     @Transactional(readOnly = true)
     public Page<FiberCableDto> getCables(Pageable pageable) {
-        return fiberCableRepository.findAll(pageable).map(networkMapper::toFiberCableDto);
+        return getCables(null, null, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<FiberCableDto> getCables(String search, String status, UUID projectId, Pageable pageable) {
+        Specification<FiberCable> spec = (root, query, cb) -> {
+            var predicates = cb.conjunction();
+
+            if (projectId != null) {
+                predicates = cb.and(predicates, cb.equal(root.get("project").get("id"), projectId));
+            }
+            if (StringUtils.hasText(search)) {
+                String likePattern = "%" + search.toLowerCase() + "%";
+                predicates = cb.and(predicates, cb.or(
+                        cb.like(cb.lower(root.get("code")), likePattern),
+                        cb.like(cb.lower(root.get("lastNote")), likePattern)
+                ));
+            }
+            if (StringUtils.hasText(status)) {
+                String likePattern = "%" + status.toUpperCase() + "%";
+                predicates = cb.and(predicates, cb.like(cb.upper(root.get("status")), likePattern));
+            }
+
+            return predicates;
+        };
+        return fiberCableRepository.findAll(spec, pageable).map(networkMapper::toFiberCableDto);
     }
 
     @Transactional(readOnly = true)
@@ -91,12 +121,27 @@ public class FiberCableService {
 
     private void updateEntityFromDto(FiberCable cable, FiberCableDto dto) {
         cable.setCode(dto.getCode());
-        cable.setFiberCount(dto.getFiberCount());
-        cable.setStatus(dto.getStatus());
-        cable.setLengthMeters(dto.getLengthMeters());
-        
+        cable.setFiberCount(dto.getFiberCount() != null ? dto.getFiberCount() : 24);
+        if (StringUtils.hasText(dto.getStatus())) {
+            cable.setStatus(dto.getStatus());
+        } else if (cable.getId() == null) {
+            cable.setStatus("ACTIVE");
+        }
+        cable.setLengthMeters(dto.getLengthMeters() != null ? dto.getLengthMeters() : 0.0);
+
         if (dto.getGeom() != null) {
             cable.setGeometry(dto.getGeom());
+        } else if (cable.getGeometry() == null) {
+            double lng = dto.getLng() != null ? dto.getLng() : 107.6191;
+            double lat = dto.getLat() != null ? dto.getLat() : -6.9175;
+            double offset = Math.max(0.0005, (cable.getLengthMeters() != null ? cable.getLengthMeters() : 100.0) / 111320.0);
+            GeometryFactory gf = new GeometryFactory();
+            LineString line = gf.createLineString(new Coordinate[]{
+                    new Coordinate(lng, lat),
+                    new Coordinate(lng + offset, lat)
+            });
+            line.setSRID(4326);
+            cable.setGeometry(line);
         }
 
         if (dto.getProjectId() != null) {

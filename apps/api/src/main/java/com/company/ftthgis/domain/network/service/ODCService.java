@@ -44,8 +44,17 @@ public class ODCService {
 
     @Transactional(readOnly = true)
     public Page<ODCDto> getOdcs(String search, String status, String name, String code, String oltCode, Pageable pageable) {
+        return getOdcs(search, status, name, code, oltCode, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ODCDto> getOdcs(String search, String status, String name, String code, String oltCode, UUID projectId, Pageable pageable) {
          Specification<ODC> spec = (root, query, cb) -> {
             var predicates = cb.conjunction();
+
+            if (projectId != null) {
+                predicates = cb.and(predicates, cb.equal(root.get("project").get("id"), projectId));
+            }
             
             if (StringUtils.hasText(search)) {
                 String likePattern = "%" + search.toLowerCase() + "%";
@@ -110,8 +119,7 @@ public class ODCService {
             organizationRepository.findById(orgId).ifPresent(org -> {
                 SubscriptionPlan plan = org.getSubscriptionPlan();
                 if (plan != null && plan.getMaxOdcs() != null) {
-                    String projectIdStr = TenantContext.getTenantId();
-                    UUID projectId = projectIdStr != null ? UUID.fromString(projectIdStr) : null;
+                    UUID projectId = resolveProjectUuid(dto.getProjectId());
                     long currentCount = projectId != null
                             ? networkNodeRepository.countByTypeAndProjectId("ODC", projectId)
                             : 0;
@@ -126,10 +134,9 @@ public class ODCService {
         }
 
         // --- ABAC: Geofencing Check ---
-        String projectIdStr = TenantContext.getTenantId();
-        if (projectIdStr != null && dto.getLng() != null && dto.getLat() != null) {
-            UUID projectId = UUID.fromString(projectIdStr);
-            projectRepository.findById(projectId).ifPresent(project -> {
+        UUID geofenceProjectId = resolveProjectUuid(dto.getProjectId());
+        if (geofenceProjectId != null && dto.getLng() != null && dto.getLat() != null) {
+            projectRepository.findById(geofenceProjectId).ifPresent(project -> {
                 if (project.getBoundaryGeom() != null) {
                     GeometryFactory gf = new GeometryFactory();
                     Point point = gf.createPoint(new Coordinate(dto.getLng(), dto.getLat()));
@@ -138,7 +145,7 @@ public class ODCService {
                         throw new RuntimeException(
                                 "Geofencing violation: ODC coordinates are outside the project's boundary area.");
                     }
-                    log.debug("✅ ODC geofencing OK for project: {}", projectId);
+                    log.debug("✅ ODC geofencing OK for project: {}", geofenceProjectId);
                 }
             });
         }
@@ -220,7 +227,25 @@ public class ODCService {
             dto.setLng(odc.getGeom().getX());
             dto.setLat(odc.getGeom().getY());
         }
+        if (odc.getProject() != null) {
+            dto.setProjectId(odc.getProject().getId());
+        }
         return dto;
+    }
+
+    private UUID resolveProjectUuid(UUID dtoProjectId) {
+        if (dtoProjectId != null) {
+            return dtoProjectId;
+        }
+        String raw = TenantContext.getTenantId();
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private void updateEntityFromDto(ODC odc, ODCDto dto) {

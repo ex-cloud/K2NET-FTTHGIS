@@ -34,8 +34,9 @@ public class ODPManagementController {
             @RequestParam(required = false) String name,
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String odcCode,
+            @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
-        return ResponseEntity.ok(odpService.getOdps(search, status, name, code, odcCode, pageable));
+        return ResponseEntity.ok(odpService.getOdps(search, status, name, code, odcCode, projectId, pageable));
     }
 
     @GetMapping("/{code}")

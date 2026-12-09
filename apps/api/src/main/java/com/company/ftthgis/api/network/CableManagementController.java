@@ -28,8 +28,12 @@ public class CableManagementController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('network.view')")
-    public ResponseEntity<Page<FiberCableDto>> getAll(Pageable pageable) {
-        return ResponseEntity.ok(fiberCableService.getCables(pageable));
+    public ResponseEntity<Page<FiberCableDto>> getAll(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) UUID projectId,
+            Pageable pageable) {
+        return ResponseEntity.ok(fiberCableService.getCables(search, status, projectId, pageable));
     }
 
     @GetMapping("/{code}")
