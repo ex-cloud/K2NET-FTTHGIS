@@ -37,7 +37,6 @@ export function TenantSecondarySidebar({ projectId }: TenantSecondarySidebarProp
       if (pathname.includes(`/project/${projectId}/infrastructure`)) rawConfig = configs.infrastructure;
       else if (pathname.includes(`/project/${projectId}/inventory`)) rawConfig = configs.inventory;
       else if (pathname.includes(`/project/${projectId}/core`)) rawConfig = configs.core;
-      else if (pathname.includes(`/project/${projectId}/users`)) rawConfig = configs.users;
       else if (pathname.includes(`/project/${projectId}/issues`)) rawConfig = configs.issues;
       else if (pathname.includes(`/project/${projectId}/settings`)) rawConfig = configs.settings;
     } else {

@@ -174,10 +174,7 @@ const RoutersListPage = lazyWithRetry(() =>
 const ServersListPage = lazyWithRetry(() =>
   import("./pages/project/core/ServersListPage").then((m) => ({ default: m.ServersListPage }))
 );
-// Users
-const SubscribersListPage = lazyWithRetry(() =>
-  import("./pages/project/users/SubscribersListPage").then((m) => ({ default: m.SubscribersListPage }))
-);
+// Project Access Roles
 const UserRolesPage = lazyWithRetry(() =>
   import("./pages/project/users/UserRolesPage").then((m) => ({ default: m.UserRolesPage }))
 );
@@ -743,16 +740,20 @@ const projectCableRoute = createRoute({
   ),
 });
 
+function ProjectSubscribersRedirect() {
+  const { projectId } = useParams({ strict: false }) as { projectId: string };
+  return <Navigate to="/project/$projectId/subscribers" params={{ projectId }} replace />;
+}
+
+function ProjectSettingsRolesRedirect() {
+  const { projectId } = useParams({ strict: false }) as { projectId: string };
+  return <Navigate to="/project/$projectId/settings/roles" params={{ projectId }} replace />;
+}
+
 const projectCustomersRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
   path: "/inventory/customers",
-  component: () => (
-    <InventoryPageWrapper>
-      <Lazy>
-        <CustomerDatabasePage />
-      </Lazy>
-    </InventoryPageWrapper>
-  ),
+  component: ProjectSubscribersRedirect,
 });
 
 const projectBoqRoute = createRoute({
@@ -826,40 +827,35 @@ const projectCoreFallbackRoute = createRoute({
   component: ProjectCoreRedirect,
 });
 
-// Subscribers & Roles
-const projectSubscribersRoute = createRoute({
+// Subscribers (Canonical Single Source of Truth) + Legacy /users/* redirects
+const projectSubscribersCanonicalRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
-  path: "/users/subscribers",
+  path: "/subscribers",
   component: () => (
     <SubscribersPageWrapper>
       <Lazy>
-        <SubscribersListPage />
+        <CustomerDatabasePage />
       </Lazy>
     </SubscribersPageWrapper>
   ),
+});
+
+const projectSubscribersRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/users/subscribers",
+  component: ProjectSubscribersRedirect,
 });
 
 const projectUserRolesRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
   path: "/users/roles",
-  component: () => (
-    <SubscribersPageWrapper>
-      <Lazy>
-        <UserRolesPage />
-      </Lazy>
-    </SubscribersPageWrapper>
-  ),
+  component: ProjectSettingsRolesRedirect,
 });
-
-function ProjectUsersRedirect() {
-  const { projectId } = useParams({ strict: false }) as { projectId: string };
-  return <Navigate to="/project/$projectId/users/subscribers" params={{ projectId }} />;
-}
 
 const projectUsersFallbackRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
   path: "/users",
-  component: ProjectUsersRedirect,
+  component: ProjectSubscribersRedirect,
 });
 
 // Issues & Maintenance
@@ -918,6 +914,18 @@ const projectMembersRoute = createRoute({
     <ProjectSettingsPageWrapper>
       <Lazy>
         <ProjectMembersPage />
+      </Lazy>
+    </ProjectSettingsPageWrapper>
+  ),
+});
+
+const projectSettingsRolesRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/settings/roles",
+  component: () => (
+    <ProjectSettingsPageWrapper>
+      <Lazy>
+        <UserRolesPage />
       </Lazy>
     </ProjectSettingsPageWrapper>
   ),
@@ -1049,6 +1057,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectRoutersRoute,
   projectServersRoute,
   projectCoreFallbackRoute,
+  projectSubscribersCanonicalRoute,
   projectSubscribersRoute,
   projectUserRolesRoute,
   projectUsersFallbackRoute,
@@ -1058,6 +1067,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectAuditLogsRoute,
   projectGeneralSettingsRoute,
   projectMembersRoute,
+  projectSettingsRolesRoute,
   projectImportRoute,
   projectSettingsAuditRoute,
   projectSettingsFallbackRoute,

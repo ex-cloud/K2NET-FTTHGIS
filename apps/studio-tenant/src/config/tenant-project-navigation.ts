@@ -68,14 +68,14 @@ export function getProjectNavItems(projectId: string): NavItem[] {
       requiredPermission: ["network.view", "network.manage", "network.monitor", "network.nodes"],
     },
     {
-      id: "users",
+      id: "subscribers",
       title: "Subscribers",
       translationKey: "nav.project_subscribers",
-      href: `/project/${projectId}/users/subscribers`,
+      href: `/project/${projectId}/subscribers`,
       icon: UserCheck,
       shortcut: "G then S",
-      hasSecondarySidebar: true,
-      requiredPermission: ["customer.view", "users.view", "roles.view"],
+      hasSecondarySidebar: false,
+      requiredPermission: ["customer.view", "network.view"],
     },
     {
       id: "issues",
@@ -194,23 +194,13 @@ function getInventoryConfig(projectId: string): SecondarySidebarConfig {
             requiredPermission: ["inventory.view", "inventory.edit", "inventory.manage", "network.view"],
           },
           {
-            id: "customers",
-            title: "Database Pelanggan",
-            translationKey: "nav.inv_customers",
-            href: `/project/${projectId}/inventory/customers`,
-            icon: UserCheck,
-            description: "Homepass, sambungan ODP & signal dBm",
-            shortcut: "S then 4",
-            requiredPermission: ["customer.view", "inventory.view"],
-          },
-          {
             id: "boq",
             title: "Kalkulator BOQ Otomatis",
             translationKey: "nav.inv_boq",
             href: `/project/${projectId}/inventory/boq`,
             icon: FileSpreadsheet,
             description: "Bill of Quantities & estimasi material",
-            shortcut: "S then 5",
+            shortcut: "S then 4",
             requiredPermission: ["inventory.view", "inventory.export", "report.view", "report.export"],
           },
         ],
@@ -257,41 +247,6 @@ function getCoreConfig(projectId: string): SecondarySidebarConfig {
             description: "Poller engine & radius telemetry",
             shortcut: "S then S",
             requiredPermission: ["network.view", "network.manage", "network.monitor", "network.nodes"],
-          },
-        ],
-      },
-    ],
-  };
-}
-
-function getUsersConfig(projectId: string): SecondarySidebarConfig {
-  return {
-    headerTitle: "Subscribers & Roles",
-    translationKey: "nav.project_subscribers",
-    headerSubtitle: "Manajemen pengguna & pelanggan",
-    icon: UserCheck,
-    sections: [
-      {
-        items: [
-          {
-            id: "subscribers",
-            title: "Daftar Pelanggan Aktif",
-            translationKey: "nav.subscribers_list",
-            href: `/project/${projectId}/users/subscribers`,
-            icon: UserCheck,
-            description: "Status ONT, PPPoE & rx signal gauge",
-            shortcut: "S then C",
-            requiredPermission: ["customer.view", "network.view"],
-          },
-          {
-            id: "roles",
-            title: "Peran Akses Proyek",
-            translationKey: "nav.project_roles",
-            href: `/project/${projectId}/users/roles`,
-            icon: ShieldCheck,
-            description: "Izin operator, teknisi & surveyor",
-            shortcut: "S then R",
-            requiredPermission: ["roles.view", "roles.update", "roles.manage", "projects.edit"],
           },
         ],
       },
@@ -364,6 +319,16 @@ function getSettingsConfig(projectId: string): SecondarySidebarConfig {
             requiredPermission: ["projects.edit", "members.manage", "team.manage"],
           },
           {
+            id: "roles",
+            title: "Peran Akses Proyek",
+            translationKey: "nav.project_roles",
+            href: `/project/${projectId}/settings/roles`,
+            icon: ShieldCheck,
+            description: "Izin operator, teknisi & surveyor",
+            shortcut: "S then R",
+            requiredPermission: ["roles.view", "roles.update", "roles.manage", "projects.edit"],
+          },
+          {
             id: "import",
             title: "Import Data GIS & KML",
             translationKey: "nav.project_import",
@@ -384,7 +349,6 @@ export function getProjectSecondaryConfigs(projectId: string): Record<string, Se
     infrastructure: getInfrastructureConfig(projectId),
     inventory: getInventoryConfig(projectId),
     core: getCoreConfig(projectId),
-    users: getUsersConfig(projectId),
     issues: getIssuesConfig(projectId),
     settings: getSettingsConfig(projectId),
   };

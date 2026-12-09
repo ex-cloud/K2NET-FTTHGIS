@@ -288,25 +288,37 @@ public class TaskController {
         String orgId = jwt.getClaim("organization_id");
         if (orgId != null && !orgId.isBlank()) {
             taskService.enableOrgFilter(orgId);
-        } else if (isSuperAdmin(jwt)) {
+            return;
+        }
+        UUID ctxOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        if (ctxOrgId != null) {
+            taskService.enableOrgFilter(ctxOrgId.toString());
+            return;
+        }
+        if (isSuperAdmin(jwt)) {
             taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
         }
     }
 
     /**
-     * Extract organization UUID from JWT claims.
-     * Kong injects this from the Keycloak token payload.
+     * Extract organization UUID from JWT claims or resolved OrganizationContext.
+     * Kong injects organization_id from Keycloak token payload; OrganizationStatusFilter
+     * populates OrganizationContext when resolved via subdomain/membership.
      */
     private UUID extractOrgId(Jwt jwt) {
         String orgId = jwt.getClaim("organization_id");
-        if (orgId == null || orgId.isBlank()) {
-            if (isSuperAdmin(jwt)) {
-                // Default fallback to Main Organization for Super Admin platform actions
-                return UUID.fromString(PLATFORM_ORG_SENTINEL_ID);
-            }
-            throw new IllegalStateException("organization_id tidak ditemukan di JWT");
+        if (orgId != null && !orgId.isBlank()) {
+            return UUID.fromString(orgId);
         }
-        return UUID.fromString(orgId);
+        UUID ctxOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        if (ctxOrgId != null) {
+            return ctxOrgId;
+        }
+        if (isSuperAdmin(jwt)) {
+            // Default fallback to Main Organization for Super Admin platform actions
+            return UUID.fromString(PLATFORM_ORG_SENTINEL_ID);
+        }
+        throw new IllegalStateException("organization_id tidak ditemukan di JWT");
     }
 
     /**

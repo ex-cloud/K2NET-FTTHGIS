@@ -34,6 +34,7 @@ interface TenantRoleItem {
   code?: string;
   description?: string;
   scope?: string;
+  isSystemRole?: boolean;
   isSystem?: boolean;
   systemRole?: boolean;
   permissions?: RolePermission[];
@@ -42,7 +43,7 @@ interface TenantRoleItem {
 type TypeFilter = "ALL" | "CORE" | "CUSTOM";
 
 function isCoreRole(role: TenantRoleItem): boolean {
-  return Boolean(role.isSystem || role.systemRole);
+  return Boolean(role.isSystemRole || role.isSystem || role.systemRole);
 }
 
 export function UserRolesPage() {
