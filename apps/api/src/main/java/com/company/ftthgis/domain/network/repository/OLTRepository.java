@@ -14,6 +14,7 @@ public interface OLTRepository extends JpaRepository<OLT, UUID>, JpaSpecificatio
     Optional<OLT> findByCode(String code);
 
     boolean existsByCode(String code);
+    boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 
     List<OLT> findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(String code, String name);
 }

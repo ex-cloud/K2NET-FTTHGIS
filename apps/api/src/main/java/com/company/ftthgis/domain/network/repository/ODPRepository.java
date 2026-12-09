@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 @Repository
 public interface ODPRepository extends JpaRepository<ODP, UUID>, JpaSpecificationExecutor<ODP> {
     boolean existsByCode(String code);
+    boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 
     Optional<ODP> findByCode(String code);
 

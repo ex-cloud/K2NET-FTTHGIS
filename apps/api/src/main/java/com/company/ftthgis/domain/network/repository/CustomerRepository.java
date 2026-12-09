@@ -14,8 +14,10 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 @Repository
 public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSpecificationExecutor<Customer> {
     Optional<Customer> findByCode(String code);
+    Optional<Customer> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
 
     boolean existsByCode(String code);
+    boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 
     List<Customer> findByOdp(ODP odp);
 

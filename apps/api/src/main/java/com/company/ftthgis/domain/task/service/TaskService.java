@@ -61,7 +61,8 @@ import java.util.HashMap;
 @Transactional(readOnly = true)
 public class TaskService {
 
-    public static final String PLATFORM_ORG_SENTINEL_ID = "00000000-0000-0000-0000-000000000001";
+    private static final UUID LEGACY_FALLBACK_ROOT_ORG_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private volatile UUID cachedPlatformRootOrgId;
     private static final GeometryFactory GEO = new GeometryFactory(new PrecisionModel(), 4326);
     private static final List<TaskStatus> TERMINAL_STATUSES = List.of(TaskStatus.RESOLVED, TaskStatus.CLOSED);
     private static final DateTimeFormatter OBS_MONTH_FMT = DateTimeFormatter.ofPattern("MM");
@@ -90,8 +91,35 @@ public class TaskService {
      * @param scope the TaskScope to filter on
      * @param pageable pagination parameters
      */
+    /**
+     * Dynamically resolves the platform root organization UUID via {@code organizations.is_platform_root = true}
+     * (SEC-HYGIENE-2026-12-08 / BE-04), cached in-memory with safe fallback for isolated unit test mocks.
+     */
+    public UUID resolvePlatformRootOrgId() {
+        UUID cached = this.cachedPlatformRootOrgId;
+        if (cached != null) {
+            return cached;
+        }
+        if (organizationRepository != null) {
+            var rootOpt = organizationRepository.findFirstByIsPlatformRootTrue();
+            if (rootOpt.isPresent() && rootOpt.get().getId() != null) {
+                this.cachedPlatformRootOrgId = rootOpt.get().getId();
+                return this.cachedPlatformRootOrgId;
+            }
+        }
+        return LEGACY_FALLBACK_ROOT_ORG_ID;
+    }
+
     public Page<Task> findByScope(TaskScope scope, Pageable pageable) {
         return taskRepository.findByScope(scope, pageable);
+    }
+
+    public Page<Task> findByScopeAndStatus(TaskScope scope, TaskStatus status, Pageable pageable) {
+        return taskRepository.findByScopeAndStatus(scope, status, pageable);
+    }
+
+    public Page<Task> findByStatus(TaskStatus status, Pageable pageable) {
+        return taskRepository.findByStatus(status, pageable);
     }
 
     /**
@@ -121,7 +149,8 @@ public class TaskService {
                 .orElseThrow(() -> new EntityNotFoundException("Task tidak ditemukan: " + id));
         // Explicit Tenant Ownership Guard (BUG-SEC-F4-10): Hibernate @Filter does NOT apply to JpaRepository.findById()
         UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
-        if (callerOrgId != null && !PLATFORM_ORG_SENTINEL_ID.equals(callerOrgId.toString())) {
+        UUID rootOrgId = resolvePlatformRootOrgId();
+        if (callerOrgId != null && !rootOrgId.equals(callerOrgId)) {
             UUID taskOrgId = task.getOrganization() != null ? task.getOrganization().getId() : null;
             if (task.getScope() == TaskScope.PLATFORM_INTERNAL || taskOrgId == null || !callerOrgId.equals(taskOrgId)) {
                 log.warn("🚫 Cross-tenant Task BOLA blocked: taskId={}, taskOrg={}, callerOrg={}", id, taskOrgId, callerOrgId);
@@ -625,8 +654,9 @@ public class TaskService {
                 TaskScope.PLATFORM_INTERNAL
         );
 
-        enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
-        Task createdIssue = create(issueRequest, reporterId, UUID.fromString(PLATFORM_ORG_SENTINEL_ID), true);
+        UUID rootOrgId = resolvePlatformRootOrgId();
+        enableOrgFilter(rootOrgId.toString());
+        Task createdIssue = create(issueRequest, reporterId, rootOrgId, true);
 
         // Tambahkan komentar jejak eskalasi pada Support Ticket
         disableOrgFilter();

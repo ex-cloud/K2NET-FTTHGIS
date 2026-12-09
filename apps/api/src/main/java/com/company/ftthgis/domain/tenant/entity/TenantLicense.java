@@ -85,6 +85,15 @@ public class TenantLicense extends OrganizationAwareEntity {
     @Column(name = "override_max_storage_gb")
     private Integer overrideMaxStorageGb;
 
+    @Column(name = "override_max_members")
+    private Integer overrideMaxMembers;
+
+    @Column(name = "override_max_pops")
+    private Integer overrideMaxPops;
+
+    @Column(name = "override_max_radius_nas")
+    private Integer overrideMaxRadiusNas;
+
     // ── Feature Entitlements Flags ──────────────────────────────────────────
 
     @Builder.Default

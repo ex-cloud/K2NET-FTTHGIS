@@ -49,6 +49,14 @@ public class SubscriptionSummaryResponse {
     private long boosterDaysRemaining;
     private int effectiveMaxOlts;
     private int effectiveMaxOdps;
+    private int maxOdcs;
+    private int usedOdcs;
+    private int effectiveMaxOdcs;
+    private int maxCustomers;
+    private int usedCustomers;
+    private int effectiveMaxCustomers;
+    private int effectiveMaxPops;
+    private int effectiveMaxRadiusNas;
 
     // Lifecycle & Dunning
     private LocalDateTime trialExpiresAt;

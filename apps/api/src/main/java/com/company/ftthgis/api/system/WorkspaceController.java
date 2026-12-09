@@ -53,10 +53,17 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WorkspaceController {
 
-    private static final String PLATFORM_ORG_SENTINEL_ID = "00000000-0000-0000-0000-000000000001";
     private static final List<String> VALID_WORKSPACE_CONTAINER_TYPES = List.of("IDEA", "PLAN", "PROJECT", "DOC");
 
     private final TaskService taskService;
+
+    private UUID platformOrgUuid() {
+        return taskService.resolvePlatformRootOrgId();
+    }
+
+    private String platformOrgId() {
+        return platformOrgUuid().toString();
+    }
 
     // =========================================================================
     // ── 1. PLANS, IDEAS & SPECS (/api/v1/system/workspace/plans) ─────────────
@@ -80,7 +87,7 @@ public class WorkspaceController {
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction direction
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         String safeSort = sanitizeSortProperty(sort);
         Pageable pageable = PageRequest.of(page, size, Sort.by(direction, safeSort));
         return ResponseEntity.ok(taskService.findWorkspacePlans(search, status, priority, type, view, pageable));
@@ -95,7 +102,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateTaskRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
 
         // Normalisasi subtipe Notion: IDEA, PLAN, PROJECT, DOC (default: PLAN)
         String refType = (request.referenceType() != null && !request.referenceType().isBlank())
@@ -120,7 +127,7 @@ public class WorkspaceController {
                 TaskScope.PLATFORM_INTERNAL
         );
 
-        Task created = taskService.create(planRequest, jwt.getSubject(), UUID.fromString(PLATFORM_ORG_SENTINEL_ID), true);
+        Task created = taskService.create(planRequest, jwt.getSubject(), platformOrgUuid(), true);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -133,7 +140,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID planId
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task plan = taskService.findById(planId);
         if (plan.getScope() != TaskScope.PLATFORM_INTERNAL || plan.getType() != TaskType.PROJECT) {
             throw new EntityNotFoundException("Plan/Project tidak ditemukan: " + planId);
@@ -151,7 +158,7 @@ public class WorkspaceController {
             @PathVariable UUID planId,
             @Valid @RequestBody UpdateTaskRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task existing = taskService.findById(planId);
         if (existing.getScope() != TaskScope.PLATFORM_INTERNAL || existing.getType() != TaskType.PROJECT) {
             throw new EntityNotFoundException("Plan/Project tidak ditemukan: " + planId);
@@ -168,7 +175,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID planId
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task existing = taskService.findById(planId);
         if (existing.getScope() != TaskScope.PLATFORM_INTERNAL || existing.getType() != TaskType.PROJECT) {
             throw new EntityNotFoundException("Plan/Project tidak ditemukan: " + planId);
@@ -187,7 +194,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID planId
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task parent = taskService.findById(planId);
         if (parent.getScope() != TaskScope.PLATFORM_INTERNAL || parent.getType() != TaskType.PROJECT) {
             throw new EntityNotFoundException("Plan/Project tidak ditemukan: " + planId);
@@ -205,7 +212,7 @@ public class WorkspaceController {
             @PathVariable UUID planId,
             @Valid @RequestBody CreateTaskRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task parent = taskService.findById(planId);
         if (parent.getScope() != TaskScope.PLATFORM_INTERNAL || parent.getType() != TaskType.PROJECT) {
             throw new EntityNotFoundException("Plan/Project tidak ditemukan: " + planId);
@@ -225,7 +232,7 @@ public class WorkspaceController {
                 request.coordinates(),
                 TaskScope.PLATFORM_INTERNAL
         );
-        Task created = taskService.create(childRequest, jwt.getSubject(), UUID.fromString(PLATFORM_ORG_SENTINEL_ID), true);
+        Task created = taskService.create(childRequest, jwt.getSubject(), platformOrgUuid(), true);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -239,7 +246,7 @@ public class WorkspaceController {
             @PathVariable UUID planId,
             @Valid @RequestBody CreateCommentRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task existing = taskService.findById(planId);
         if (existing.getScope() != TaskScope.PLATFORM_INTERNAL || existing.getType() != TaskType.PROJECT) {
             throw new EntityNotFoundException("Plan/Project tidak ditemukan: " + planId);
@@ -254,7 +261,7 @@ public class WorkspaceController {
     @GetMapping({"/plans/summary", "/projects/summary"})
     @PreAuthorize("hasAuthority('platform.workspace.view') or hasAuthority('system.task.manage')")
     public ResponseEntity<WorkspacePlansSummaryDTO> getPlansSummary(@AuthenticationPrincipal Jwt jwt) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         return ResponseEntity.ok(taskService.getWorkspacePlansSummary());
     }
 
@@ -279,7 +286,7 @@ public class WorkspaceController {
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction direction
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         String safeSort = sanitizeSortProperty(sort);
         Pageable pageable = PageRequest.of(page, size, Sort.by(direction, safeSort));
         return ResponseEntity.ok(taskService.findWorkspaceIssues(search, status, priority, view, assigneeId, pageable));
@@ -295,7 +302,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateTaskRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         CreateTaskRequest issueRequest = new CreateTaskRequest(
                 TaskType.TICKET, // Selalu TICKET untuk unit kerja issue
                 request.title(),
@@ -310,7 +317,7 @@ public class WorkspaceController {
                 request.coordinates(),
                 TaskScope.PLATFORM_INTERNAL
         );
-        Task created = taskService.create(issueRequest, jwt.getSubject(), UUID.fromString(PLATFORM_ORG_SENTINEL_ID), true);
+        Task created = taskService.create(issueRequest, jwt.getSubject(), platformOrgUuid(), true);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -324,7 +331,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID issueId
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task issue = taskService.findById(issueId);
         if (issue.getScope() != TaskScope.PLATFORM_INTERNAL || issue.getType() == TaskType.PROJECT) {
             throw new EntityNotFoundException("Issue tidak ditemukan: " + issueId);
@@ -343,7 +350,7 @@ public class WorkspaceController {
             @PathVariable UUID issueId,
             @Valid @RequestBody UpdateTaskRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task existing = taskService.findById(issueId);
         if (existing.getScope() != TaskScope.PLATFORM_INTERNAL || existing.getType() == TaskType.PROJECT) {
             throw new EntityNotFoundException("Issue tidak ditemukan: " + issueId);
@@ -361,7 +368,7 @@ public class WorkspaceController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID issueId
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task existing = taskService.findById(issueId);
         if (existing.getScope() != TaskScope.PLATFORM_INTERNAL || existing.getType() == TaskType.PROJECT) {
             throw new EntityNotFoundException("Issue tidak ditemukan: " + issueId);
@@ -380,7 +387,7 @@ public class WorkspaceController {
             @PathVariable UUID issueId,
             @Valid @RequestBody CreateCommentRequest request
     ) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         Task existing = taskService.findById(issueId);
         if (existing.getScope() != TaskScope.PLATFORM_INTERNAL || existing.getType() == TaskType.PROJECT) {
             throw new EntityNotFoundException("Issue tidak ditemukan: " + issueId);
@@ -395,7 +402,7 @@ public class WorkspaceController {
     @GetMapping("/issues/summary")
     @PreAuthorize("hasAuthority('platform.issues.view') or hasAuthority('system.task.manage')")
     public ResponseEntity<TaskSummaryDTO> getIssuesSummary(@AuthenticationPrincipal Jwt jwt) {
-        taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+        taskService.enableOrgFilter(platformOrgId());
         return ResponseEntity.ok(taskService.getEngineeringIssuesSummary());
     }
 

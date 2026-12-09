@@ -53,6 +53,15 @@ public class SubscriptionPlan {
     @Column(name = "max_olts")
     private Integer maxOlts;
 
+    @Column(name = "max_members")
+    private Integer maxMembers;
+
+    @Column(name = "max_pops")
+    private Integer maxPops;
+
+    @Column(name = "max_radius_nas")
+    private Integer maxRadiusNas;
+
     @Column(name = "max_storage_gb")
     private Integer maxStorageGb;
 

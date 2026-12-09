@@ -50,5 +50,18 @@
   "ticket_status_updated": "Ticket status updated to {{status}}",
   "title_required": "Ticket title is required",
   "action_start": "Start",
-  "action_resolve": "Resolve"
+  "action_resolve": "Resolve",
+  "action_assign": "Assign",
+  "assign_modal_title": "Assign Field Technician",
+  "assign_modal_desc": "Select an organization member to dispatch to this field task.",
+  "select_technician": "Select Technician",
+  "select_technician_placeholder": "Choose a staff member...",
+  "technician_required": "Please select a technician",
+  "ticket_assigned": "Task successfully assigned to technician",
+  "dispatcher_search_placeholder": "Search dispatched task by title, reference, or technician...",
+  "unassigned_label": "Unassigned",
+  "kpi_dispatched": "Dispatched Tasks",
+  "kpi_dispatched_sub": "Assigned to field technicians",
+  "kpi_unassigned": "Awaiting Assignment",
+  "kpi_unassigned_sub": "Open tickets without assigned technician"
 }

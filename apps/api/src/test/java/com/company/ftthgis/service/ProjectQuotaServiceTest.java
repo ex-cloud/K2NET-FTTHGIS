@@ -305,5 +305,53 @@ class ProjectQuotaServiceTest {
 
         assertEquals("STORAGE_QUOTA_EXCEEDED", ex.getErrorCode());
     }
+
+    @Test
+    void testAssertCanCreateCustomerThrowsQuotaExceededWhenLimitReached() {
+        plan.setMaxCustomers(100);
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_customers")))
+                .thenReturn(Optional.empty());
+        when(networkNodeRepository.countByOrganizationIdAndNodeType(orgId, "CUSTOMER"))
+                .thenReturn(100L);
+
+        QuotaExceededException ex = assertThrows(QuotaExceededException.class,
+                () -> projectQuotaService.assertCanCreateCustomer(org));
+
+        assertEquals("CUSTOMER_QUOTA_EXCEEDED", ex.getErrorCode());
+        assertEquals(100, ex.getCurrent());
+        assertEquals(100, ex.getMax());
+    }
+
+    @Test
+    void testAssertCanCreateOdcThrowsQuotaExceededWhenLimitReached() {
+        plan.setMaxOdcs(10);
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_odcs")))
+                .thenReturn(Optional.empty());
+        when(networkNodeRepository.countByOrganizationIdAndNodeType(orgId, "ODC"))
+                .thenReturn(10L);
+
+        QuotaExceededException ex = assertThrows(QuotaExceededException.class,
+                () -> projectQuotaService.assertCanCreateOdc(org));
+
+        assertEquals("ODC_QUOTA_EXCEEDED", ex.getErrorCode());
+        assertEquals(10, ex.getCurrent());
+        assertEquals(10, ex.getMax());
+    }
+
+    @Test
+    void testEffectiveMaxMembersUsesPlanAndLicenseOverride() {
+        plan.setMaxMembers(35);
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_members")))
+                .thenReturn(Optional.empty());
+        assertEquals(35, projectQuotaService.getEffectiveMaxMembers(org));
+
+        TenantLicense license = TenantLicense.builder()
+                .status(LicenseStatus.ACTIVE)
+                .overrideMaxMembers(75)
+                .build();
+        when(tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(orgId, LicenseStatus.ACTIVE))
+                .thenReturn(Optional.of(license));
+        assertEquals(75, projectQuotaService.getEffectiveMaxMembers(org));
+    }
 }
 

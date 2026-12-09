@@ -205,8 +205,9 @@ export async function apiClient<T = unknown>(endpoint: string, options: FetchOpt
   const { params, headers = {}, _sudoRetried = false, ...customConfig } = options;
   const url = buildRequestUrl(endpoint, params);
 
+  const isFormData = typeof FormData !== "undefined" && customConfig.body instanceof FormData;
   const reqHeaders: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(headers as Record<string, string>),
   };
 

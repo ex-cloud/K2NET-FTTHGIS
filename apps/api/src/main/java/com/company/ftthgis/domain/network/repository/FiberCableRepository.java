@@ -14,8 +14,10 @@ import java.util.UUID;
 @Repository
 public interface FiberCableRepository extends JpaRepository<FiberCable, UUID>, JpaSpecificationExecutor<FiberCable> {
         boolean existsByCode(String code);
+        boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 
         java.util.Optional<FiberCable> findByCode(String code);
+        java.util.Optional<FiberCable> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
 
         // Tenant-scoped Bounding Box query (BUG-SEC-F5-04: never leak cross-tenant cables via nativeQuery)
         @Query(value = "SELECT id as id, code as code, ST_SetSRID(COALESCE(geometry_simple, geom), 4326) as geometry, status as status "

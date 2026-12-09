@@ -23,4 +23,21 @@ public class OLT extends NetworkNode {
 
     @Column(name = "snmp_community")
     private String snmpCommunity;
+
+    @Column(name = "vendor", length = 50)
+    @Builder.Default
+    private String vendor = "HUAWEI";
+
+    @Column(name = "snmp_port")
+    @Builder.Default
+    private Integer snmpPort = 161;
+
+    @Column(name = "snmp_write_community_enc", columnDefinition = "TEXT")
+    private String snmpWriteCommunityEnc;
+
+    @Column(name = "ssh_username", length = 100)
+    private String sshUsername;
+
+    @Column(name = "ssh_password_enc", columnDefinition = "TEXT")
+    private String sshPasswordEnc;
 }

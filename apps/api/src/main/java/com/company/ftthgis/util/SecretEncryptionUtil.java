@@ -69,6 +69,14 @@ public class SecretEncryptionUtil {
      * Output format: Base64(IV + CiphertextAndTag)
      */
     public String encrypt(String plainText) {
+        return encryptWithAad(plainText, null);
+    }
+
+    /**
+     * Encrypts plaintext using AES-256-GCM bound to optional Associated Authenticated Data (AAD),
+     * e.g. {@code organizationId.toString()} so Tenant A's ciphertext cannot be decrypted in Tenant B's context.
+     */
+    public String encryptWithAad(String plainText, String aad) {
         if (plainText == null) return null;
         try {
             byte[] iv = new byte[GCM_IV_LENGTH];
@@ -78,6 +86,9 @@ public class SecretEncryptionUtil {
             SecretKey secretKey = new SecretKeySpec(keyBytes, "AES");
             GCMParameterSpec parameterSpec = new GCMParameterSpec(GCM_TAG_LENGTH, iv);
             cipher.init(Cipher.ENCRYPT_MODE, secretKey, parameterSpec);
+            if (aad != null && !aad.isBlank()) {
+                cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            }
 
             byte[] cipherText = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
 
@@ -96,6 +107,13 @@ public class SecretEncryptionUtil {
      * Decrypts AES-256-GCM ciphertext (Base64).
      */
     public String decrypt(String cipherTextBase64) {
+        return decryptWithAad(cipherTextBase64, null);
+    }
+
+    /**
+     * Decrypts AES-256-GCM ciphertext (Base64) bound to optional Associated Authenticated Data (AAD).
+     */
+    public String decryptWithAad(String cipherTextBase64, String aad) {
         if (cipherTextBase64 == null) return null;
         try {
             byte[] cipherMessage = Base64.getDecoder().decode(cipherTextBase64);
@@ -115,6 +133,9 @@ public class SecretEncryptionUtil {
             SecretKey secretKey = new SecretKeySpec(keyBytes, "AES");
             GCMParameterSpec parameterSpec = new GCMParameterSpec(GCM_TAG_LENGTH, iv);
             cipher.init(Cipher.DECRYPT_MODE, secretKey, parameterSpec);
+            if (aad != null && !aad.isBlank()) {
+                cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            }
 
             byte[] plainTextBytes = cipher.doFinal(cipherText);
             return new String(plainTextBytes, StandardCharsets.UTF_8);

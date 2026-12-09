@@ -42,6 +42,9 @@ public class ODCService {
     private final ProjectRepository projectRepository;
     private final OrganizationRepository organizationRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.service.ProjectQuotaService projectQuotaService;
+
     @Transactional(readOnly = true)
     public Page<ODCDto> getOdcs(String search, String status, String name, String code, String oltCode, Pageable pageable) {
         return getOdcs(search, status, name, code, oltCode, null, pageable);
@@ -109,32 +112,39 @@ public class ODCService {
         resourceIdExpression = "#dto.code"
     )
     public ODCDto createOdc(ODCDto dto) {
-        if (odcRepository.existsByCode(dto.getCode())) {
-            throw new IllegalArgumentException("ODC Code already exists");
+        UUID orgId = OrganizationContext.getOrganizationId();
+        UUID projectId = resolveProjectUuid(dto.getProjectId());
+
+        boolean codeExists = (orgId != null && projectId != null)
+                ? odcRepository.existsByOrganizationIdAndProjectIdAndCode(orgId, projectId, dto.getCode())
+                : odcRepository.existsByCode(dto.getCode());
+        if (codeExists) {
+            throw new IllegalArgumentException("ODC Code already exists in this project");
         }
 
-        // --- ABAC: Quota Check ---
-        UUID orgId = OrganizationContext.getOrganizationId();
+        // --- ABAC: Centralized Atomic Organization Quota Check (BE-05) ---
         if (orgId != null) {
             organizationRepository.findById(orgId).ifPresent(org -> {
-                SubscriptionPlan plan = org.getSubscriptionPlan();
-                if (plan != null && plan.getMaxOdcs() != null) {
-                    UUID projectId = resolveProjectUuid(dto.getProjectId());
-                    long currentCount = projectId != null
-                            ? networkNodeRepository.countByTypeAndProjectId("ODC", projectId)
-                            : 0;
-                    if (currentCount >= plan.getMaxOdcs()) {
-                        throw new RuntimeException(String.format(
-                                "Quota exceeded: Your plan allows a maximum of %d ODCs. Current count: %d.",
-                                plan.getMaxOdcs(), currentCount));
+                if (projectQuotaService != null) {
+                    projectQuotaService.assertCanCreateOdc(org);
+                } else {
+                    SubscriptionPlan plan = org.getSubscriptionPlan();
+                    if (plan != null && plan.getMaxOdcs() != null) {
+                        long currentCount = networkNodeRepository.countByOrganizationIdAndNodeType(orgId, "ODC");
+                        if (currentCount >= plan.getMaxOdcs()) {
+                            throw new com.company.ftthgis.api.exception.QuotaExceededException(
+                                    "ODC_QUOTA_EXCEEDED",
+                                    String.format("Quota exceeded: Your plan allows a maximum of %d ODCs. Current count: %d.",
+                                            plan.getMaxOdcs(), currentCount),
+                                    (int) currentCount, plan.getMaxOdcs());
+                        }
                     }
-                    log.debug("✅ ODC quota OK: {}/{}", currentCount, plan.getMaxOdcs());
                 }
             });
         }
 
         // --- ABAC: Geofencing Check ---
-        UUID geofenceProjectId = resolveProjectUuid(dto.getProjectId());
+        UUID geofenceProjectId = projectId;
         if (geofenceProjectId != null && dto.getLng() != null && dto.getLat() != null) {
             projectRepository.findById(geofenceProjectId).ifPresent(project -> {
                 if (project.getBoundaryGeom() != null) {

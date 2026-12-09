@@ -104,12 +104,21 @@ public class OLTService {
         projectIdExpression = "#dto.projectId != null ? #dto.projectId.toString() : ''"
     )
     public OLTDto createOlt(OLTDto dto) {
-        if (oltRepository.existsByCode(dto.getCode())) {
-            throw new RuntimeException("OLT with code " + dto.getCode() + " already exists");
+        UUID orgId = OrganizationContext.getOrganizationId();
+        UUID scopedProjectId = dto.getProjectId();
+        if (scopedProjectId == null && TenantContext.getTenantId() != null) {
+            try {
+                scopedProjectId = UUID.fromString(TenantContext.getTenantId());
+            } catch (IllegalArgumentException ignored) {}
+        }
+        boolean codeExists = (orgId != null && scopedProjectId != null)
+                ? oltRepository.existsByOrganizationIdAndProjectIdAndCode(orgId, scopedProjectId, dto.getCode())
+                : oltRepository.existsByCode(dto.getCode());
+        if (codeExists) {
+            throw new IllegalArgumentException("OLT with code " + dto.getCode() + " already exists in this project");
         }
 
         // --- Hardware OLT Capacity Enforcement (Pessimistic Lock Anti-TOCTOU — BUG-SEC-F6-08) ---
-        UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId != null && projectQuotaService != null && organizationRepository != null) {
             organizationRepository.findByIdForUpdate(orgId)
                     .or(() -> organizationRepository.findById(orgId))

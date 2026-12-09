@@ -13,8 +13,10 @@ import java.util.UUID;
 @Repository
 public interface ODCRepository extends JpaRepository<ODC, UUID>, JpaSpecificationExecutor<ODC> {
     boolean existsByCode(String code);
+    boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 
     Optional<ODC> findByCode(String code);
+    Optional<ODC> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
 
     List<ODC> findByOlt(OLT olt);
 

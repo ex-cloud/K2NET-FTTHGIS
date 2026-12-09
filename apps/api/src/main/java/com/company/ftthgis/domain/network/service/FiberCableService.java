@@ -74,8 +74,21 @@ public class FiberCableService {
         resourceIdExpression = "#dto.code"
     )
     public FiberCableDto createCable(FiberCableDto dto) {
-        if (fiberCableRepository.existsByCode(dto.getCode())) {
-            throw new IllegalArgumentException("Cable Code already exists: " + dto.getCode());
+        UUID orgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        UUID projectId = dto.getProjectId();
+        if (projectId == null) {
+            String tid = com.company.ftthgis.config.tenant.TenantContext.getTenantId();
+            if (tid != null) {
+                try {
+                    projectId = UUID.fromString(tid);
+                } catch (IllegalArgumentException ignored) {}
+            }
+        }
+        boolean codeExists = (orgId != null && projectId != null)
+                ? fiberCableRepository.existsByOrganizationIdAndProjectIdAndCode(orgId, projectId, dto.getCode())
+                : fiberCableRepository.existsByCode(dto.getCode());
+        if (codeExists) {
+            throw new IllegalArgumentException("Cable Code already exists in this project: " + dto.getCode());
         }
 
         FiberCable cable = new FiberCable();

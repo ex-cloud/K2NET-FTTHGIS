@@ -61,7 +61,11 @@ public class LicenseEnforcementAspect {
     public void annotatedWithLicenseCheck() {
     }
 
-    @Pointcut("execution(* com.company.ftthgis.api.network..*Controller.*(..))")
+    @Pointcut("execution(* com.company.ftthgis.api.network..*Controller.*(..)) " +
+            "|| execution(* com.company.ftthgis.api.bss..*Controller.*(..)) " +
+            "|| execution(* com.company.ftthgis.api.radius..*Controller.*(..)) " +
+            "|| execution(* com.company.ftthgis.api.warehouse..*Controller.*(..)) " +
+            "|| execution(* com.company.ftthgis.api.osp..*Controller.*(..))")
     public void networkControllers() {
     }
 
@@ -102,8 +106,14 @@ public class LicenseEnforcementAspect {
             return;
         }
 
-        // 4. Izinkan selalu endpoint pembayaran dan aktivasi lisensi (agar tenant bisa membayar/re-aktivasi)
-        if (uri != null && (uri.contains("/api/v1/payments") || uri.contains("/api/v1/tenant/license") || uri.contains("/api/v1/auth"))) {
+        // 4. Izinkan selalu endpoint pembayaran, aktivasi lisensi, dan SLA-Safe RADIUS Auth/Accounting (ADR-0038)
+        // Kebijakan Telekomunikasi: Tunggakan SaaS (RESTRICTED_READ_ONLY) memblokir mutasi/ekspansi,
+        // tetapi TIDAK boleh memutus internet pelanggan rumahan yang sudah aktif.
+        if (uri != null && (uri.contains("/api/v1/payments")
+                || uri.contains("/api/v1/tenant/license")
+                || uri.contains("/api/v1/auth")
+                || uri.contains("/api/v1/radius/auth")
+                || uri.contains("/api/v1/radius/accounting"))) {
             return;
         }
 

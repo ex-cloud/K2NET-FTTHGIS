@@ -113,7 +113,7 @@ export const ORG_NAV_ITEMS: NavItem[] = [
   },
   {
     id: "billing",
-    title: "Billing",
+    title: "Plan & License",
     translationKey: "nav.tenant_billing",
     href: "/billing/license",
     icon: CreditCard,
@@ -157,9 +157,9 @@ export const ORG_NAV_ITEMS: NavItem[] = [
 
 export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
   billing: {
-    headerTitle: "Billing & Licenses",
+    headerTitle: "Plan & License",
     translationKey: "nav.tenant_billing",
-    headerSubtitle: "Manage licenses, quotas, plans & invoices",
+    headerSubtitle: "Manage K2NET SaaS licenses, quotas, plans & invoices",
     icon: CreditCard,
     sections: [
       {
@@ -347,20 +347,6 @@ export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
             requiredPermission: [
               "security.sso.view",
               "security.sso.manage",
-              "organizations.update",
-            ],
-          },
-          {
-            id: "oauth",
-            title: "API Keys & OAuth",
-            translationKey: "nav.org_oauth",
-            href: "/settings/oauth",
-            icon: Webhook,
-            description: "Gateway integration credentials",
-            shortcut: "S then O",
-            requiredPermission: [
-              "organizations.webhooks.manage",
-              "feature.integration.open_api",
               "organizations.update",
             ],
           },

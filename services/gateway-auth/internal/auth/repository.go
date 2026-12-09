@@ -81,6 +81,19 @@ func NewPostgresRepository(db *pgxpool.Pool, rdb *redis.Client) *PostgresReposit
 	}
 }
 
+// ResolvePlatformRootOrgID dynamically fetches organizations.id where is_platform_root = true (BE-04),
+// falling back to sentinelPlatformOrgID only when DB is nil (unit tests) or unseeded.
+func (r *PostgresRepository) ResolvePlatformRootOrgID(ctx context.Context) string {
+	if r == nil || r.db == nil {
+		return sentinelPlatformOrgID
+	}
+	var rootID string
+	if err := r.db.QueryRow(ctx, `SELECT id::text FROM organizations WHERE is_platform_root = true LIMIT 1`).Scan(&rootID); err == nil && strings.TrimSpace(rootID) != "" {
+		return strings.TrimSpace(rootID)
+	}
+	return sentinelPlatformOrgID
+}
+
 // ResolveTenantContext fetches tenant login card metadata with 60s Redis cache.
 func (r *PostgresRepository) ResolveTenantContext(ctx context.Context, rawSlug string) (*TenantContextResponse, error) {
 	slug := strings.ToLower(strings.TrimSpace(rawSlug))
@@ -91,7 +104,7 @@ func (r *PostgresRepository) ResolveTenantContext(ctx context.Context, rawSlug s
 	// Special sentinel / platform plane check (strictly "system" control plane only)
 	if slug == "system" {
 		return &TenantContextResponse{
-			ID:              sentinelPlatformOrgID,
+			ID:              r.ResolvePlatformRootOrgID(ctx),
 			Name:            "K2NET Platform Admin",
 			Slug:            "system",
 			IsAlias:         false,

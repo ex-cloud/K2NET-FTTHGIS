@@ -56,18 +56,27 @@ public class PackageEligibilityService {
         boolean alreadyActive = activeSubs.stream()
                 .anyMatch(s -> s.getPlatformPackage().getId().equals(targetPackage.getId()));
 
-        // Jika lisensi organisasi sudah mencakup fitur bawaan paket ini
-        if (!alreadyActive && targetPackage.getFeatureKey() != null) {
-            if ("feature.branding.whitelabel".equals(targetPackage.getFeatureKey())) {
-                if (org.isPlatformRootOrg() || "system".equalsIgnoreCase(org.getSlug())) {
+        // Evaluasi dinamis apakah paket termasuk bawaan tier plan tenant (BE-07: included_in_tiers JSONB)
+        String currentPlanName = org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getName() != null
+                ? org.getSubscriptionPlan().getName().toUpperCase()
+                : "FREE";
+
+        if (!alreadyActive) {
+            if (org.isPlatformRootOrg() || "system".equalsIgnoreCase(org.getSlug())) {
+                alreadyActive = true;
+            } else {
+                List<String> includedTiers = parseJsonStringList(targetPackage.getIncludedInTiers());
+                if (includedTiers.stream().anyMatch(t -> t != null && t.equalsIgnoreCase(currentPlanName))) {
                     alreadyActive = true;
-                } else if (org.getSubscriptionPlan() != null && "ENTERPRISE".equalsIgnoreCase(org.getSubscriptionPlan().getName())) {
-                    alreadyActive = true;
-                } else {
-                    Optional<TenantLicense> licOpt = tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(
-                            org.getId(), LicenseStatus.ACTIVE);
-                    if (licOpt.isPresent() && Boolean.TRUE.equals(licOpt.get().isFeatureCustomDomainEnabled())) {
+                } else if ("feature.branding.whitelabel".equals(targetPackage.getFeatureKey())) {
+                    if ("ENTERPRISE".equalsIgnoreCase(currentPlanName)) {
                         alreadyActive = true;
+                    } else {
+                        Optional<TenantLicense> licOpt = tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(
+                                org.getId(), LicenseStatus.ACTIVE);
+                        if (licOpt.isPresent() && Boolean.TRUE.equals(licOpt.get().isFeatureCustomDomainEnabled())) {
+                            alreadyActive = true;
+                        }
                     }
                 }
             }
@@ -77,14 +86,12 @@ public class PackageEligibilityService {
             return PackageEligibilityDto.builder()
                     .isEligible(false)
                     .eligibilityState("ALREADY_ACTIVE")
-                    .message("Paket atau fitur ini sudah aktif pada organisasi Anda.")
+                    .currentPlan(currentPlanName)
+                    .message("Paket atau fitur ini sudah aktif / termasuk dalam paket langganan Anda.")
                     .build();
         }
 
         // 1. LAPIS 1: Cek Kompatibilitas Subscription Plan Tier
-        String currentPlanName = org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getName() != null
-                ? org.getSubscriptionPlan().getName().toUpperCase()
-                : "FREE";
         
         String minRequiredTier = targetPackage.getMinPlanTier() != null
                 ? targetPackage.getMinPlanTier().toUpperCase()

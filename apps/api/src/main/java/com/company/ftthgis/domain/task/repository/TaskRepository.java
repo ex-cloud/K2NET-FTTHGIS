@@ -84,6 +84,12 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
     /** Filter tasks by a single scope value — paginated. Hibernate Filter scopes by org if active. */
     Page<Task> findByScope(TaskScope scope, Pageable pageable);
 
+    /** Filter tasks by scope and status — used by Field Task Dispatcher (FE-03). */
+    Page<Task> findByScopeAndStatus(TaskScope scope, TaskStatus status, Pageable pageable);
+
+    /** Filter tasks by status — paginated. */
+    Page<Task> findByStatus(TaskStatus status, Pageable pageable);
+
     /** Filter tasks matching any of the given scopes — used by studio-admin combined view. */
     Page<Task> findByScopeIn(List<TaskScope> scopes, Pageable pageable);
 
@@ -99,6 +105,14 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
     /** JIT emergency access check for spatial asset modifications. */
     @Query("SELECT COUNT(t) > 0 FROM Task t WHERE t.assigneeId = :assigneeId AND t.referenceId = :referenceId AND t.status NOT IN ('RESOLVED', 'CLOSED')")
     boolean existsActiveAssignment(@Param("assigneeId") String assigneeId, @Param("referenceId") String referenceId);
+
+    /** Org-scoped JIT emergency access check (BE-06: prevents cross-tenant code collision). */
+    @Query("SELECT COUNT(t) > 0 FROM Task t WHERE t.organization.id = :orgId AND t.assigneeId = :assigneeId AND t.referenceId = :referenceId AND t.status NOT IN ('RESOLVED', 'CLOSED')")
+    boolean existsActiveAssignmentForOrg(
+            @Param("orgId") UUID orgId,
+            @Param("assigneeId") String assigneeId,
+            @Param("referenceId") String referenceId
+    );
 
     /** Count total tasks by scope (across all tenants when org filter is disabled). */
     long countByScope(TaskScope scope);

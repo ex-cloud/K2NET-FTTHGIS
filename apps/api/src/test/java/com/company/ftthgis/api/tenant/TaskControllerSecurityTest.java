@@ -21,7 +21,7 @@ class TaskControllerSecurityTest {
 
     @Test
     void listEndpointIsProtected() throws NoSuchMethodException {
-        // list() now accepts: Jwt, int page, int size, String sort, Sort.Direction, String scope
+        // list() accepts: Jwt, int page, int size, String sort, Sort.Direction, String scope, String status
         Method method = TaskController.class.getDeclaredMethod(
                 "list",
                 Jwt.class,
@@ -29,7 +29,8 @@ class TaskControllerSecurityTest {
                 int.class,
                 String.class,
                 org.springframework.data.domain.Sort.Direction.class,
-                String.class  // scope filter added in Phase 5
+                String.class, // scope filter added in Phase 5
+                String.class  // status filter added in Fase 0 (FE-03)
         );
         PreAuthorize annotation = AnnotationUtils.findAnnotation(method, PreAuthorize.class);
         assertNotNull(annotation, "List endpoint should require authorization");

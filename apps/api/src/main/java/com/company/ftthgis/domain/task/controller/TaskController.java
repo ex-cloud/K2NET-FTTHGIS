@@ -62,7 +62,8 @@ public class TaskController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction direction,
-            @RequestParam(required = false) String scope
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String status
     ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 100));
@@ -70,7 +71,16 @@ public class TaskController {
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, safeSort));
         boolean superAdmin = isSuperAdmin(jwt);
 
-        // scope filter: if provided, filter by that scope; otherwise return all
+        com.company.ftthgis.domain.task.entity.TaskStatus parsedStatus = null;
+        if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim())) {
+            try {
+                parsedStatus = com.company.ftthgis.domain.task.entity.TaskStatus.valueOf(status.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                // ignore unknown status value
+            }
+        }
+
+        // scope filter: if provided, filter by that scope (and optional status)
         if (scope != null && !scope.isBlank()) {
             try {
                 TaskScope taskScope = TaskScope.valueOf(scope.toUpperCase());
@@ -79,6 +89,9 @@ public class TaskController {
                     return ResponseEntity.ok(taskService.findCrossTenantSupportTickets(pageable));
                 }
                 applyTenantFilter(jwt);
+                if (parsedStatus != null) {
+                    return ResponseEntity.ok(taskService.findByScopeAndStatus(taskScope, parsedStatus, pageable));
+                }
                 return ResponseEntity.ok(taskService.findByScope(taskScope, pageable));
             } catch (IllegalArgumentException ignored) {
                 // fall through to default
@@ -90,6 +103,9 @@ public class TaskController {
         if (superAdmin) {
             return ResponseEntity.ok(taskService.findByScopeIn(
                     List.of(TaskScope.PLATFORM_INTERNAL, TaskScope.TENANT_TO_PLATFORM), pageable));
+        }
+        if (parsedStatus != null) {
+            return ResponseEntity.ok(taskService.findByStatus(parsedStatus, pageable));
         }
         return ResponseEntity.ok(taskService.findAll(pageable));
     }
@@ -277,12 +293,10 @@ public class TaskController {
 
     // ─── Private helpers ────────────────────────────────────────────────────────
 
-    private static final String PLATFORM_ORG_SENTINEL_ID = "00000000-0000-0000-0000-000000000001";
-
     /**
      * Enable the Hibernate tenant filter based on the caller's JWT organization.
      * Non-super-admin: scoped to their organization ID claim.
-     * Super Admin platform actions: scoped to Main Platform Organization sentinel ID.
+     * Super Admin platform actions: dynamically resolved via organizations.is_platform_root = true (BE-04).
      */
     private void applyTenantFilter(Jwt jwt) {
         String orgId = jwt.getClaim("organization_id");
@@ -296,7 +310,7 @@ public class TaskController {
             return;
         }
         if (isSuperAdmin(jwt)) {
-            taskService.enableOrgFilter(PLATFORM_ORG_SENTINEL_ID);
+            taskService.enableOrgFilter(taskService.resolvePlatformRootOrgId().toString());
         }
     }
 
@@ -315,8 +329,7 @@ public class TaskController {
             return ctxOrgId;
         }
         if (isSuperAdmin(jwt)) {
-            // Default fallback to Main Organization for Super Admin platform actions
-            return UUID.fromString(PLATFORM_ORG_SENTINEL_ID);
+            return taskService.resolvePlatformRootOrgId();
         }
         throw new IllegalStateException("organization_id tidak ditemukan di JWT");
     }

@@ -41,7 +41,7 @@ public abstract class NetworkNode extends BaseEntity {
     @Column(unique = true)
     private Long osmid;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String code;
 
     @Column(columnDefinition = "geometry(Point, 4326)", nullable = false)

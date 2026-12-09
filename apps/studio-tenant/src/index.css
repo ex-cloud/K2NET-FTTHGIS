@@ -513,3 +513,40 @@ body {
   box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.9);
   height: 0;
 }
+
+/* Semantic Dark/Light MapLibre Popup (FE-06 Monochrome Enterprise) */
+.k2-map-popup .maplibregl-popup-content {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.35);
+}
+
+.k2-map-popup .maplibregl-popup-close-button {
+  color: var(--muted-foreground);
+  padding: 0.125rem 0.375rem;
+  font-size: 14px;
+}
+
+.k2-map-popup .maplibregl-popup-close-button:hover {
+  color: var(--foreground);
+  background: transparent;
+}
+
+.k2-map-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: var(--card);
+}
+
+.k2-map-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  border-bottom-color: var(--card);
+}
+
+.k2-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--card);
+}
+
+.k2-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--card);
+}

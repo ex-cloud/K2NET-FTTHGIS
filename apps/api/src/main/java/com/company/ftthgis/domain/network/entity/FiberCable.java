@@ -36,7 +36,7 @@ public class FiberCable extends BaseEntity {
     @Column(name = "deleted_by")
     private String deletedBy;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String code;
 
     @Column(name = "geom", columnDefinition = "geometry(LineString, 4326)", nullable = false)

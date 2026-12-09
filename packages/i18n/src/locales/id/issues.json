@@ -50,5 +50,18 @@
   "ticket_status_updated": "Status tiket diperbarui ke {{status}}",
   "title_required": "Judul tiket wajib diisi",
   "action_start": "Kerjakan",
-  "action_resolve": "Selesaikan"
+  "action_resolve": "Selesaikan",
+  "action_assign": "Tugaskan",
+  "assign_modal_title": "Tugaskan Teknisi Lapangan",
+  "assign_modal_desc": "Pilih anggota tim organisasi untuk menangani tugas lapangan ini.",
+  "select_technician": "Pilih Teknisi",
+  "select_technician_placeholder": "Pilih anggota staf...",
+  "technician_required": "Silakan pilih teknisi terlebih dahulu",
+  "ticket_assigned": "Tugas berhasil ditugaskan ke teknisi",
+  "dispatcher_search_placeholder": "Cari tugas berdasarkan judul, referensi, atau teknisi...",
+  "unassigned_label": "Belum Ditugaskan",
+  "kpi_dispatched": "Tugas Ditugaskan",
+  "kpi_dispatched_sub": "Sudah memiliki teknisi lapangan",
+  "kpi_unassigned": "Menunggu Penugasan",
+  "kpi_unassigned_sub": "Tiket terbuka tanpa teknisi"
 }

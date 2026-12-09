@@ -44,7 +44,7 @@ public class Project extends OrganizationAwareEntity {
     @Column(nullable = false)
     private String name;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String code;
 
     public enum ProjectStatus {

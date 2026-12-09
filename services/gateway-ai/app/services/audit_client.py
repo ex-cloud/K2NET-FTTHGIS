@@ -42,13 +42,11 @@ class AuditClient:
         if self.disabled:
             return
 
-        tenant_slug = str(tenant_id) if tenant_id else "system"
-        if tenant_slug == "00000000-0000-0000-0000-000000000001":
-            tenant_slug = "ops"
-        elif tenant_slug in ("00000000-0000-0000-0000-000000000000", "none", "", "system"):
+        meta = dict(metadata or {})
+        tenant_slug = meta.get("tenant_slug") or (str(tenant_id) if tenant_id else "system")
+        if tenant_slug in ("00000000-0000-0000-0000-000000000000", "none", "", "system"):
             tenant_slug = "system"
 
-        meta = dict(metadata or {})
         scope = meta.get("scope")
         if not scope:
             scope = "SYSTEM" if tenant_slug == "system" else "ORGANIZATION"

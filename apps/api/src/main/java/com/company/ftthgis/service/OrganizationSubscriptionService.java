@@ -144,11 +144,13 @@ public class OrganizationSubscriptionService {
         int apiRateLimitMax = getConfigInt(org, "api_rate_limit_max", defaultApiRateLimit);
         int apiRateLimitUsed = getConfigInt(org, "api_rate_limit_used", 0);
 
-        String resolvedPlanName = plan != null && plan.getName() != null ? plan.getName().toUpperCase(Locale.ROOT) : "PRO";
-        int defaultMaxMembers = resolvedPlanName.contains("ENTERPRISE") || resolvedPlanName.contains("TELCO") ? 100
-                : resolvedPlanName.contains("PRO") ? 10
-                : resolvedPlanName.contains("STARTER") || resolvedPlanName.contains("LITE") ? 5 : 1;
-        int effectiveMaxMembers = getConfigInt(org, "max_members", defaultMaxMembers);
+        int effectiveMaxMembers = projectQuotaService.getEffectiveMaxMembers(org);
+        int effectiveMaxCustomers = projectQuotaService.getEffectiveMaxCustomers(org);
+        int usedCustomers = (int) projectQuotaService.getUsedCustomers(org.getId());
+        int effectiveMaxOdcs = projectQuotaService.getEffectiveMaxOdcs(org);
+        int usedOdcs = (int) projectQuotaService.getUsedOdcs(org.getId());
+        int effectiveMaxPops = projectQuotaService.getEffectiveMaxPops(org);
+        int effectiveMaxRadiusNas = projectQuotaService.getEffectiveMaxRadiusNas(org);
 
         // 2. Booster Status
         boolean isBoosterActive = org.isBoosterActive();
@@ -211,6 +213,14 @@ public class OrganizationSubscriptionService {
                 .boosterDaysRemaining(boosterDaysRemaining)
                 .effectiveMaxOlts(effectiveMaxOlts)
                 .effectiveMaxOdps(effectiveMaxOdps)
+                .maxOdcs(effectiveMaxOdcs)
+                .usedOdcs(usedOdcs)
+                .effectiveMaxOdcs(effectiveMaxOdcs)
+                .maxCustomers(effectiveMaxCustomers)
+                .usedCustomers(usedCustomers)
+                .effectiveMaxCustomers(effectiveMaxCustomers)
+                .effectiveMaxPops(effectiveMaxPops)
+                .effectiveMaxRadiusNas(effectiveMaxRadiusNas)
                 .trialExpiresAt(org.getTrialExpiresAt())
                 .isTrialExpired(isTrialExpired)
                 .trialDaysRemaining(trialDaysRemaining)

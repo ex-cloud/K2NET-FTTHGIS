@@ -51,6 +51,30 @@ func (r *Repository) CreateOlt(ctx context.Context, req *CreateOltRequestInterna
 
 func (r *Repository) GetOlt(ctx context.Context, id string) (*OLT, error) {
 	var olt OLT
+	// BE-01 Unified Lookup: Prefer canonical Spring Boot 'olt JOIN network_nodes JOIN organizations'
+	unifiedErr := r.db.QueryRow(ctx, `
+		SELECT o.id,
+		       org.slug,
+		       COALESCE(NULLIF(o.name, ''), nn.code),
+		       COALESCE(o.ip_address, ''),
+		       COALESCE(o.snmp_port, 161),
+		       LOWER(COALESCE(NULLIF(o.vendor, ''), 'huawei')),
+		       COALESCE(NULLIF(o.snmp_community, ''), 'public'),
+		       COALESCE(o.snmp_write_community_enc, ''),
+		       COALESCE(o.ssh_username, ''),
+		       COALESCE(o.ssh_password_enc, ''),
+		       COALESCE(nn.created_at, NOW()),
+		       COALESCE(nn.updated_at, NOW())
+		FROM olt o
+		JOIN network_nodes nn ON nn.id = o.id
+		JOIN organizations org ON org.id = nn.organization_id
+		WHERE o.id = $1 AND nn.deleted_at IS NULL
+	`, id).Scan(&olt.ID, &olt.TenantSlug, &olt.Name, &olt.Host, &olt.Port, &olt.Vendor, &olt.Community, &olt.WriteCommunity, &olt.Username, &olt.Password, &olt.CreatedAt, &olt.UpdatedAt)
+	if unifiedErr == nil {
+		return &olt, nil
+	}
+
+	// Backward-compatible fallback to legacy 'olts' table
 	err := r.db.QueryRow(ctx, `
 		SELECT id, tenant_slug, name, host, port, vendor, community, write_community, username, password, created_at, updated_at
 		FROM olts WHERE id = $1

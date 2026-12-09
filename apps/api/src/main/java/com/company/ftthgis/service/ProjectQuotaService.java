@@ -78,9 +78,9 @@ public class ProjectQuotaService {
             baseLimit = getConfigInt(org, "max_projects", getConfigInt(org, "max_olts", basePlanLimit));
         }
 
-        // Booster kuota: Legacy booster + Active Add-on Packages booster (deltaOlts)
+        // Booster kuota: Legacy emergency booster + Active Add-on Packages booster khusus proyek (BE-05: pisahkan dari deltaOlts!)
         int legacyBooster = (org.isBoosterActive() && org.getBoosterOlts() != null) ? org.getBoosterOlts() : 0;
-        int packageBooster = getActivePackageDelta(org.getId(), "deltaOlts");
+        int packageBooster = getActivePackageDelta(org.getId(), "deltaProjects");
         return baseLimit + legacyBooster + packageBooster;
     }
 
@@ -146,6 +146,12 @@ public class ProjectQuotaService {
                         if (node.has("odp")) sum += node.get("odp").asInt(0);
                         else if (node.has("odps")) sum += node.get("odps").asInt(0);
                         else if (node.has("extraOdps")) sum += node.get("extraOdps").asInt(0);
+                    } else if ("deltaProjects".equalsIgnoreCase(deltaKey)) {
+                        if (node.has("projects")) sum += node.get("projects").asInt(0);
+                        else if (node.has("extraProjects")) sum += node.get("extraProjects").asInt(0);
+                    } else if ("deltaCustomers".equalsIgnoreCase(deltaKey)) {
+                        if (node.has("customers")) sum += node.get("customers").asInt(0);
+                        else if (node.has("extraCustomers")) sum += node.get("extraCustomers").asInt(0);
                     } else if ("deltaStorageGb".equalsIgnoreCase(deltaKey)) {
                         if (node.has("storageGb")) sum += node.get("storageGb").asInt(0);
                         else if (node.has("storage")) sum += node.get("storage").asInt(0);
@@ -164,8 +170,10 @@ public class ProjectQuotaService {
      */
     public java.util.Map<String, Integer> getActiveQuotaDeltas(UUID orgId) {
         java.util.Map<String, Integer> map = new java.util.HashMap<>();
+        map.put("deltaProjects", getActivePackageDelta(orgId, "deltaProjects"));
         map.put("deltaOlts", getActivePackageDelta(orgId, "deltaOlts"));
         map.put("deltaOdps", getActivePackageDelta(orgId, "deltaOdps"));
+        map.put("deltaCustomers", getActivePackageDelta(orgId, "deltaCustomers"));
         map.put("deltaStorageGb", getActivePackageDelta(orgId, "deltaStorageGb"));
         return map;
     }
@@ -179,8 +187,16 @@ public class ProjectQuotaService {
         long usedProjects = getUsedActiveProjects(org.getId());
         int maxOdps = getEffectiveMaxOdps(org);
         long usedOdps = getUsedBillableOdps(org.getId());
+        int maxOdcs = getEffectiveMaxOdcs(org);
+        long usedOdcs = getUsedOdcs(org.getId());
+        int maxCustomers = getEffectiveMaxCustomers(org);
+        long usedCustomers = getUsedCustomers(org.getId());
+        int maxMembers = getEffectiveMaxMembers(org);
+        int maxPops = getEffectiveMaxPops(org);
+        int maxRadiusNas = getEffectiveMaxRadiusNas(org);
         int boosterOlts = getActivePackageDelta(org.getId(), "deltaOlts");
         int boosterOdps = getActivePackageDelta(org.getId(), "deltaOdps");
+        int boosterCustomers = getActivePackageDelta(org.getId(), "deltaCustomers");
 
         java.util.Map<String, Object> summary = new java.util.HashMap<>();
         int maxOlts = getEffectiveMaxOlts(org);
@@ -192,9 +208,17 @@ public class ProjectQuotaService {
         summary.put("effectiveMaxOlts", maxOlts);
         summary.put("usedOlts", usedOlts);
         summary.put("packageBoosterOlts", boosterOlts);
+        summary.put("effectiveMaxOdcs", maxOdcs);
+        summary.put("usedOdcs", usedOdcs);
         summary.put("effectiveMaxOdps", maxOdps);
         summary.put("usedOdps", usedOdps);
         summary.put("packageBoosterOdps", boosterOdps);
+        summary.put("effectiveMaxCustomers", maxCustomers);
+        summary.put("usedCustomers", usedCustomers);
+        summary.put("packageBoosterCustomers", boosterCustomers);
+        summary.put("effectiveMaxMembers", maxMembers);
+        summary.put("effectiveMaxPops", maxPops);
+        summary.put("effectiveMaxRadiusNas", maxRadiusNas);
         summary.put("effectiveMaxStorageGb", maxStorageGb);
         summary.put("packageBoosterStorageGb", boosterStorageGb);
         return summary;
@@ -461,6 +485,141 @@ public class ProjectQuotaService {
         }
     }
 
+
+    public int getEffectiveMaxCustomers(Organization org) {
+        if (org == null) return 0;
+        int baseLimit;
+        if (tenantLicenseRepository != null && org.getId() != null) {
+            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
+                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
+            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxCustomers() != null) {
+                baseLimit = activeLicenseOpt.get().getOverrideMaxCustomers();
+            } else {
+                SubscriptionPlan plan = org.getSubscriptionPlan();
+                int basePlanLimit = (plan != null && plan.getMaxCustomers() != null) ? plan.getMaxCustomers() : 5000;
+                baseLimit = getConfigInt(org, "max_customers", basePlanLimit);
+            }
+        } else {
+            SubscriptionPlan plan = org.getSubscriptionPlan();
+            int basePlanLimit = (plan != null && plan.getMaxCustomers() != null) ? plan.getMaxCustomers() : 5000;
+            baseLimit = getConfigInt(org, "max_customers", basePlanLimit);
+        }
+        int packageBooster = getActivePackageDelta(org.getId(), "deltaCustomers");
+        return baseLimit + packageBooster;
+    }
+
+    public long getUsedCustomers(UUID orgId) {
+        if (orgId == null || networkNodeRepository == null) return 0;
+        return networkNodeRepository.countByOrganizationIdAndNodeType(orgId, "CUSTOMER");
+    }
+
+    @Transactional
+    public void assertCanCreateCustomer(Organization org) {
+        if (org == null) return;
+        lockOrganizationForQuota(org);
+        int effectiveMax = getEffectiveMaxCustomers(org);
+        long currentUsed = getUsedCustomers(org.getId());
+        if (currentUsed >= effectiveMax) {
+            log.warn("🚫 Customer Quota Exceeded: Org {} reached subscriber limit ({}/{})",
+                    org.getName(), currentUsed, effectiveMax);
+            throw new QuotaExceededException(
+                    "CUSTOMER_QUOTA_EXCEEDED",
+                    "Subscriber quota exceeded: Your plan and active boosters allow up to " + effectiveMax +
+                            " subscribers (" + currentUsed + "/" + effectiveMax + " registered). Please activate a Customer Capacity Booster or upgrade your plan.",
+                    (int) currentUsed,
+                    effectiveMax
+            );
+        }
+    }
+
+    public int getEffectiveMaxOdcs(Organization org) {
+        if (org == null) return 0;
+        if (tenantLicenseRepository != null && org.getId() != null) {
+            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
+                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
+            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxOdcs() != null) {
+                return activeLicenseOpt.get().getOverrideMaxOdcs();
+            }
+        }
+        SubscriptionPlan plan = org.getSubscriptionPlan();
+        int basePlanLimit = (plan != null && plan.getMaxOdcs() != null) ? plan.getMaxOdcs() : 500;
+        return getConfigInt(org, "max_odcs", basePlanLimit);
+    }
+
+    public long getUsedOdcs(UUID orgId) {
+        if (orgId == null || networkNodeRepository == null) return 0;
+        return networkNodeRepository.countByOrganizationIdAndNodeType(orgId, "ODC");
+    }
+
+    @Transactional
+    public void assertCanCreateOdc(Organization org) {
+        if (org == null) return;
+        lockOrganizationForQuota(org);
+        int effectiveMax = getEffectiveMaxOdcs(org);
+        long currentUsed = getUsedOdcs(org.getId());
+        if (currentUsed >= effectiveMax) {
+            log.warn("🚫 ODC Quota Exceeded: Org {} reached ODC limit ({}/{})",
+                    org.getName(), currentUsed, effectiveMax);
+            throw new QuotaExceededException(
+                    "ODC_QUOTA_EXCEEDED",
+                    "ODC quota exceeded: Your current plan allows up to " + effectiveMax +
+                            " ODC cabinets (" + currentUsed + "/" + effectiveMax + " registered). Please upgrade your plan.",
+                    (int) currentUsed,
+                    effectiveMax
+            );
+        }
+    }
+
+    public int getEffectiveMaxMembers(Organization org) {
+        if (org == null) return 0;
+        if (tenantLicenseRepository != null && org.getId() != null) {
+            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
+                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
+            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxMembers() != null) {
+                return activeLicenseOpt.get().getOverrideMaxMembers();
+            }
+        }
+        SubscriptionPlan plan = org.getSubscriptionPlan();
+        int fallbackByTier = (plan != null && plan.getMaxMembers() != null) ? plan.getMaxMembers()
+                : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 200
+                : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 35
+                : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 10 : 3);
+        return getConfigInt(org, "max_members", fallbackByTier);
+    }
+
+    public int getEffectiveMaxPops(Organization org) {
+        if (org == null) return 0;
+        if (tenantLicenseRepository != null && org.getId() != null) {
+            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
+                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
+            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxPops() != null) {
+                return activeLicenseOpt.get().getOverrideMaxPops();
+            }
+        }
+        SubscriptionPlan plan = org.getSubscriptionPlan();
+        int fallbackByTier = (plan != null && plan.getMaxPops() != null) ? plan.getMaxPops()
+                : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 100
+                : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 15
+                : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 3 : 1);
+        return getConfigInt(org, "max_pops", fallbackByTier);
+    }
+
+    public int getEffectiveMaxRadiusNas(Organization org) {
+        if (org == null) return 0;
+        if (tenantLicenseRepository != null && org.getId() != null) {
+            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
+                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
+            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxRadiusNas() != null) {
+                return activeLicenseOpt.get().getOverrideMaxRadiusNas();
+            }
+        }
+        SubscriptionPlan plan = org.getSubscriptionPlan();
+        int fallbackByTier = (plan != null && plan.getMaxRadiusNas() != null) ? plan.getMaxRadiusNas()
+                : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 100
+                : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 15
+                : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 3 : 1);
+        return getConfigInt(org, "max_radius_nas", fallbackByTier);
+    }
 
     private int getConfigInt(Organization org, String key, int defaultValue) {
         try {

@@ -340,13 +340,42 @@ func (h *HTTPHandler) RebootOnt(c *gin.Context) {
 
 // GET /olt/:id/bandwidth
 func (h *HTTPHandler) GetOltBandwidth(c *gin.Context) {
-	// Realtime bandwidth mock returning standard metrics
+	ctx := c.Request.Context()
+	id := c.Param("id")
+	o, err := h.repo.GetOlt(ctx, id)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": gin.H{"code": "NOT_FOUND", "message": "OLT not found"}})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "DB_ERROR", "message": "Failed to lookup OLT"}})
+		return
+	}
+	if !enforceOltTenantScope(c, o.TenantSlug) {
+		return
+	}
+
+	driver, err := olt.NewOLTDriver(o)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "DRIVER_ERROR", "message": err.Error()}})
+		return
+	}
+
+	metrics, err := driver.GetBandwidth(ctx)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "SNMP_UNREACHABLE",
+				"message": "OLT SNMP telemetry unreachable or unconfigured",
+			},
+		})
+		return
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data": gin.H{
-			"rxBps": 124500000, // 124 Mbps
-			"txBps": 482000000, // 482 Mbps
-		},
+		"data":    metrics,
 	})
 }
 

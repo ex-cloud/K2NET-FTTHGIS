@@ -197,4 +197,22 @@ class PackageEligibilityServiceTest {
         assertFalse(result.isEligible());
         assertEquals("ALREADY_ACTIVE", result.getEligibilityState());
     }
+
+    @Test
+    @DisplayName("BE-07: Dynamically recognize package included in tenant plan tier via includedInTiers JSONB")
+    void testDynamicIncludedInTiersRecognizedAsAlreadyActive() {
+        SubscriptionPlan proPlan = SubscriptionPlan.builder().name("PRO").build();
+        org.setSubscriptionPlan(proPlan);
+        oltPollerPackage.setIncludedInTiers("[\"PRO\", \"ENTERPRISE\"]");
+
+        when(subscriptionRepository.findActiveSubscriptionsByOrganizationId(eq(org.getId()), any()))
+                .thenReturn(Collections.emptyList());
+
+        PackageEligibilityDto result = eligibilityService.evaluateEligibility(org, oltPollerPackage);
+
+        assertNotNull(result);
+        assertFalse(result.isEligible());
+        assertEquals("ALREADY_ACTIVE", result.getEligibilityState());
+        assertEquals("PRO", result.getCurrentPlan());
+    }
 }

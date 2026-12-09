@@ -60,6 +60,11 @@ public class PlatformPackage extends AuditableEntity {
     private String minPlanTier = "FREE";
 
     @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "included_in_tiers", columnDefinition = "jsonb", nullable = false)
+    @Builder.Default
+    private String includedInTiers = "[]";
+
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "prerequisite_codes", columnDefinition = "jsonb", nullable = false)
     @Builder.Default
     private String prerequisiteCodes = "[]";

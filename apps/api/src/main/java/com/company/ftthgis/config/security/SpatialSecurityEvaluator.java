@@ -119,12 +119,18 @@ public class SpatialSecurityEvaluator {
         NetworkNode node = nodeOpt.get();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 
-        // Cek JIT Task Assignment: Teknisi darurat yang ditugaskan menangani tiket aset ini
+        // Cek JIT Task Assignment: Teknisi darurat yang ditugaskan menangani tiket aset ini (BE-06: org-scoped)
         if (auth != null && node.getCode() != null) {
             String sub = auth.getName();
-            if (sub != null && taskRepository.existsActiveAssignment(sub, node.getCode())) {
-                log.debug("🛡️ SpatialSecurity: JIT access granted for node {} via active task assignment for user {}", node.getCode(), sub);
-                return true;
+            if (sub != null) {
+                UUID nodeOrgId = node.getOrganization() != null ? node.getOrganization().getId() : null;
+                boolean hasActiveTask = nodeOrgId != null
+                        ? taskRepository.existsActiveAssignmentForOrg(nodeOrgId, sub, node.getCode())
+                        : taskRepository.existsActiveAssignment(sub, node.getCode());
+                if (hasActiveTask) {
+                    log.debug("🛡️ SpatialSecurity: JIT access granted for node {} via active task assignment for user {}", node.getCode(), sub);
+                    return true;
+                }
             }
         }
 
@@ -151,12 +157,18 @@ public class SpatialSecurityEvaluator {
         FiberCable cable = cableOpt.get();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 
-        // Cek JIT Task Assignment: Teknisi darurat yang ditugaskan menangani tiket kabel ini
+        // Cek JIT Task Assignment: Teknisi darurat yang ditugaskan menangani tiket kabel ini (BE-06: org-scoped)
         if (auth != null && cable.getCode() != null) {
             String sub = auth.getName();
-            if (sub != null && taskRepository.existsActiveAssignment(sub, cable.getCode())) {
-                log.debug("🛡️ SpatialSecurity: JIT access granted for cable {} via active task assignment for user {}", cable.getCode(), sub);
-                return true;
+            if (sub != null) {
+                UUID cableOrgId = cable.getOrganization() != null ? cable.getOrganization().getId() : null;
+                boolean hasActiveTask = cableOrgId != null
+                        ? taskRepository.existsActiveAssignmentForOrg(cableOrgId, sub, cable.getCode())
+                        : taskRepository.existsActiveAssignment(sub, cable.getCode());
+                if (hasActiveTask) {
+                    log.debug("🛡️ SpatialSecurity: JIT access granted for cable {} via active task assignment for user {}", cable.getCode(), sub);
+                    return true;
+                }
             }
         }
 
@@ -178,18 +190,26 @@ public class SpatialSecurityEvaluator {
         if (isPlatformSuperAdmin(auth)) {
             return true;
         }
+        UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
+        String trimmedCode = code.trim();
         if ("CABLE".equalsIgnoreCase(type)) {
-            Optional<FiberCable> cableOpt = fiberCableRepository.findByCode(code.trim());
+            Optional<FiberCable> cableOpt = callerOrgId != null
+                    ? fiberCableRepository.findFirstByOrganizationIdAndCode(callerOrgId, trimmedCode)
+                    : fiberCableRepository.findByCode(trimmedCode);
             if (cableOpt.isEmpty()) {
                 return false;
             }
             return canAccessCable(cableOpt.get().getId(), permissionCode);
         }
-        Optional<NetworkNode> nodeOpt = networkNodeRepository.findByCode(code.trim());
+        Optional<NetworkNode> nodeOpt = callerOrgId != null
+                ? networkNodeRepository.findFirstByOrganizationIdAndCode(callerOrgId, trimmedCode)
+                : networkNodeRepository.findByCode(trimmedCode);
         if (nodeOpt.isPresent()) {
             return canAccessNode(nodeOpt.get().getId(), permissionCode);
         }
-        Optional<FiberCable> cableOpt = fiberCableRepository.findByCode(code.trim());
+        Optional<FiberCable> cableOpt = callerOrgId != null
+                ? fiberCableRepository.findFirstByOrganizationIdAndCode(callerOrgId, trimmedCode)
+                : fiberCableRepository.findByCode(trimmedCode);
         return cableOpt.filter(fiberCable -> canAccessCable(fiberCable.getId(), permissionCode)).isPresent();
     }
 

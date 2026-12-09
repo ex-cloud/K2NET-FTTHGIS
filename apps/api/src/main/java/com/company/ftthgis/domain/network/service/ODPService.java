@@ -109,12 +109,17 @@ public class ODPService {
         resourceIdExpression = "#dto.code"
     )
     public ODPDto createOdp(ODPDto dto) {
-        if (odpRepository.existsByCode(dto.getCode())) {
-            throw new IllegalArgumentException("ODP Code already exists");
+        UUID orgId = OrganizationContext.getOrganizationId();
+        UUID projectId = resolveProjectUuid(dto.getProjectId());
+
+        boolean codeExists = (orgId != null && projectId != null)
+                ? odpRepository.existsByOrganizationIdAndProjectIdAndCode(orgId, projectId, dto.getCode())
+                : odpRepository.existsByCode(dto.getCode());
+        if (codeExists) {
+            throw new IllegalArgumentException("ODP Code already exists in this project");
         }
 
         // --- Hardware ODP Capacity Enforcement (Pessimistic Lock Anti-TOCTOU — BUG-SEC-F6-08) ---
-        UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId != null && projectQuotaService != null && organizationRepository != null) {
             organizationRepository.findByIdForUpdate(orgId)
                     .or(() -> organizationRepository.findById(orgId))
@@ -122,7 +127,7 @@ public class ODPService {
         }
 
         // --- ABAC: Geofencing Check ---
-        UUID geofenceProjectId = resolveProjectUuid(dto.getProjectId());
+        UUID geofenceProjectId = projectId;
         if (geofenceProjectId != null && dto.getLng() != null && dto.getLat() != null) {
             projectRepository.findById(geofenceProjectId).ifPresent(project -> {
                 if (project.getBoundaryGeom() != null) {

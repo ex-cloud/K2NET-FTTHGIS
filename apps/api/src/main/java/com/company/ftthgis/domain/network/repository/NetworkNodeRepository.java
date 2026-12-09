@@ -15,7 +15,9 @@ import java.util.UUID;
 public interface NetworkNodeRepository extends JpaRepository<NetworkNode, UUID> {
     Optional<NetworkNode> findByOsmid(Long osmid);
     Optional<NetworkNode> findByCode(String code);
+    Optional<NetworkNode> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
     boolean existsByCode(String code);
+    boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 
     @Query("SELECT COUNT(n) FROM NetworkNode n WHERE n.nodeType = :type AND n.project.id = :projectId")
     long countByTypeAndProjectId(@org.springframework.data.repository.query.Param("type") String type, @org.springframework.data.repository.query.Param("projectId") UUID projectId);

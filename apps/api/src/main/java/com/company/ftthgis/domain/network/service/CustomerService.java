@@ -42,6 +42,9 @@ public class CustomerService {
     private final ProjectRepository projectRepository;
     private final OrganizationRepository organizationRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.service.ProjectQuotaService projectQuotaService;
+
     @Transactional(readOnly = true)
     public Page<CustomerDto> getCustomers(String search, String status, String name, String code, String odpCode, Pageable pageable) {
         return getCustomers(search, status, name, code, odpCode, null, pageable);
@@ -106,26 +109,33 @@ public class CustomerService {
         resourceIdExpression = "#dto.code"
     )
     public CustomerDto createCustomer(CustomerDto dto) {
-        if (customerRepository.existsByCode(dto.getCode())) {
-            throw new IllegalArgumentException("Customer Code already exists");
+        UUID orgId = OrganizationContext.getOrganizationId();
+        UUID projectId = resolveProjectUuid(dto.getProjectId());
+
+        boolean codeExists = (orgId != null && projectId != null)
+                ? customerRepository.existsByOrganizationIdAndProjectIdAndCode(orgId, projectId, dto.getCode())
+                : customerRepository.existsByCode(dto.getCode());
+        if (codeExists) {
+            throw new IllegalArgumentException("Customer Code already exists in this project");
         }
 
-        // --- ABAC: Quota Check ---
-        UUID orgId = OrganizationContext.getOrganizationId();
+        // --- ABAC: Centralized Atomic Organization Quota Check (BE-05) ---
         if (orgId != null) {
             organizationRepository.findById(orgId).ifPresent(org -> {
-                SubscriptionPlan plan = org.getSubscriptionPlan();
-                if (plan != null && plan.getMaxCustomers() != null) {
-                    UUID projectId = resolveProjectUuid(dto.getProjectId());
-                    long currentCount = projectId != null
-                            ? networkNodeRepository.countByTypeAndProjectId("CUSTOMER", projectId)
-                            : 0;
-                    if (currentCount >= plan.getMaxCustomers()) {
-                        throw new RuntimeException(String.format(
-                                "Quota exceeded: Your plan allows a maximum of %d Customers. Current count: %d.",
-                                plan.getMaxCustomers(), currentCount));
+                if (projectQuotaService != null) {
+                    projectQuotaService.assertCanCreateCustomer(org);
+                } else {
+                    SubscriptionPlan plan = org.getSubscriptionPlan();
+                    if (plan != null && plan.getMaxCustomers() != null) {
+                        long currentCount = networkNodeRepository.countByOrganizationIdAndNodeType(orgId, "CUSTOMER");
+                        if (currentCount >= plan.getMaxCustomers()) {
+                            throw new com.company.ftthgis.api.exception.QuotaExceededException(
+                                    "CUSTOMER_QUOTA_EXCEEDED",
+                                    String.format("Quota exceeded: Your plan allows a maximum of %d Customers. Current count: %d.",
+                                            plan.getMaxCustomers(), currentCount),
+                                    (int) currentCount, plan.getMaxCustomers());
+                        }
                     }
-                    log.debug("✅ Customer quota OK: {}/{}", currentCount, plan.getMaxCustomers());
                 }
             });
         }
@@ -133,7 +143,7 @@ public class CustomerService {
         // --- ABAC: Geofencing Check ---
         // Geofencing is applied after coordinates are resolved (may come from geocoding)
         // so we build the point first, then validate
-        UUID geofenceProjectId = resolveProjectUuid(dto.getProjectId());
+        UUID geofenceProjectId = projectId;
 
         Customer customer = new Customer();
         updateEntityFromDto(customer, dto);

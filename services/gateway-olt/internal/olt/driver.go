@@ -4,16 +4,25 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
 )
+
+type BandwidthMetrics struct {
+	RxBps     uint64    `json:"rxBps"`
+	TxBps     uint64    `json:"txBps"`
+	Source    string    `json:"source"`
+	SampledAt time.Time `json:"sampledAt"`
+}
 
 type OLTDriver interface {
 	Ping(ctx context.Context) (bool, error)
 	GetPorts(ctx context.Context) ([]PortStatus, error)
 	GetOnts(ctx context.Context) ([]ONT, error)
 	GetOntSignal(ctx context.Context, serial string) (*ONTSignal, error)
+	GetBandwidth(ctx context.Context) (*BandwidthMetrics, error)
 	RebootOnt(ctx context.Context, serial string) error
 	ProvisionOnt(ctx context.Context, req *ProvisionONTRequest) error
 }
@@ -22,8 +31,53 @@ type BaseDriver struct {
 	Olt *OLT
 }
 
+// GetBandwidth polls real SNMP interface counters (ifInOctets / ifOutOctets) from the OLT.
+// Fails honestly with an error when the OLT is unreachable (zero hardcoded mock values — GO-01).
+func (b *BaseDriver) GetBandwidth(ctx context.Context) (*BandwidthMetrics, error) {
+	if b.Olt == nil {
+		return nil, fmt.Errorf("olt target is nil")
+	}
+	if err := ValidateOLTTarget(b.Olt.Host, b.Olt.Port); err != nil {
+		return nil, err
+	}
+	g := &gosnmp.GoSNMP{
+		Target:    b.Olt.Host,
+		Port:      uint16(b.Olt.Port),
+		Community: b.Olt.Community,
+		Version:   gosnmp.Version2c,
+		Timeout:   2 * time.Second,
+		Retries:   1,
+	}
+	if err := g.Connect(); err != nil {
+		return nil, fmt.Errorf("snmp connect failed for %s: %w", b.Olt.Host, err)
+	}
+	defer g.Conn.Close()
+
+	// Standard IF-MIB counters: ifInOctets (.1.3.6.1.2.1.2.2.1.10.1), ifOutOctets (.1.3.6.1.2.1.2.2.1.16.1)
+	res, err := g.Get([]string{".1.3.6.1.2.1.2.2.1.10.1", ".1.3.6.1.2.1.2.2.1.16.1"})
+	if err != nil {
+		return nil, fmt.Errorf("snmp bandwidth query failed for %s: %w", b.Olt.Host, err)
+	}
+	var rxOctets, txOctets uint64
+	for _, v := range res.Variables {
+		val := gosnmp.ToBigInt(v.Value).Uint64()
+		switch v.Name {
+		case ".1.3.6.1.2.1.2.2.1.10.1":
+			rxOctets = val
+		case ".1.3.6.1.2.1.2.2.1.16.1":
+			txOctets = val
+		}
+	}
+	return &BandwidthMetrics{
+		RxBps:     rxOctets * 8,
+		TxBps:     txOctets * 8,
+		Source:    "snmp_if_mib",
+		SampledAt: time.Now().UTC(),
+	}, nil
+}
+
 func NewOLTDriver(olt *OLT) (OLTDriver, error) {
-	switch olt.Vendor {
+	switch strings.ToLower(strings.TrimSpace(olt.Vendor)) {
 	case "zte":
 		return &ZTEDriver{BaseDriver{Olt: olt}}, nil
 	case "huawei":

@@ -137,29 +137,57 @@ export function TopologyPage() {
 
           if (popupRef.current) popupRef.current.remove();
 
-          const type = props.node_type || props.cable_type || "Asset";
-          const code = props.code || f.id || "N/A";
-          const name = props.name || "";
-          const status = props.status || "ACTIVE";
+          const type = String(props.node_type || props.cable_type || "Asset");
+          const code = String(props.code || f.id || "N/A");
+          const name = props.name ? String(props.name) : "";
+          const status = String(props.status || "ACTIVE");
 
-          const popupContent = `
-            <div style="font-family: system-ui, sans-serif; font-size: 11px; padding: 4px; min-width: 140px; color: #09090b;">
-              <div style="font-weight: 700; color: #2563eb; font-family: monospace;">${code}</div>
-              ${name ? `<div style="font-weight: 600; margin-top: 2px;">${name}</div>` : ""}
-              <div style="display: flex; justify-content: space-between; margin-top: 4px; color: #71717a;">
-                <span>Type:</span>
-                <span style="font-weight: 600; color: #18181b;">${type}</span>
-              </div>
-              <div style="display: flex; justify-content: space-between; margin-top: 2px; color: #71717a;">
-                <span>Status:</span>
-                <span style="font-weight: 600; color: ${status === "ACTIVE" ? "#16a34a" : "#ca8a04"};">${status}</span>
-              </div>
-            </div>
-          `;
+          // XSS-safe DOM construction with semantic Monochrome Enterprise theme tokens (FE-06)
+          const popupEl = document.createElement("div");
+          popupEl.className = "min-w-[160px] space-y-1.5 text-[11px] font-sans text-foreground";
 
-          popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: "240px" })
+          const codeEl = document.createElement("div");
+          codeEl.className = "font-mono text-xs font-semibold text-foreground pr-4";
+          codeEl.textContent = code;
+          popupEl.appendChild(codeEl);
+
+          if (name) {
+            const nameEl = document.createElement("div");
+            nameEl.className = "text-[11px] font-medium text-muted-foreground truncate";
+            nameEl.textContent = name;
+            popupEl.appendChild(nameEl);
+          }
+
+          const addRow = (labelText: string, valueText: string, badgeClass?: string) => {
+            const row = document.createElement("div");
+            row.className = "flex items-center justify-between gap-3 border-t border-border/50 pt-1";
+            const labelSpan = document.createElement("span");
+            labelSpan.className = "text-muted-foreground";
+            labelSpan.textContent = labelText;
+            const valSpan = document.createElement("span");
+            valSpan.className = badgeClass || "font-medium text-foreground";
+            valSpan.textContent = valueText;
+            row.appendChild(labelSpan);
+            row.appendChild(valSpan);
+            popupEl.appendChild(row);
+          };
+
+          addRow("Type", type);
+          addRow(
+            "Status",
+            status,
+            status.toUpperCase() === "ACTIVE"
+              ? "font-mono text-[10px] font-semibold text-primary"
+              : "font-mono text-[10px] font-semibold text-muted-foreground"
+          );
+
+          popupRef.current = new maplibregl.Popup({
+            closeButton: true,
+            maxWidth: "260px",
+            className: "k2-map-popup",
+          })
             .setLngLat(coordinates)
-            .setHTML(popupContent)
+            .setDOMContent(popupEl)
             .addTo(map);
         });
       });
