@@ -16,6 +16,7 @@ public interface NetworkNodeRepository extends JpaRepository<NetworkNode, UUID> 
     Optional<NetworkNode> findByOsmid(Long osmid);
     Optional<NetworkNode> findByCode(String code);
     Optional<NetworkNode> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
+    Optional<NetworkNode> findFirstByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
     boolean existsByCode(String code);
     boolean existsByOrganizationIdAndProjectIdAndCode(UUID organizationId, UUID projectId, String code);
 

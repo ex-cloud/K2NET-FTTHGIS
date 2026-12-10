@@ -143,7 +143,7 @@ public class ImportServiceTest {
         ODP savedOdp = savedOdps.get(0);
         assertEquals("ODP-001", savedOdp.getCode());
         assertEquals(project, savedOdp.getProject());
-        assertEquals("UP", savedOdp.getStatus());
+        assertEquals("ACTIVE", savedOdp.getStatus());
         assertEquals("GOOD", savedOdp.getHealthStatus());
         assertEquals(4326, savedOdp.getGeom().getSRID());
         assertEquals(107.6191, savedOdp.getGeom().getX());
@@ -227,6 +227,7 @@ public class ImportServiceTest {
         assertEquals(1, result.get("totalFeatures"));
         assertEquals(0, result.get("importedNodes"));
         assertEquals(1, result.get("ignoredNodes"));
+        assertEquals("NO_CHANGES", result.get("status"));
 
         verify(nodeRepository, never()).delete(any());
         verify(odpRepository, never()).saveAll(any());
