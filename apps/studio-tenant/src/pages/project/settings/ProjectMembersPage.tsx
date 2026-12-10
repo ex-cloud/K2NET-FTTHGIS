@@ -9,16 +9,9 @@ import {
   Card,
   DataTable,
   DataTableColumnHeader,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   EnterpriseCommandCenterShell,
   EnterpriseKpiGrid,
   EnterpriseToolbar,
-  Label,
   RichKpiCard,
   Select,
   SelectContent,
@@ -29,7 +22,6 @@ import {
 } from "@k2net/ui";
 import {
   ArrowUpRight,
-  Loader2,
   Lock,
   Shield,
   Trash2,
@@ -41,151 +33,13 @@ import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { useTenantInfo } from "../../../hooks/useTenantInfo";
 import { usePermissions } from "../../../hooks/use-permissions";
-
-interface ProjectMemberRecord {
-  id: string;
-  projectId: string;
-  userId: string;
-  username?: string;
-  email: string;
-  fullName?: string;
-  roleId: number;
-  roleName: string;
-  roleDisplayName?: string;
-  roleCode?: string;
-  assignedAt?: string;
-}
-
-interface OrgStaffOption {
-  id: string;
-  userId?: string;
-  email: string;
-  fullName?: string;
-  username?: string;
-  status?: string;
-}
-
-interface TenantRoleOption {
-  id: number;
-  name: string;
-  displayName?: string;
-  code?: string;
-  scope?: string;
-}
-
-function AssignProjectMemberDialog({
-  open,
-  onOpenChange,
-  orgMembers,
-  roles,
-  assignedUserIds,
-  isSubmitting,
-  onAssign,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  orgMembers: OrgStaffOption[];
-  roles: TenantRoleOption[];
-  assignedUserIds: Set<string>;
-  isSubmitting: boolean;
-  onAssign: (userId: string, roleId: number) => void;
-}) {
-  const { t } = useTranslation();
-  const [selectedUserId, setSelectedUserId] = React.useState("");
-  const [selectedRoleId, setSelectedRoleId] = React.useState("");
-
-  const availableStaff = React.useMemo(
-    () =>
-      orgMembers.filter((m) => {
-        const uid = m.userId || m.id;
-        return uid && !assignedUserIds.has(uid);
-      }),
-    [orgMembers, assignedUserIds]
-  );
-
-  React.useEffect(() => {
-    if (!open) {
-      setSelectedUserId("");
-      setSelectedRoleId("");
-    }
-  }, [open]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedUserId || !selectedRoleId) return;
-    onAssign(selectedUserId, Number(selectedRoleId));
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md border-border bg-card">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{t("projects.members_assign_title")}</DialogTitle>
-            <DialogDescription>{t("projects.members_assign_desc")}</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs">{t("projects.members_select_staff")}</Label>
-            <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder={t("projects.members_select_staff")} />
-              </SelectTrigger>
-              <SelectContent>
-                {availableStaff.map((staff) => {
-                  const uid = staff.userId || staff.id;
-                  return (
-                    <SelectItem key={uid} value={uid} className="text-xs">
-                      {staff.fullName || staff.username || staff.email} ({staff.email})
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs">{t("projects.members_select_role")}</Label>
-            <Select value={selectedRoleId} onValueChange={setSelectedRoleId}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder={t("projects.members_select_role")} />
-              </SelectTrigger>
-              <SelectContent>
-                {roles.map((role) => (
-                  <SelectItem key={role.id} value={String(role.id)} className="text-xs">
-                    {role.displayName || role.name}
-                    {role.code ? ` (${role.code})` : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              className="h-7 px-2.5 text-xs font-medium"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={isSubmitting || !selectedUserId || !selectedRoleId}
-              className="h-7 px-2.5 text-xs font-medium gap-1.5"
-            >
-              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
-              {t("projects.members_assign_btn")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
+import {
+  AssignProjectMemberDialog,
+  RemoveProjectMemberDialog,
+  type OrgStaffOption,
+  type ProjectMemberRecord,
+  type TenantRoleOption,
+} from "./ProjectMemberDialogs";
 
 export function ProjectMembersPage() {
   const { t } = useTranslation();
@@ -201,6 +55,7 @@ export function ProjectMembersPage() {
   const [roleFilter, setRoleFilter] = React.useState("ALL");
   const [compactView, setCompactView] = React.useState(false);
   const [assignModalOpen, setAssignModalOpen] = React.useState(false);
+  const [removeTarget, setRemoveTarget] = React.useState<ProjectMemberRecord | null>(null);
 
   const membersKey = ["project-explicit-members", projectId];
   const isolationKey = ["project-isolation-mode", projectId];
@@ -290,6 +145,7 @@ export function ProjectMembersPage() {
         method: "DELETE",
       }),
     onSuccess: () => {
+      setRemoveTarget(null);
       toast.success(t("projects.members_removed_success"));
       void queryClient.invalidateQueries({ queryKey: membersKey });
     },
@@ -419,7 +275,7 @@ export function ProjectMembersPage() {
                 variant="ghost"
                 className="text-destructive"
                 disabled={removeMutation.isPending}
-                onClick={() => removeMutation.mutate(row.original.id)}
+                onClick={() => setRemoveTarget(row.original)}
                 aria-label={t("projects.remove_member")}
               >
                 <Trash2 className="size-3" />
@@ -578,6 +434,15 @@ export function ProjectMembersPage() {
         assignedUserIds={assignedUserIds}
         isSubmitting={assignMutation.isPending}
         onAssign={(userId, roleId) => assignMutation.mutate({ userId, roleId })}
+      />
+
+      <RemoveProjectMemberDialog
+        target={removeTarget}
+        isRemoving={removeMutation.isPending}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={() => {
+          if (removeTarget) removeMutation.mutate(removeTarget.id);
+        }}
       />
     </>
   );

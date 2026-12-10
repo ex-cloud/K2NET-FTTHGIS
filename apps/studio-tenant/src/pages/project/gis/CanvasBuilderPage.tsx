@@ -142,6 +142,19 @@ function CadToolbar({
   );
 }
 
+function refreshMvtSourceTiles(map: maplibregl.Map | null, projectId: string) {
+  const mvtSrc = map?.getSource("martin-mvt") as
+    | (maplibregl.VectorTileSource & { setTiles?: (tiles: string[]) => void })
+    | undefined;
+  if (!mvtSrc || typeof mvtSrc.setTiles !== "function") return;
+  const freshSource = createTenantMvtSource({ projectId });
+  const cacheBust = Date.now();
+  const nextTiles = (freshSource.tiles || []).map((tileUrl) =>
+    `${tileUrl}${tileUrl.includes("?") ? "&" : "?"}_v=${cacheBust}`
+  );
+  mvtSrc.setTiles(nextTiles);
+}
+
 export function CanvasBuilderPage() {
   const { t, formatCurrency } = useTranslation();
   const { resolvedTheme } = useTheme();
@@ -425,6 +438,7 @@ export function CanvasBuilderPage() {
       setDraftItems([]);
       setRedoStack([]);
       setActiveLine([]);
+      refreshMvtSourceTiles(mapRef.current, projectId);
       void queryClient.invalidateQueries({ queryKey: ["project-odcs", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["project-odps", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["project-cables", projectId] });

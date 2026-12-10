@@ -265,5 +265,8 @@
   "members_isolation_open_sub": "Peran dasar organisasi berlaku di semua proyek",
   "members_empty_project_title": "Belum Ada Penugasan Khusus Proyek",
   "members_empty_project_desc": "Tugaskan anggota staf di sini untuk mengatur peran per proyek atau menerapkan Isolasi Proyek Ketat.",
-  "members_col_assigned_at": "Tanggal Ditugaskan"
+  "members_col_assigned_at": "Tanggal Ditugaskan",
+  "members_remove_confirm_title": "Cabut Penugasan Proyek?",
+  "members_remove_confirm_desc": "Cabut penugasan khusus proyek untuk {{name}} ({{email}})? Jika Mode Isolasi Proyek Ketat aktif, staf ini akan langsung kehilangan akses ke proyek ini.",
+  "members_remove_confirm_btn": "Cabut Penugasan"
 }

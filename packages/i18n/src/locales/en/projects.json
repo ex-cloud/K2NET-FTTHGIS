@@ -265,5 +265,8 @@
   "members_isolation_open_sub": "Base org role grants access to all projects",
   "members_empty_project_title": "No Project-Specific Assignments",
   "members_empty_project_desc": "Assign staff members here to override roles per project or enforce Strict Project Isolation.",
-  "members_col_assigned_at": "Assigned Date"
+  "members_col_assigned_at": "Assigned Date",
+  "members_remove_confirm_title": "Remove Project Assignment?",
+  "members_remove_confirm_desc": "Revoke project-level assignment for {{name}} ({{email}})? Under Strict Project Isolation, this staff member will immediately lose access to this project.",
+  "members_remove_confirm_btn": "Remove Assignment"
 }
