@@ -375,6 +375,7 @@ export function CustomerDatabasePage() {
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
           queryClient.invalidateQueries({ queryKey: ["project-odps", projectId] });
+          queryClient.invalidateQueries({ queryKey: ["olt-pon-ports"] });
         }}
       />
 

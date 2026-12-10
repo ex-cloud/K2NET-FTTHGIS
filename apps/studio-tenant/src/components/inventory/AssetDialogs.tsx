@@ -178,7 +178,7 @@ export function AssetDialog({
     if (open) {
       setFormData(
         editRecord
-          ? recordToForm(editRecord, projectCoords)
+          ? recordToForm(editRecord, { lat: projectCoords.lat, lng: projectCoords.lng })
           : {
               ...INITIAL_FORM,
               lat: String(projectCoords.lat),
@@ -186,7 +186,7 @@ export function AssetDialog({
             }
       );
     }
-  }, [open, type, editRecord, projectCoords]);
+  }, [open, type, editRecord, projectCoords.lat, projectCoords.lng]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

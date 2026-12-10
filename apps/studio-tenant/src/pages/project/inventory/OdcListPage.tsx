@@ -378,6 +378,8 @@ export function OdcListPage() {
         editRecord={editTarget}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-odcs", projectId] });
+          queryClient.invalidateQueries({ queryKey: ["project-olts", projectId] });
+          queryClient.invalidateQueries({ queryKey: ["olt-pon-ports"] });
         }}
       />
 

@@ -25,6 +25,7 @@ interface ParentOption {
   id: string;
   code: string;
   name?: string;
+  oltId?: string;
   portIndex?: string;
   oltCode?: string;
   usedPort?: number;
@@ -93,14 +94,25 @@ export function AssetParentFields<T extends AssetParentFormSlice>({
 
   if (type === "ODC") {
     const olts = extractList(oltsRaw);
-    const ponPorts = extractList(ponPortsRaw);
+    const allPonPorts = extractList(ponPortsRaw);
+    const ponPorts =
+      formData.oltId && formData.oltId !== "NONE"
+        ? allPonPorts.filter((p) => !p.oltId || p.oltId === formData.oltId)
+        : allPonPorts;
     return (
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label className="text-xs font-medium">{t("inventory.parent_olt")}</Label>
           <Select
             value={formData.oltId}
-            onValueChange={(val) => setFormData((prev) => ({ ...prev, oltId: val }))}
+            onValueChange={(val) =>
+              setFormData((prev) => {
+                const currentPort = allPonPorts.find((p) => p.id === prev.ponPortId);
+                const keepPort =
+                  val === "NONE" || !currentPort || !currentPort.oltId || currentPort.oltId === val;
+                return { ...prev, oltId: val, ponPortId: keepPort ? prev.ponPortId : "NONE" };
+              })
+            }
           >
             <SelectTrigger className="h-8 text-xs">
               <SelectValue />
@@ -119,7 +131,16 @@ export function AssetParentFields<T extends AssetParentFormSlice>({
           <Label className="text-xs font-medium">{t("inventory.parent_pon_port")}</Label>
           <Select
             value={formData.ponPortId}
-            onValueChange={(val) => setFormData((prev) => ({ ...prev, ponPortId: val }))}
+            onValueChange={(val) =>
+              setFormData((prev) => {
+                const picked = allPonPorts.find((p) => p.id === val);
+                return {
+                  ...prev,
+                  ponPortId: val,
+                  oltId: picked?.oltId ? picked.oltId : prev.oltId,
+                };
+              })
+            }
           >
             <SelectTrigger className="h-8 text-xs">
               <SelectValue />
