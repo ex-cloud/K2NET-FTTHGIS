@@ -39,7 +39,7 @@ CREATE INDEX IF NOT EXISTS idx_network_pops_geom
 
 CREATE TABLE IF NOT EXISTS network_pops_aud (
     id UUID NOT NULL,
-    rev INTEGER NOT NULL REFERENCES revinfo(rev),
+    rev INTEGER NOT NULL REFERENCES revinfo(id),
     revtype SMALLINT,
     organization_id UUID,
     project_id UUID,
@@ -85,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_olt_cards_org_project
 
 CREATE TABLE IF NOT EXISTS olt_cards_aud (
     id UUID NOT NULL,
-    rev INTEGER NOT NULL REFERENCES revinfo(rev),
+    rev INTEGER NOT NULL REFERENCES revinfo(id),
     revtype SMALLINT,
     organization_id UUID,
     project_id UUID,
@@ -134,7 +134,7 @@ CREATE INDEX IF NOT EXISTS idx_olt_pon_ports_org_project
 
 CREATE TABLE IF NOT EXISTS olt_pon_ports_aud (
     id UUID NOT NULL,
-    rev INTEGER NOT NULL REFERENCES revinfo(rev),
+    rev INTEGER NOT NULL REFERENCES revinfo(id),
     revtype SMALLINT,
     organization_id UUID,
     project_id UUID,
