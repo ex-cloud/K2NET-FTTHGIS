@@ -25,4 +25,5 @@ public class OltPonPortDto {
     private String description;
     private String status;
     private Long linkedOdcCount;
+    private java.util.List<String> linkedOdcCodes;
 }

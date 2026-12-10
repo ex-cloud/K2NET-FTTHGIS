@@ -32,5 +32,11 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSp
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(c) FROM Customer c WHERE (c.zone.id = :zoneId OR c.odp.zone.id = :zoneId) AND c.deletedAt IS NULL")
     long countByZoneId(@org.springframework.data.repository.query.Param("zoneId") UUID zoneId);
 
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(c) FROM Customer c WHERE c.odp.odc.ponPort.id = :ponPortId AND c.deletedAt IS NULL")
+    long countByPonPortId(@org.springframework.data.repository.query.Param("ponPortId") UUID ponPortId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(c) FROM Customer c WHERE (c.odp.odc.olt.id = :oltId OR c.odp.odc.ponPort.olt.id = :oltId) AND c.deletedAt IS NULL")
+    long countByOltId(@org.springframework.data.repository.query.Param("oltId") UUID oltId);
+
     void deleteByOrganizationId(UUID organizationId);
 }

@@ -6,6 +6,7 @@ export const MAP_COLORS = {
   dropCable: "#a855f7",        // Purple
   odcClosure: "#f59e0b",       // Amber
   odpFatBox: "#06b6d4",        // Cyan
+  popSite: "#8b5cf6",          // Violet (Physical POP / Shelter)
   oltPop: "#6366f1",           // Indigo
   customerOnt: "#ec4899",      // Pink
   pole: "#71717a",             // Zinc
@@ -16,6 +17,7 @@ export const MAP_COLORS = {
 
 export const FTTH_VECTOR_LAYERS: {
   cables: LayerSpecification;
+  pop: LayerSpecification;
   olt: LayerSpecification;
   odc: LayerSpecification;
   odp: LayerSpecification;
@@ -51,6 +53,28 @@ export const FTTH_VECTOR_LAYERS: {
         18, 6
       ],
       "line-opacity": 0.9,
+    },
+  },
+
+  // Physical POP / Shelter Sites
+  pop: {
+    id: "ftth-nodes-pop",
+    type: "circle",
+    source: "martin-mvt",
+    "source-layer": "nodes",
+    filter: ["==", ["get", "node_type"], "POP"],
+    paint: {
+      "circle-color": MAP_COLORS.popSite,
+      "circle-radius": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        9, 6,
+        14, 10,
+        18, 16
+      ],
+      "circle-stroke-width": 3,
+      "circle-stroke-color": "#ffffff",
     },
   },
 

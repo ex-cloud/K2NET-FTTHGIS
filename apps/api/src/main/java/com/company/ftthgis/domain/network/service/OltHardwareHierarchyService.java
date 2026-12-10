@@ -30,6 +30,9 @@ public class OltHardwareHierarchyService {
     private final OltPonPortRepository oltPonPortRepository;
     private final ODCRepository odcRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.CustomerRepository customerRepository;
+
     @Transactional(readOnly = true)
     public List<OltCardDto> getCardsForOlt(UUID oltId) {
         List<OltCard> cards = oltCardRepository.findByOltIdOrderBySlotNumberAsc(oltId);
@@ -175,9 +178,18 @@ public class OltHardwareHierarchyService {
     }
 
     private OltPonPortDto toPonPortDto(OltPonPort port) {
-        long linkedOdcs = odcRepository != null && port.getId() != null
-                ? odcRepository.countByPonPortId(port.getId())
+        List<String> linkedCodes = odcRepository != null && port.getId() != null
+                ? odcRepository.findByPonPortId(port.getId()).stream()
+                    .map(com.company.ftthgis.domain.network.entity.ODC::getCode)
+                    .toList()
+                : List.of();
+        long liveCustomerCount = customerRepository != null && port.getId() != null
+                ? customerRepository.countByPonPortId(port.getId())
                 : 0L;
+        int effectiveActiveOnts = (int) Math.max(
+                port.getActiveOntCount() != null ? port.getActiveOntCount() : 0,
+                liveCustomerCount
+        );
         return OltPonPortDto.builder()
                 .id(port.getId())
                 .oltId(port.getOlt() != null ? port.getOlt().getId() : null)
@@ -188,12 +200,13 @@ public class OltHardwareHierarchyService {
                 .portIndex(port.getPortIndex())
                 .portNumber(port.getPortNumber())
                 .maxOntCapacity(port.getMaxOntCapacity())
-                .activeOntCount(port.getActiveOntCount())
+                .activeOntCount(effectiveActiveOnts)
                 .txPowerDbm(port.getTxPowerDbm())
                 .vlanTag(port.getVlanTag())
                 .description(port.getDescription())
                 .status(port.getStatus())
-                .linkedOdcCount(linkedOdcs)
+                .linkedOdcCount((long) linkedCodes.size())
+                .linkedOdcCodes(linkedCodes)
                 .build();
     }
 }

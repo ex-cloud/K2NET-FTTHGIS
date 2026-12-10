@@ -58,5 +58,9 @@
   "cad_click_hint_pan": "Geser dan inspeksi layer PostGIS live. Pilih alat di atas untuk menggambar.",
   "cad_commit_success": "Berhasil menyimpan {{count}} aset FTTH hasil desain ke PostGIS!",
   "cad_nothing_to_commit": "Gambar minimal satu kabel atau node sebelum menyimpan.",
-  "cad_live_mvt_overlay": "PostGIS MVT Live"
+  "cad_live_mvt_overlay": "PostGIS MVT Live",
+  "layer_pops": "Situs POP & Shelter Fisik",
+  "cad_draft_summary": "{{cables}} Kabel · {{odcs}} ODC · {{odps}} ODP",
+  "cad_undo": "Urungkan",
+  "cad_redo": "Ulangi"
 }

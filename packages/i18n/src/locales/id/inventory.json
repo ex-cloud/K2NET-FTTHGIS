@@ -70,7 +70,6 @@
   "server_name": "Nama Server",
   "ram_usage": "Penggunaan RAM",
   "disk_usage": "Penggunaan Disk",
-
   "asset_code": "Kode Aset",
   "asset_label": "Nama / Label",
   "asset_code_required": "Kode aset wajib diisi",
@@ -280,5 +279,18 @@
   "asset_updated": "Aset {{type}} ({{code}}) berhasil diperbarui.",
   "action_edit": "Edit",
   "none_unassigned": "Tidak Ada (Belum Tertaut)",
-  "cable_length_meters": "Panjang Kabel (Meter)"
+  "cable_length_meters": "Panjang Kabel (Meter)",
+  "pop_racks_odf_summary": "{{racks}} Rak · {{odf}} ODF",
+  "pop_name_placeholder": "mis. POP Utama Wilayah",
+  "pop_code_placeholder": "mis. POP-AREA-01",
+  "pon_slot_label": "Slot {{slot}}",
+  "pon_edit_port_title": "Konfigurasi Port PON {{index}}",
+  "pon_description": "Deskripsi Port / Catatan Feeder",
+  "pon_save_port": "Perbarui Port",
+  "pon_click_to_edit": "Klik port untuk mengatur VLAN, Tx dBm, atau status",
+  "splitter_port_badge": "Port #{{port}}",
+  "pon_no_cards_short": "0 / 0 (Belum Ada Kartu)",
+  "pon_splitter_port_capacity": "{{capacity}} port",
+  "pon_splitter_capacity_note": "Total port splitter optik di ODC",
+  "pon_splitter_occupancy": "{{used}}/{{capacity}} Terpakai"
 }

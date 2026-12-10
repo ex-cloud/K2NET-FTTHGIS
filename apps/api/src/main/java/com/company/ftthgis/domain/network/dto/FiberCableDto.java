@@ -20,6 +20,7 @@ public class FiberCableDto {
     private LineString geom;
     private Integer fiberCount;
     private String status;
+    private String cableType;
     private Double lengthMeters;
     private String lastNote;
     private Double lat;

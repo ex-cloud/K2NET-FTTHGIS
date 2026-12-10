@@ -101,7 +101,7 @@ function PopCardsGrid({
               </span>
               <span className="col-span-2 truncate flex items-center gap-1">
                 <Zap className="size-3 shrink-0" />
-                {pop.powerSource || "PLN + Battery"}
+                {pop.powerSource || "—"}
               </span>
             </div>
           </div>
@@ -254,7 +254,10 @@ export function PopListPage() {
         ),
         cell: ({ row }) => (
           <span className="font-mono text-xs text-foreground">
-            {row.original.rackCount ?? 1} Racks · {row.original.odfPortCapacity ?? 144} ODF
+            {t("inventory.pop_racks_odf_summary", {
+              racks: row.original.rackCount ?? 1,
+              odf: row.original.odfPortCapacity ?? 144,
+            })}
           </span>
         ),
       },

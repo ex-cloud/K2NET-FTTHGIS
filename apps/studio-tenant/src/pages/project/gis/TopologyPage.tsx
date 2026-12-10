@@ -112,9 +112,13 @@ export function TopologyPage() {
       if (!map.getLayer(FTTH_VECTOR_LAYERS.olt.id)) {
         map.addLayer(FTTH_VECTOR_LAYERS.olt);
       }
+      if (!map.getLayer(FTTH_VECTOR_LAYERS.pop.id)) {
+        map.addLayer(FTTH_VECTOR_LAYERS.pop);
+      }
 
       // Interactive hover & click popup inspector
       const interactiveLayers = [
+        FTTH_VECTOR_LAYERS.pop.id,
         FTTH_VECTOR_LAYERS.olt.id,
         FTTH_VECTOR_LAYERS.odc.id,
         FTTH_VECTOR_LAYERS.odp.id,
@@ -219,6 +223,7 @@ export function TopologyPage() {
     };
 
     toggle(FTTH_VECTOR_LAYERS.cables.id, layerVisibility.CABLE);
+    toggle(FTTH_VECTOR_LAYERS.pop.id, layerVisibility.POP ?? true);
     toggle(FTTH_VECTOR_LAYERS.olt.id, layerVisibility.OLT);
     toggle(FTTH_VECTOR_LAYERS.odc.id, layerVisibility.ODC);
     toggle(FTTH_VECTOR_LAYERS.odp.id, layerVisibility.ODP);
@@ -272,6 +277,17 @@ export function TopologyPage() {
           </div>
 
           <div className="space-y-1 text-xs">
+            <div
+              onClick={() => setLayerVisibility("POP", !(layerVisibility.POP ?? true))}
+              className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: MAP_COLORS.popSite }} />
+                <span className="text-foreground font-medium">{t("gis.layer_pops")}</span>
+              </div>
+              {(layerVisibility.POP ?? true) ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+
             <div
               onClick={() => setLayerVisibility("OLT", !layerVisibility.OLT)}
               className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer"

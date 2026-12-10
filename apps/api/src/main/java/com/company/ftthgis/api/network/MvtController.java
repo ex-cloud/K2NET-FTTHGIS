@@ -82,15 +82,23 @@ public class MvtController {
         }
 
         String nodeScopeClause;
+        String popScopeClause;
         String edgeScopeClause;
-        if (hasProject) {
+        if (hasProject && hasOrg) {
+            nodeScopeClause = "      AND n.project_id = ?4 AND n.organization_id = ?5\n";
+            popScopeClause  = "      AND p.project_id = ?4 AND p.organization_id = ?5\n";
+            edgeScopeClause = "      AND e.project_id = ?4 AND e.organization_id = ?5\n";
+        } else if (hasProject) {
             nodeScopeClause = "      AND n.project_id = ?4\n";
+            popScopeClause  = "      AND p.project_id = ?4\n";
             edgeScopeClause = "      AND e.project_id = ?4\n";
         } else if (hasOrg) {
             nodeScopeClause = "      AND n.organization_id = ?4\n";
+            popScopeClause  = "      AND p.organization_id = ?4\n";
             edgeScopeClause = "      AND e.organization_id = ?4\n";
         } else {
             nodeScopeClause = "";
+            popScopeClause  = "";
             edgeScopeClause = "";
         }
 
@@ -100,24 +108,35 @@ public class MvtController {
         sqlBuilder.append("           ST_Transform(ST_TileEnvelope(?1, ?2, ?3), 4326) AS bbox_geom\n");
         sqlBuilder.append("),\n");
         sqlBuilder.append("mvt_nodes AS (\n");
-        sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(n.geom, 3857), bounds.tile_geom) AS geom,\n");
-        sqlBuilder.append("           n.id, n.node_type, n.status, n.health_status, n.signal_db, 1 AS point_count, n.code\n");
-        sqlBuilder.append("    FROM network_nodes n, bounds\n");
-        sqlBuilder.append("    WHERE n.deleted_at IS NULL\n");
+        sqlBuilder.append("    SELECT * FROM (\n");
+        sqlBuilder.append("        SELECT ST_AsMvtGeom(ST_Transform(n.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("               n.id, n.node_type, n.status, n.health_status, n.signal_db, 1 AS point_count, n.code\n");
+        sqlBuilder.append("        FROM network_nodes n, bounds\n");
+        sqlBuilder.append("        WHERE n.deleted_at IS NULL\n");
         sqlBuilder.append(nodeScopeClause);
-        sqlBuilder.append("      AND n.geom && bounds.bbox_geom\n");
-        sqlBuilder.append("      AND ST_Intersects(n.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("          AND n.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("          AND ST_Intersects(n.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("        UNION ALL\n");
+        sqlBuilder.append("        SELECT ST_AsMvtGeom(ST_Transform(p.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("               p.id, 'POP'::varchar AS node_type, p.status, 'UP'::varchar AS health_status, NULL::double precision AS signal_db, 1 AS point_count, p.code\n");
+        sqlBuilder.append("        FROM network_pops p, bounds\n");
+        sqlBuilder.append("        WHERE p.deleted_at IS NULL\n");
+        sqlBuilder.append("          AND p.geom IS NOT NULL\n");
+        sqlBuilder.append(popScopeClause);
+        sqlBuilder.append("          AND p.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("          AND ST_Intersects(p.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("    ) combined_nodes\n");
         sqlBuilder.append("    LIMIT ").append(MAX_FEATURES_PER_TILE_LAYER).append("\n");
         sqlBuilder.append("),\n");
         sqlBuilder.append("mvt_edges AS (\n");
         sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(COALESCE(e.geometry_simple, e.geom), 3857), bounds.tile_geom) AS geom,\n");
         sqlBuilder.append("           e.id, e.status, e.fiber_count, e.code,\n");
-        sqlBuilder.append("           CASE\n");
-        sqlBuilder.append("               WHEN e.code LIKE 'FEEDER%' THEN 'FEEDER'\n");
-        sqlBuilder.append("               WHEN e.code LIKE 'DIST%' THEN 'DISTRIBUTION'\n");
-        sqlBuilder.append("               WHEN e.code LIKE 'DROP%' THEN 'DROP'\n");
-        sqlBuilder.append("               ELSE 'OTHER'\n");
-        sqlBuilder.append("           END AS cable_type\n");
+        sqlBuilder.append("           COALESCE(NULLIF(UPPER(e.road_type), ''), CASE\n");
+        sqlBuilder.append("               WHEN UPPER(e.code) LIKE 'FEEDER%' OR UPPER(e.code) LIKE '%FDR%' THEN 'FEEDER'\n");
+        sqlBuilder.append("               WHEN UPPER(e.code) LIKE 'DIST%' OR UPPER(e.code) LIKE '%DIST%' THEN 'DISTRIBUTION'\n");
+        sqlBuilder.append("               WHEN UPPER(e.code) LIKE 'DROP%' OR UPPER(e.code) LIKE '%DRP%' THEN 'DROP'\n");
+        sqlBuilder.append("               ELSE 'DISTRIBUTION'\n");
+        sqlBuilder.append("           END) AS cable_type\n");
         sqlBuilder.append("    FROM network_edges e, bounds\n");
         sqlBuilder.append("    WHERE e.deleted_at IS NULL\n");
         sqlBuilder.append(edgeScopeClause);
@@ -133,7 +152,10 @@ public class MvtController {
         query.setParameter(1, z);
         query.setParameter(2, x);
         query.setParameter(3, y);
-        if (hasProject) {
+        if (hasProject && hasOrg) {
+            query.setParameter(4, effectiveProjectId);
+            query.setParameter(5, organizationId);
+        } else if (hasProject) {
             query.setParameter(4, effectiveProjectId);
         } else if (hasOrg) {
             query.setParameter(4, organizationId);

@@ -322,7 +322,7 @@ export function OltListPage() {
       const s = (o.status || "ACTIVE").toUpperCase();
       if (s === "ACTIVE" || s === "ONLINE") online += 1;
       else attention += 1;
-      totalPon += o.ponPortsTotal ?? 16;
+      totalPon += o.ponPortsTotal ?? 0;
     }
     return { online, attention, totalPon };
   }, [olts]);
@@ -371,7 +371,7 @@ export function OltListPage() {
         cell: ({ row }) => (
           <div className="space-y-0.5">
             <span className="text-xs font-mono text-foreground block">
-              {row.original.vendor || row.original.brand || row.original.model || "HUAWEI"}
+              {row.original.vendor || row.original.brand || row.original.model || "—"}
             </span>
             {row.original.popCode && (
               <Badge variant="outline" className="text-[9px] font-mono">
@@ -395,11 +395,15 @@ export function OltListPage() {
       {
         accessorKey: "ponPortsTotal",
         header: t("inventory.pon_ports"),
-        cell: ({ row }) => (
-          <span className="font-mono text-xs text-muted-foreground">
-            {row.original.ponPortsUsed ?? 0} / {row.original.ponPortsTotal ?? 16}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const total = row.original.ponPortsTotal ?? 0;
+          const used = row.original.ponPortsUsed ?? 0;
+          return (
+            <span className="font-mono text-xs text-muted-foreground">
+              {total > 0 ? `${used} / ${total}` : t("inventory.pon_no_cards_short")}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "status",

@@ -58,5 +58,9 @@
   "cad_click_hint_pan": "Pan and inspect live PostGIS layers. Select a tool above to draw.",
   "cad_commit_success": "Committed {{count}} drafted FTTH asset(s) to PostGIS!",
   "cad_nothing_to_commit": "Draw at least one cable or node before committing.",
-  "cad_live_mvt_overlay": "Live PostGIS MVT"
+  "cad_live_mvt_overlay": "Live PostGIS MVT",
+  "layer_pops": "POP Sites & Physical Shelters",
+  "cad_draft_summary": "{{cables}} Cables · {{odcs}} ODC · {{odps}} ODP",
+  "cad_undo": "Undo",
+  "cad_redo": "Redo"
 }

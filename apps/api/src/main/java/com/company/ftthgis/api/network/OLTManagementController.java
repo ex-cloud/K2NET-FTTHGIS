@@ -35,6 +35,9 @@ public class OLTManagementController {
             @RequestParam(required = false) String code,
             @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
+        if (projectId != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Not authorized to view OLTs for target project");
+        }
         return ResponseEntity.ok(oltService.getOlts(search, status, name, code, projectId, pageable));
     }
 

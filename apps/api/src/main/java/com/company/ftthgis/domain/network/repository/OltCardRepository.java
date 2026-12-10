@@ -16,4 +16,6 @@ public interface OltCardRepository extends JpaRepository<OltCard, UUID> {
     boolean existsByOltIdAndSlotNumber(UUID oltId, Integer slotNumber);
 
     Optional<OltCard> findByIdAndOltId(UUID id, UUID oltId);
+
+    long countByOltId(UUID oltId);
 }

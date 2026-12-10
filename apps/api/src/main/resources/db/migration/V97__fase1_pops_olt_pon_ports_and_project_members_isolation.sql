@@ -191,3 +191,20 @@ FROM roles r
 JOIN permissions p ON p.code = 'network.pop.manage'
 WHERE r.name = 'noc' AND r.scope = 'TENANT' AND r.is_system_role = true
 ON CONFLICT DO NOTHING;
+
+-- 6. Seed Default Telecom BOQ Material Catalog into material_prices (Idempotent, Zero Hardcode in UI/Service)
+INSERT INTO material_prices (id, material_name, category, unit, price, description)
+SELECT gen_random_uuid(), v.material_name, v.category, v.unit, v.price, v.description
+FROM (VALUES
+    ('Fiber Cable Feeder',       'CABLE',    'METER', 22000.0, '48-Core Single-Mode Feeder Optical Cable (G.652D)'),
+    ('Fiber Cable Distribution', 'CABLE',    'METER', 15000.0, '24-Core Single-Mode Distribution Optical Cable'),
+    ('Fiber Cable Drop',         'CABLE',    'METER',  4500.0, '2/4-Core FTTH Drop Cable (G.657A1)'),
+    ('Fiber Cable Standard',     'CABLE',    'METER', 15000.0, 'Standard Single-Mode FTTH Fiber Optic Cable'),
+    ('POP Standard',             'HARDWARE', 'UNIT', 25000000.0, 'Physical POP Shelter / Rack / ODF & Power Rectifier Baseline'),
+    ('OLT Standard',             'HARDWARE', 'UNIT', 18000000.0, 'GPON/XGS-PON OLT Chassis + Control & Power Module'),
+    ('ODC Standard',             'HARDWARE', 'UNIT',  3500000.0, 'Optical Distribution Cabinet (ODC) + Primary Splitter'),
+    ('ODP Standard',             'HARDWARE', 'UNIT',   450000.0, 'Optical Distribution Point (ODP/FAT) 16-Port + Splitter')
+) AS v(material_name, category, unit, price, description)
+WHERE NOT EXISTS (
+    SELECT 1 FROM material_prices mp WHERE LOWER(mp.material_name) = LOWER(v.material_name)
+);

@@ -36,6 +36,9 @@ public class ODPManagementController {
             @RequestParam(required = false) String odcCode,
             @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
+        if (projectId != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Not authorized to view ODPs for target project");
+        }
         return ResponseEntity.ok(odpService.getOdps(search, status, name, code, odcCode, projectId, pageable));
     }
 

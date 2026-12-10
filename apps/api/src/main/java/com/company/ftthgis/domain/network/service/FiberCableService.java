@@ -141,6 +141,14 @@ public class FiberCableService {
             cable.setStatus("ACTIVE");
         }
         cable.setLengthMeters(dto.getLengthMeters() != null ? dto.getLengthMeters() : 0.0);
+        if (StringUtils.hasText(dto.getCableType())) {
+            cable.setRoadType(dto.getCableType().trim().toUpperCase());
+        } else if (cable.getRoadType() == null && StringUtils.hasText(dto.getCode())) {
+            String up = dto.getCode().trim().toUpperCase();
+            if (up.contains("FDR") || up.contains("FEEDER")) cable.setRoadType("FEEDER");
+            else if (up.contains("DRP") || up.contains("DROP")) cable.setRoadType("DROP");
+            else cable.setRoadType("DISTRIBUTION");
+        }
 
         if (dto.getGeom() != null) {
             cable.setGeometry(dto.getGeom());

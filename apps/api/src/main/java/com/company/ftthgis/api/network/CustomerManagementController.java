@@ -36,6 +36,9 @@ public class CustomerManagementController {
             @RequestParam(required = false) String odpCode,
             @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
+        if (projectId != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Not authorized to view subscribers for target project");
+        }
         return ResponseEntity.ok(customerService.getCustomers(search, status, name, code, odpCode, projectId, pageable));
     }
 

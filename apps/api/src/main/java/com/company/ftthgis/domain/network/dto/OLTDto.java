@@ -34,6 +34,10 @@ public class OLTDto {
     private UUID popId;
     private String popCode;
     private String popName;
+    private Long cardCount;
+    private Long ponPortsTotal;
+    private Long ponPortsUsed;
+    private Long activeOntTotal;
     @com.fasterxml.jackson.annotation.JsonProperty("projectId")
     @com.fasterxml.jackson.annotation.JsonAlias({"project_id", "projectId"})
     private UUID projectId;

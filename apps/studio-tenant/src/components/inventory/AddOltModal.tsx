@@ -18,6 +18,7 @@ import {
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../lib/api-client";
+import { useProjectDefaultCoords } from "../../hooks/useProjectDefaultCoords";
 import type { OltItem } from "./OltCardsGrid";
 
 export interface CreateOltPayload {
@@ -58,6 +59,7 @@ export function AddOltModal({
   onSubmit,
 }: AddOltModalProps) {
   const { t } = useTranslation();
+  const projectCoords = useProjectDefaultCoords(projectId);
   const [code, setCode] = React.useState("");
   const [name, setName] = React.useState("");
   const [vendor, setVendor] = React.useState("HUAWEI");
@@ -66,8 +68,8 @@ export function AddOltModal({
   const [ipAddress, setIpAddress] = React.useState("");
   const [snmpCommunity, setSnmpCommunity] = React.useState("");
   const [address, setAddress] = React.useState("");
-  const [lat, setLat] = React.useState("-6.9175");
-  const [lng, setLng] = React.useState("107.6191");
+  const [lat, setLat] = React.useState("");
+  const [lng, setLng] = React.useState("");
   const [formError, setFormError] = React.useState<string | null>(null);
 
   const { data: popRaw } = useQuery<{ content: PopOption[] } | PopOption[]>({
@@ -100,8 +102,8 @@ export function AddOltModal({
       setIpAddress(editingOlt.ipAddress || "");
       setSnmpCommunity(editingOlt.snmpCommunity || "");
       setAddress(editingOlt.address || "");
-      setLat(String(editingOlt.lat ?? -6.9175));
-      setLng(String(editingOlt.lng ?? 107.6191));
+      setLat(String(editingOlt.lat ?? projectCoords.lat));
+      setLng(String(editingOlt.lng ?? projectCoords.lng));
     } else {
       setCode("");
       setName("");
@@ -111,10 +113,10 @@ export function AddOltModal({
       setIpAddress("");
       setSnmpCommunity("");
       setAddress("");
-      setLat("-6.9175");
-      setLng("107.6191");
+      setLat(String(projectCoords.lat));
+      setLng(String(projectCoords.lng));
     }
-  }, [open, editingOlt]);
+  }, [open, editingOlt, projectCoords.lat, projectCoords.lng]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,8 +141,8 @@ export function AddOltModal({
         ipAddress: ipAddress.trim() || undefined,
         snmpCommunity: snmpCommunity.trim() || undefined,
         address: address.trim() || undefined,
-        lat: Number.isFinite(parsedLat) ? parsedLat : -6.9175,
-        lng: Number.isFinite(parsedLng) ? parsedLng : 107.6191,
+        lat: Number.isFinite(parsedLat) ? parsedLat : projectCoords.lat,
+        lng: Number.isFinite(parsedLng) ? parsedLng : projectCoords.lng,
         status,
       },
       editingOlt?.id

@@ -42,6 +42,18 @@ public class OLTService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.network.repository.NetworkPopRepository networkPopRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.OltCardRepository oltCardRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.OltPonPortRepository oltPonPortRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.ODCRepository odcRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.CustomerRepository customerRepository;
+
     @Transactional(readOnly = true)
     public Page<OLTDto> getOlts(String search, String status, String name, String code, Pageable pageable) {
         return getOlts(search, status, name, code, null, pageable);
@@ -86,14 +98,26 @@ public class OLTService {
         };
 
         return oltRepository.findAll(spec, pageable)
-                .map(networkMapper::toOLTDto);
+                .map(this::toEnrichedDto);
     }
 
     @Transactional(readOnly = true)
     public OLTDto getOltByCode(String code) {
         return oltRepository.findByCode(code)
-                .map(networkMapper::toOLTDto)
+                .map(this::toEnrichedDto)
                 .orElseThrow(() -> new RuntimeException("OLT not found with code: " + code));
+    }
+
+    private OLTDto toEnrichedDto(OLT olt) {
+        OLTDto dto = networkMapper.toOLTDto(olt);
+        if (olt != null && olt.getId() != null) {
+            UUID oltId = olt.getId();
+            dto.setCardCount(oltCardRepository != null ? oltCardRepository.countByOltId(oltId) : 0L);
+            dto.setPonPortsTotal(oltPonPortRepository != null ? oltPonPortRepository.countByOltId(oltId) : 0L);
+            dto.setPonPortsUsed(odcRepository != null ? odcRepository.countDistinctUsedPonPortsByOltId(oltId) : 0L);
+            dto.setActiveOntTotal(customerRepository != null ? customerRepository.countByOltId(oltId) : 0L);
+        }
+        return dto;
     }
 
     @Transactional
@@ -152,7 +176,7 @@ public class OLTService {
         if (saved.getProject() != null) {
             AuditContext.setProject(saved.getProject().getName(), saved.getProject().getId());
         }
-        return networkMapper.toOLTDto(saved);
+        return toEnrichedDto(saved);
     }
 
     @Transactional
@@ -196,7 +220,7 @@ public class OLTService {
             statusPropagationService.handleOltHealthStatusChange(olt.getCode(), newHealth, dto.getLastNote());
         }
 
-        return networkMapper.toOLTDto(olt);
+        return toEnrichedDto(olt);
     }
 
     @Transactional

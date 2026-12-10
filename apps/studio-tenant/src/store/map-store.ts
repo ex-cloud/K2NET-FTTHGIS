@@ -46,6 +46,7 @@ export interface MapState {
 
   // Layer Visibility
   layerVisibility: {
+    POP: boolean;
     OLT: boolean;
     ODC: boolean;
     ODP: boolean;
@@ -97,6 +98,7 @@ export const useMapStore = create<MapState>()(
 
       // Layer Visibility defaults
       layerVisibility: {
+        POP: true,
         OLT: true,
         ODC: true,
         ODP: true,

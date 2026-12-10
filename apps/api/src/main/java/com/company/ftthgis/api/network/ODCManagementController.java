@@ -36,6 +36,9 @@ public class ODCManagementController {
             @RequestParam(required = false) String oltCode,
             @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
+        if (projectId != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Not authorized to view ODCs for target project");
+        }
         return ResponseEntity.ok(odcService.getOdcs(search, status, name, code, oltCode, projectId, pageable));
     }
 

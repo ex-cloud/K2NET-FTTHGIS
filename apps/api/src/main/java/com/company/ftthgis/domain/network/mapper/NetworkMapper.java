@@ -47,6 +47,7 @@ public interface NetworkMapper {
     OLTDto toOLTDto(OLT olt);
 
     @Mapping(target = "geom", source = "geometry")
+    @Mapping(target = "cableType", source = "roadType")
     @Mapping(target = "projectId", source = "project.id")
     FiberCableDto toFiberCableDto(FiberCable cable);
 

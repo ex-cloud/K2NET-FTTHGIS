@@ -33,6 +33,9 @@ public class CableManagementController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) UUID projectId,
             Pageable pageable) {
+        if (projectId != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Not authorized to view fiber cables for target project");
+        }
         return ResponseEntity.ok(fiberCableService.getCables(search, status, projectId, pageable));
     }
 

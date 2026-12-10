@@ -19,6 +19,13 @@ public class BOQService {
     private final NetworkNodeRepository nodeRepository;
     private final MaterialPriceRepository priceRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.NetworkPopRepository popRepository;
+
+    public List<MaterialPrice> getAllMaterialPrices() {
+        return priceRepository.findAll();
+    }
+
     public Map<String, Object> generateProjectBOQ(UUID projectId) {
         log.info("Generating BOQ for project: {}", projectId);
 
@@ -33,6 +40,10 @@ public class BOQService {
         nodeCounts.put("ODP", nodeRepository.countByTypeAndProjectId("ODP", projectId));
         nodeCounts.put("ODC", nodeRepository.countByTypeAndProjectId("ODC", projectId));
         nodeCounts.put("OLT", nodeRepository.countByTypeAndProjectId("OLT", projectId));
+        if (popRepository != null) {
+            long popCount = popRepository.count((root, q, cb) -> cb.equal(root.get("project").get("id"), projectId));
+            nodeCounts.put("POP", popCount);
+        }
 
         // 3. Match with Prices
         List<Map<String, Object>> lineItems = new ArrayList<>();
@@ -63,6 +74,7 @@ public class BOQService {
         metadata.put("totalOdc", nodeCounts.getOrDefault("ODC", 0L));
         metadata.put("totalOdp", nodeCounts.getOrDefault("ODP", 0L));
         metadata.put("totalOlt", nodeCounts.getOrDefault("OLT", 0L));
+        metadata.put("totalPop", nodeCounts.getOrDefault("POP", 0L));
 
         Map<String, Object> result = new HashMap<>();
         result.put("projectId", projectId);

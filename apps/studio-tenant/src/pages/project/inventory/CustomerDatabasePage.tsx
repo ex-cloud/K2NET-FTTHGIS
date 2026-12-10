@@ -170,7 +170,7 @@ export function CustomerDatabasePage() {
             </span>
             {row.original.splitterPortNumber ? (
               <Badge variant="outline" className="text-[9px] font-mono">
-                Port #{row.original.splitterPortNumber}
+                {t("inventory.splitter_port_badge", { port: row.original.splitterPortNumber })}
               </Badge>
             ) : null}
           </div>

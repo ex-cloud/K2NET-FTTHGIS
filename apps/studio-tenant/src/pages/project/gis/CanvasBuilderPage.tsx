@@ -22,8 +22,8 @@ import {
 } from "@k2net/map";
 import { toast } from "sonner";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
-import { useMapStore } from "../../../store/map-store";
-import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
+import { useProjectDefaultCoords } from "../../../hooks/useProjectDefaultCoords";
+import { apiClient, getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { networkApi } from "../../../lib/api/network";
 import { useTranslation } from "@k2net/i18n";
@@ -36,9 +36,14 @@ import {
 } from "./cad-draw-utils";
 
 const DRAFT_SOURCE_ID = "k2-cad-draft-source";
-const DEFAULT_CABLE_UNIT_PRICE = 15000;
-const DEFAULT_ODC_UNIT_PRICE = 3500000;
-const DEFAULT_ODP_UNIT_PRICE = 450000;
+
+interface MaterialPriceCatalogItem {
+  id: string;
+  materialName: string;
+  category: string;
+  unit: string;
+  price: number;
+}
 
 function CadToolbar({
   selectedTool,
@@ -108,7 +113,7 @@ function CadToolbar({
           disabled={!canUndo}
           onClick={onUndo}
           className="h-7 w-7 p-0"
-          aria-label="Undo"
+          aria-label={t("gis.cad_undo")}
         >
           <Undo className="size-3.5" />
         </Button>
@@ -118,7 +123,7 @@ function CadToolbar({
           disabled={!canRedo}
           onClick={onRedo}
           className="h-7 w-7 p-0"
-          aria-label="Redo"
+          aria-label={t("gis.cad_redo")}
         >
           <Redo className="size-3.5" />
         </Button>
@@ -146,7 +151,7 @@ export function CanvasBuilderPage() {
   const queryClient = useQueryClient();
   const projectId = params?.projectId || "";
   const { canAccessCadBuilder, tier } = useTenantSubscription();
-  const { mapCenter } = useMapStore();
+  const projectCoords = useProjectDefaultCoords(projectId);
 
   const mapContainer = React.useRef<HTMLDivElement>(null);
   const mapRef = React.useRef<maplibregl.Map | null>(null);
@@ -162,25 +167,29 @@ export function CanvasBuilderPage() {
     toolRef.current = selectedTool;
   }, [selectedTool]);
 
-  const { data: boqData } = useQuery({
-    queryKey: ["cad-boq-prices", projectId],
-    enabled: Boolean(projectId),
-    queryFn: () => networkApi.getBoqEstimation(projectId).catch(() => null),
+  const { data: priceCatalog = [] } = useQuery<MaterialPriceCatalogItem[]>({
+    queryKey: ["boq-material-price-catalog"],
+    queryFn: () =>
+      apiClient<MaterialPriceCatalogItem[]>("/api/v1/analytics/boq/prices").catch(() => []),
     staleTime: 5 * 60 * 1000,
   });
 
   const unitPrices = React.useMemo(() => {
-    let cablePerMeter = DEFAULT_CABLE_UNIT_PRICE;
-    let odcPrice = DEFAULT_ODC_UNIT_PRICE;
-    let odpPrice = DEFAULT_ODP_UNIT_PRICE;
-    for (const item of boqData?.items || []) {
-      const code = (item.materialCode || item.category || "").toUpperCase();
-      if (code.includes("CABLE") || code.includes("FIBER")) cablePerMeter = item.unitPrice || cablePerMeter;
-      if (code.includes("ODC")) odcPrice = item.unitPrice || odcPrice;
-      if (code.includes("ODP")) odpPrice = item.unitPrice || odpPrice;
-    }
-    return { cablePerMeter, odcPrice, odpPrice };
-  }, [boqData]);
+    const findPrice = (needle: string): number => {
+      const hit = priceCatalog.find((p) =>
+        (p.materialName || "").toLowerCase().includes(needle.toLowerCase())
+      );
+      return hit && Number.isFinite(hit.price) ? hit.price : 0;
+    };
+    const cableStandard = findPrice("fiber cable standard");
+    return {
+      feeder: findPrice("fiber cable feeder") || cableStandard,
+      distribution: findPrice("fiber cable distribution") || cableStandard,
+      drop: findPrice("fiber cable drop") || cableStandard,
+      odc: findPrice("odc"),
+      odp: findPrice("odp"),
+    };
+  }, [priceCatalog]);
 
   const finishCurrentLine = React.useCallback(
     (lineToFinish?: [number, number][], toolOverride?: CadTool) => {
@@ -216,8 +225,8 @@ export function CanvasBuilderPage() {
     const map = new maplibregl.Map({
       container: mapContainer.current,
       style: getBasemapStyle({ theme: isDark ? "dark" : "light" }),
-      center: [mapCenter.lng, mapCenter.lat],
-      zoom: Math.max(mapCenter.zoom, 14),
+      center: [projectCoords.lng, projectCoords.lat],
+      zoom: Math.max(projectCoords.zoom, 14),
       transformRequest: (url) => {
         const isSameOrigin =
           url.startsWith("/") || (typeof window !== "undefined" && url.startsWith(window.location.origin));
@@ -245,6 +254,7 @@ export function CanvasBuilderPage() {
       if (!map.getLayer(FTTH_VECTOR_LAYERS.odp.id)) map.addLayer(FTTH_VECTOR_LAYERS.odp);
       if (!map.getLayer(FTTH_VECTOR_LAYERS.odc.id)) map.addLayer(FTTH_VECTOR_LAYERS.odc);
       if (!map.getLayer(FTTH_VECTOR_LAYERS.olt.id)) map.addLayer(FTTH_VECTOR_LAYERS.olt);
+      if (!map.getLayer(FTTH_VECTOR_LAYERS.pop.id)) map.addLayer(FTTH_VECTOR_LAYERS.pop);
 
       map.addSource(DRAFT_SOURCE_ID, {
         type: "geojson",
@@ -301,7 +311,7 @@ export function CanvasBuilderPage() {
       map.remove();
       mapRef.current = null;
     };
-  }, [canAccessCadBuilder, isDark, mapCenter.lat, mapCenter.lng, mapCenter.zoom, projectId]);
+  }, [canAccessCadBuilder, isDark, projectCoords.lat, projectCoords.lng, projectCoords.zoom, projectId]);
 
   // Keep draft GeoJSON layer synced with React state
   React.useEffect(() => {
@@ -401,6 +411,7 @@ export function CanvasBuilderPage() {
               projectId,
               code: item.code,
               fiberCount: item.fiberCount,
+              cableType: item.cableTier.toUpperCase(),
               lengthMeters: item.lengthMeters,
               coordinates: item.coordinates,
               status: "ACTIVE",
@@ -425,7 +436,15 @@ export function CanvasBuilderPage() {
   };
 
   const summary = React.useMemo(() => {
-    let meters = polylineLengthMeters(activeLine);
+    const activeMeters = polylineLengthMeters(activeLine);
+    const activeRate =
+      selectedTool === "feeder"
+        ? unitPrices.feeder
+        : selectedTool === "drop"
+          ? unitPrices.drop
+          : unitPrices.distribution;
+    let meters = activeMeters;
+    let cableCost = activeMeters * activeRate;
     let cables = 0;
     let odcs = 0;
     let odps = 0;
@@ -433,18 +452,22 @@ export function CanvasBuilderPage() {
       if (item.kind === "cable") {
         cables += 1;
         meters += item.lengthMeters;
+        const rate =
+          item.cableTier === "feeder"
+            ? unitPrices.feeder
+            : item.cableTier === "drop"
+              ? unitPrices.drop
+              : unitPrices.distribution;
+        cableCost += item.lengthMeters * rate;
       } else if (item.kind === "odc") {
         odcs += 1;
       } else {
         odps += 1;
       }
     }
-    const estCost =
-      meters * unitPrices.cablePerMeter +
-      odcs * unitPrices.odcPrice +
-      odps * unitPrices.odpPrice;
+    const estCost = cableCost + odcs * unitPrices.odc + odps * unitPrices.odp;
     return { meters, cables, odcs, odps, estCost };
-  }, [activeLine, draftItems, unitPrices]);
+  }, [activeLine, draftItems, selectedTool, unitPrices]);
 
   const hintText =
     selectedTool === "pan"
@@ -531,7 +554,11 @@ export function CanvasBuilderPage() {
             <span className="text-muted-foreground">
               {t("gis.cad_draft_items")}:{" "}
               <strong className="text-foreground font-mono">
-                {summary.cables} Cables · {summary.odcs} ODC · {summary.odps} ODP
+                {t("gis.cad_draft_summary", {
+                  cables: summary.cables,
+                  odcs: summary.odcs,
+                  odps: summary.odps,
+                })}
               </strong>
             </span>
           </div>

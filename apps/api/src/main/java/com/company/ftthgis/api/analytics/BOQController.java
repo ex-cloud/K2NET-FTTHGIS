@@ -15,8 +15,14 @@ public class BOQController {
 
     private final BOQService boqService;
 
+    @GetMapping("/prices")
+    @PreAuthorize("hasAuthority('network.view')")
+    public ResponseEntity<?> getMaterialPriceCatalog() {
+        return ResponseEntity.ok(boqService.getAllMaterialPrices());
+    }
+
     @GetMapping("/{projectId}")
-    @PreAuthorize("hasAuthority('network.view') and @tenantSecurity.canAccessProject(#projectId)")
+    @PreAuthorize("@tenantSecurity.canAccessProject(#projectId) and @spatialSecurityEvaluator.hasProjectPermission(#projectId, 'network.view')")
     public ResponseEntity<?> getProjectBOQ(@PathVariable UUID projectId) {
         return ResponseEntity.ok(boqService.generateProjectBOQ(projectId));
     }

@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
+import { useProjectDefaultCoords } from "../../../hooks/useProjectDefaultCoords";
 
 export interface NetworkPopRecord {
   id: string;
@@ -58,8 +59,8 @@ const INITIAL_POP = {
   odfPortCapacity: "144",
   powerSource: "PLN + Battery",
   status: "ACTIVE",
-  lat: "-6.9175",
-  lng: "107.6191",
+  lat: "",
+  lng: "",
   notes: "",
 };
 
@@ -79,6 +80,7 @@ export function PopFormModal({
   onSubmit: (payload: PopPayload, editId?: string) => void;
 }) {
   const { t } = useTranslation();
+  const projectCoords = useProjectDefaultCoords(projectId);
   const [form, setForm] = React.useState(INITIAL_POP);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -97,14 +99,18 @@ export function PopFormModal({
         odfPortCapacity: String(editingPop.odfPortCapacity ?? 144),
         powerSource: editingPop.powerSource || "PLN + Battery",
         status: editingPop.status || "ACTIVE",
-        lat: String(editingPop.lat ?? -6.9175),
-        lng: String(editingPop.lng ?? 107.6191),
+        lat: String(editingPop.lat ?? projectCoords.lat),
+        lng: String(editingPop.lng ?? projectCoords.lng),
         notes: editingPop.notes || "",
       });
     } else {
-      setForm(INITIAL_POP);
+      setForm({
+        ...INITIAL_POP,
+        lat: String(projectCoords.lat),
+        lng: String(projectCoords.lng),
+      });
     }
-  }, [open, editingPop]);
+  }, [open, editingPop, projectCoords.lat, projectCoords.lng]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,8 +136,8 @@ export function PopFormModal({
         odfPortCapacity: Math.max(12, Number.parseInt(form.odfPortCapacity, 10) || 144),
         powerSource: form.powerSource.trim() || "PLN + Battery",
         status: form.status,
-        lat: Number.isFinite(lat) ? lat : -6.9175,
-        lng: Number.isFinite(lng) ? lng : 107.6191,
+        lat: Number.isFinite(lat) ? lat : projectCoords.lat,
+        lng: Number.isFinite(lng) ? lng : projectCoords.lng,
         notes: form.notes.trim() || undefined,
       },
       editingPop?.id
@@ -157,7 +163,7 @@ export function PopFormModal({
               <Input
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-                placeholder="POP-BDG-01"
+                placeholder={t("inventory.pop_code_placeholder")}
                 className="h-8 text-xs font-mono"
               />
             </div>
@@ -185,7 +191,7 @@ export function PopFormModal({
             <Input
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="POP Dago Utama"
+              placeholder={t("inventory.pop_name_placeholder")}
               className="h-8 text-xs"
             />
           </div>

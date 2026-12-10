@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -19,9 +18,10 @@ import {
 } from "@k2net/ui";
 import { Layers, Radio, Network, UserCheck, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { apiClient } from "../../lib/api-client";
 import { networkApi } from "../../lib/api/network";
+import { useProjectDefaultCoords } from "../../hooks/useProjectDefaultCoords";
 import { useTranslation } from "@k2net/i18n";
+import { AssetParentFields } from "./AssetParentFields";
 
 export type InventoryAssetType = "ODC" | "ODP" | "CABLE" | "CUSTOMER";
 
@@ -56,16 +56,6 @@ interface AssetDialogProps {
   onSuccess?: () => void;
 }
 
-interface ParentOption {
-  id: string;
-  code: string;
-  name?: string;
-  portIndex?: string;
-  oltCode?: string;
-  usedPort?: number;
-  totalPort?: number;
-}
-
 const INITIAL_FORM = {
   code: "",
   name: "",
@@ -75,8 +65,8 @@ const INITIAL_FORM = {
   coreCount: "48",
   lengthMeters: "250",
   status: "ACTIVE",
-  lat: "-6.9175",
-  lng: "107.6191",
+  lat: "",
+  lng: "",
   address: "",
   oltId: "NONE",
   ponPortId: "NONE",
@@ -87,7 +77,10 @@ const INITIAL_FORM = {
 
 type FormState = typeof INITIAL_FORM;
 
-function recordToForm(record: EditableAssetRecord): FormState {
+function recordToForm(
+  record: EditableAssetRecord,
+  fallback: { lat: number; lng: number }
+): FormState {
   return {
     code: record.code || "",
     name: record.name || record.lastNote || "",
@@ -97,8 +90,8 @@ function recordToForm(record: EditableAssetRecord): FormState {
     coreCount: String(record.fiberCount ?? 24),
     lengthMeters: String(record.lengthMeters ?? 0),
     status: (record.status || "ACTIVE").toUpperCase(),
-    lat: String(record.lat ?? -6.9175),
-    lng: String(record.lng ?? 107.6191),
+    lat: String(record.lat ?? fallback.lat),
+    lng: String(record.lng ?? fallback.lng),
     address: record.address || "",
     oltId: record.oltId || "NONE",
     ponPortId: record.ponPortId || "NONE",
@@ -111,12 +104,13 @@ function recordToForm(record: EditableAssetRecord): FormState {
 function buildAssetPayload(
   type: InventoryAssetType,
   form: FormState,
+  fallbackCoords: { lat: number; lng: number },
   projectId?: string
 ): Record<string, unknown> {
   const latNum = Number.parseFloat(form.lat);
   const lngNum = Number.parseFloat(form.lng);
-  const lat = Number.isFinite(latNum) ? latNum : -6.9175;
-  const lng = Number.isFinite(lngNum) ? lngNum : 107.6191;
+  const lat = Number.isFinite(latNum) ? latNum : fallbackCoords.lat;
+  const lng = Number.isFinite(lngNum) ? lngNum : fallbackCoords.lng;
   const code = form.code.trim().toUpperCase();
   const name = form.name.trim();
   const address = form.address.trim() || undefined;
@@ -167,181 +161,6 @@ function buildAssetPayload(
   };
 }
 
-function extractList(raw: unknown): ParentOption[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw as ParentOption[];
-  const obj = raw as { content?: ParentOption[] };
-  return Array.isArray(obj.content) ? obj.content : [];
-}
-
-function AssetParentFields({
-  type,
-  open,
-  projectId,
-  formData,
-  setFormData,
-}: {
-  type: InventoryAssetType;
-  open: boolean;
-  projectId?: string;
-  formData: FormState;
-  setFormData: React.Dispatch<React.SetStateAction<FormState>>;
-}) {
-  const { t } = useTranslation();
-  const { data: oltsRaw } = useQuery({
-    queryKey: ["parent-olts", projectId],
-    enabled: Boolean(open && type === "ODC" && projectId),
-    queryFn: () =>
-      apiClient(
-        `/api/v1/network/olts?size=100${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ""}`
-      ),
-    staleTime: 30 * 1000,
-  });
-
-  const { data: ponPortsRaw } = useQuery({
-    queryKey: ["parent-pon-ports", projectId],
-    enabled: Boolean(open && type === "ODC" && projectId),
-    queryFn: () =>
-      apiClient(`/api/v1/network/olts/pon-ports/by-project/${encodeURIComponent(projectId || "")}`),
-    staleTime: 30 * 1000,
-  });
-
-  const { data: odcsRaw } = useQuery({
-    queryKey: ["parent-odcs", projectId],
-    enabled: Boolean(open && type === "ODP" && projectId),
-    queryFn: () =>
-      apiClient(
-        `/api/v1/network/odcs?size=100${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ""}`
-      ),
-    staleTime: 30 * 1000,
-  });
-
-  const { data: odpsRaw } = useQuery({
-    queryKey: ["parent-odps", projectId],
-    enabled: Boolean(open && type === "CUSTOMER" && projectId),
-    queryFn: () =>
-      apiClient(
-        `/api/v1/network/odps?size=100${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ""}`
-      ),
-    staleTime: 30 * 1000,
-  });
-
-  if (type === "ODC") {
-    const olts = extractList(oltsRaw);
-    const ponPorts = extractList(ponPortsRaw);
-    return (
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs font-medium">{t("inventory.parent_olt")}</Label>
-          <Select
-            value={formData.oltId}
-            onValueChange={(val) => setFormData((prev) => ({ ...prev, oltId: val }))}
-          >
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE" className="text-xs">{t("inventory.none_unassigned")}</SelectItem>
-              {olts.map((o) => (
-                <SelectItem key={o.id} value={o.id} className="text-xs font-mono">
-                  {o.code}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs font-medium">{t("inventory.parent_pon_port")}</Label>
-          <Select
-            value={formData.ponPortId}
-            onValueChange={(val) => setFormData((prev) => ({ ...prev, ponPortId: val }))}
-          >
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE" className="text-xs">{t("inventory.none_unassigned")}</SelectItem>
-              {ponPorts.map((p) => (
-                <SelectItem key={p.id} value={p.id} className="text-xs font-mono">
-                  {p.oltCode ? `${p.oltCode} ` : ""}{p.portIndex}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-    );
-  }
-
-  if (type === "ODP") {
-    const odcs = extractList(odcsRaw);
-    return (
-      <div className="space-y-1.5">
-        <Label className="text-xs font-medium">{t("inventory.parent_odc_select")}</Label>
-        <Select
-          value={formData.odcId}
-          onValueChange={(val) => setFormData((prev) => ({ ...prev, odcId: val }))}
-        >
-          <SelectTrigger className="h-8 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="NONE" className="text-xs">{t("inventory.none_unassigned")}</SelectItem>
-            {odcs.map((c) => (
-              <SelectItem key={c.id} value={c.id} className="text-xs font-mono">
-                {c.code}{c.name ? ` — ${c.name}` : ""}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  }
-
-  if (type === "CUSTOMER") {
-    const odps = extractList(odpsRaw);
-    return (
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs font-medium">{t("inventory.parent_odp_select")}</Label>
-          <Select
-            value={formData.odpId}
-            onValueChange={(val) => setFormData((prev) => ({ ...prev, odpId: val }))}
-          >
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE" className="text-xs">{t("inventory.none_unassigned")}</SelectItem>
-              {odps.map((p) => (
-                <SelectItem key={p.id} value={p.id} className="text-xs font-mono">
-                  {p.code} ({p.usedPort ?? 0}/{p.totalPort ?? 16})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs font-medium">{t("inventory.splitter_port_number")}</Label>
-          <Input
-            type="number"
-            min={1}
-            max={32}
-            placeholder="1..16"
-            value={formData.splitterPortNumber}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, splitterPortNumber: e.target.value }))
-            }
-            className="h-8 text-xs font-mono"
-          />
-        </div>
-      </div>
-    );
-  }
-
-  return null;
-}
-
 export function AssetDialog({
   type,
   open,
@@ -351,14 +170,23 @@ export function AssetDialog({
   onSuccess,
 }: AssetDialogProps) {
   const { t } = useTranslation();
+  const projectCoords = useProjectDefaultCoords(projectId);
   const [formData, setFormData] = React.useState<FormState>(INITIAL_FORM);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
-      setFormData(editRecord ? recordToForm(editRecord) : INITIAL_FORM);
+      setFormData(
+        editRecord
+          ? recordToForm(editRecord, projectCoords)
+          : {
+              ...INITIAL_FORM,
+              lat: String(projectCoords.lat),
+              lng: String(projectCoords.lng),
+            }
+      );
     }
-  }, [open, type, editRecord]);
+  }, [open, type, editRecord, projectCoords]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -369,7 +197,7 @@ export function AssetDialog({
 
     setIsSubmitting(true);
     try {
-      const payload = buildAssetPayload(type, formData, projectId);
+      const payload = buildAssetPayload(type, formData, projectCoords, projectId);
       if (editRecord?.id) {
         await networkApi.updateAsset(type, editRecord.id, payload, projectId);
         toast.success(

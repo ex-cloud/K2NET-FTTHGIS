@@ -22,5 +22,10 @@ public interface ODCRepository extends JpaRepository<ODC, UUID>, JpaSpecificatio
 
     long countByPonPortId(UUID ponPortId);
 
+    List<ODC> findByPonPortId(UUID ponPortId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(DISTINCT o.ponPort.id) FROM ODC o WHERE o.ponPort.olt.id = :oltId AND o.deletedAt IS NULL")
+    long countDistinctUsedPonPortsByOltId(@org.springframework.data.repository.query.Param("oltId") UUID oltId);
+
     List<ODC> findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(String code, String name);
 }

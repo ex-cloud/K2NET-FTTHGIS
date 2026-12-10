@@ -70,7 +70,6 @@
   "server_name": "Server Name",
   "ram_usage": "RAM Usage",
   "disk_usage": "Disk Usage",
-
   "asset_code": "Asset Code",
   "asset_label": "Name / Label",
   "asset_code_required": "Asset code is required",
@@ -280,5 +279,18 @@
   "asset_updated": "Asset {{type}} ({{code}}) updated successfully.",
   "action_edit": "Edit",
   "none_unassigned": "None (Unassigned)",
-  "cable_length_meters": "Cable Length (Meters)"
+  "cable_length_meters": "Cable Length (Meters)",
+  "pop_racks_odf_summary": "{{racks}} Racks · {{odf}} ODF",
+  "pop_name_placeholder": "e.g. Main Regional POP",
+  "pop_code_placeholder": "e.g. POP-AREA-01",
+  "pon_slot_label": "Slot {{slot}}",
+  "pon_edit_port_title": "Configure PON Port {{index}}",
+  "pon_description": "Port Description / Feeder Note",
+  "pon_save_port": "Update Port",
+  "pon_click_to_edit": "Click a port to configure VLAN, Tx dBm, or status",
+  "splitter_port_badge": "Port #{{port}}",
+  "pon_no_cards_short": "0 / 0 (No Cards)",
+  "pon_splitter_port_capacity": "{{capacity}} ports",
+  "pon_splitter_capacity_note": "Total optical splitter ports in ODC",
+  "pon_splitter_occupancy": "{{used}}/{{capacity}} Used"
 }

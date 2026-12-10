@@ -17,6 +17,8 @@ export interface OltItem {
   popName?: string;
   ponPortsTotal?: number;
   ponPortsUsed?: number;
+  cardCount?: number;
+  activeOntTotal?: number;
   status?: string;
   healthStatus?: string;
   projectId?: string;
@@ -119,7 +121,7 @@ export function OltCardsGrid({
                     {t("inventory.pon_ports")}
                   </div>
                   <div className="font-mono font-medium text-foreground">
-                    {olt.ponPortsUsed ?? 0} / {olt.ponPortsTotal ?? 16}
+                    {olt.ponPortsUsed ?? 0} / {olt.ponPortsTotal ?? 0}
                   </div>
                 </div>
               </div>
