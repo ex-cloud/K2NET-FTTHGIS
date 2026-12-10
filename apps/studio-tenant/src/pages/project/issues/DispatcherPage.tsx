@@ -582,6 +582,9 @@ export function DispatcherPage() {
             data={filteredTasks}
             isLoading={isLoading}
             density="compact"
+            showPagination={filteredTasks.length > 15}
+            pageSize={15}
+            containerClassName="border-0 rounded-none shadow-none bg-transparent"
             emptyState={{
               icon: <MapPin className="h-6 w-6 text-muted-foreground" />,
               title: t("issues.active_technicians"),

@@ -31,7 +31,7 @@ export function QuotaUsagePage() {
               <span className="font-bold text-foreground font-mono">
                 {license?.daysRemaining ?? "-"}
               </span>
-              <span>{t("common.days").toLowerCase()} {t("license.table.days_remaining").toLowerCase()}</span>
+              <span>{t("license.table.days_remaining").toLowerCase()}</span>
             </div>
           </div>
         }

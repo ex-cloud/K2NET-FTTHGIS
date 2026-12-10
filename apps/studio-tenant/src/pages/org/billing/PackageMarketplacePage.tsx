@@ -164,9 +164,11 @@ export function PackageMarketplacePage() {
                         {sub.packageCode}
                       </Badge>
                     </div>
-                    <span className="text-[11px] text-muted-foreground">
-                      {t(`packages.category.${sub.category}`)}
-                    </span>
+                    {(sub.packageCategory || sub.category) && (
+                      <span className="text-[11px] text-muted-foreground">
+                        {t(`packages.category.${sub.packageCategory || sub.category}`)}
+                      </span>
+                    )}
                   </div>
                   <Badge variant="outline" className="text-[10px] text-primary border-primary/30 bg-primary/10 py-0 px-1.5">
                     <CheckCircle2 className="size-2.5 mr-1" />

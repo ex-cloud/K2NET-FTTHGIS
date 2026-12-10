@@ -74,7 +74,8 @@ export interface TenantPackageSubscription {
   packageId: string;
   packageCode: string;
   packageName: string;
-  category: PackageCategory;
+  packageCategory?: PackageCategory;
+  category?: PackageCategory;
   status: "ACTIVE" | "PENDING_PAYMENT" | "EXPIRED" | "CANCELLED" | "TRIAL" | string;
   grantedBy?: string;
   grantNotes?: string;
