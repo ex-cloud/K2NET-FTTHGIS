@@ -27,4 +27,8 @@ public class ODC extends NetworkNode {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "olt_id")
     private OLT olt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pon_port_id")
+    private OltPonPort ponPort;
 }

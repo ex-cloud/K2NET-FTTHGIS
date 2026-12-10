@@ -89,6 +89,7 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("network.manage",              "Manage Network Assets",               "network", SCOPE_TENANT),
             new PermissionData("network.manage.all-projects", "Manage Cross-Project Network Assets", "network", SCOPE_TENANT),
             new PermissionData("network.nodes",               "Manage Network Nodes (ODC/ODP)",      "network", SCOPE_TENANT),
+            new PermissionData("network.pop.manage",          "Manage POP Sites & OLT PON Ports",    "network", SCOPE_TENANT),
             new PermissionData("network.audit",               "Audit Network Changes",               "network", SCOPE_TENANT),
 
             // inventory — stock & asset tracking
@@ -118,6 +119,7 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("members.view",   "View Workspace Members",   "organization", SCOPE_TENANT),
             new PermissionData("members.manage", "Manage Workspace Members", "organization", SCOPE_TENANT),
             new PermissionData("members.invite", "Invite Workspace Members", "organization", SCOPE_TENANT),
+            new PermissionData("project.members.manage", "Manage Project Members & Access", "projects", SCOPE_TENANT),
 
             // billing (tenant) — tenant self-service subscription management
             new PermissionData("billing.view",               "View Billing Info",                   "billing", SCOPE_TENANT),
@@ -294,7 +296,7 @@ public class PermissionSeeder implements CommandLineRunner {
         syncSystemRole("admin", allPermissionsInDb, "TENANT_ALL");
         syncSystemRole("noc", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "map.edit", "zones.view", "coverage.view",
-            "network.view", "network.monitor", "network.manage", "network.nodes", "network.audit",
+            "network.view", "network.monitor", "network.manage", "network.nodes", "network.pop.manage", "network.audit",
             "inventory.view", "inventory.edit",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
             "customer.view", "report.view");

@@ -41,5 +41,22 @@
   "heatmap_subtitle": "Pemetaan redaman sinyal optik dan cakupan jaringan",
   "canvas_builder_title": "Desainer Kanvas CAD",
   "canvas_builder_subtitle": "Desain dan pemetaan rute jaringan FTTH baru",
-  "quick_access_gis": "Akses Cepat Spasial GIS"
+  "quick_access_gis": "Akses Cepat Spasial GIS",
+  "cad_tool_pan": "Geser / Inspeksi",
+  "cad_tool_feeder": "Feeder (48c)",
+  "cad_tool_distribution": "Distribusi (24c)",
+  "cad_tool_drop": "Drop (4c)",
+  "cad_tool_odc": "Titik ODC",
+  "cad_tool_odp": "Titik ODP",
+  "cad_finish_line": "Selesai Kabel",
+  "cad_clear_all": "Bersihkan Draf",
+  "cad_commit_postgis": "Simpan ke PostGIS",
+  "cad_committing": "Menyimpan...",
+  "cad_draft_items": "Item Draf",
+  "cad_click_hint_line": "Klik pada peta untuk menggambar titik kabel, lalu klik Selesai Kabel.",
+  "cad_click_hint_point": "Klik di mana saja pada peta untuk meletakkan node baru.",
+  "cad_click_hint_pan": "Geser dan inspeksi layer PostGIS live. Pilih alat di atas untuk menggambar.",
+  "cad_commit_success": "Berhasil menyimpan {{count}} aset FTTH hasil desain ke PostGIS!",
+  "cad_nothing_to_commit": "Gambar minimal satu kabel atau node sebelum menyimpan.",
+  "cad_live_mvt_overlay": "PostGIS MVT Live"
 }

@@ -19,8 +19,11 @@ export interface OdcRecord {
   id: string;
   code: string;
   name?: string;
+  oltId?: string;
   oltName?: string;
   oltCode?: string;
+  ponPortId?: string;
+  ponPortIndex?: string;
   capacity?: number;
   usedCapacity?: number;
   status?: string;
@@ -34,6 +37,7 @@ export interface OdcRecord {
 export interface OdpRecord {
   id: string;
   code: string;
+  odcId?: string;
   odcCode?: string;
   odcName?: string;
   totalPort?: number;

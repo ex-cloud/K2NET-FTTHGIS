@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { AlertTriangle, Link2, MapPin, Plus, Signal, Trash2, Users } from "lucide-react";
+import { AlertTriangle, Link2, MapPin, Pencil, Plus, Signal, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { networkApi } from "../../../lib/api/network";
@@ -37,7 +37,9 @@ interface CustomerRecord {
   address?: string;
   status?: string;
   healthStatus?: string;
+  odpId?: string;
   odpCode?: string;
+  splitterPortNumber?: number;
   projectId?: string;
   lat?: number;
   lng?: number;
@@ -58,6 +60,7 @@ export function CustomerDatabasePage() {
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
   const [compactView, setCompactView] = React.useState(false);
   const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<CustomerRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CustomerRecord | null>(null);
 
   const { data: customerData, isLoading, isFetching, refetch } = useQuery<
@@ -161,9 +164,16 @@ export function CustomerDatabasePage() {
           <DataTableColumnHeader column={column} title={t("inventory.odp_port")} />
         ),
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-foreground">
-            {row.original.odpCode || t("inventory.not_connected")}
-          </span>
+          <div className="space-y-0.5">
+            <span className="font-mono text-xs text-foreground block">
+              {row.original.odpCode || t("inventory.not_connected")}
+            </span>
+            {row.original.splitterPortNumber ? (
+              <Badge variant="outline" className="text-[9px] font-mono">
+                Port #{row.original.splitterPortNumber}
+              </Badge>
+            ) : null}
+          </div>
         ),
       },
       {
@@ -215,16 +225,30 @@ export function CustomerDatabasePage() {
               {t("inventory.view_on_map")}
             </Button>
             {canManage && (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setDeleteTarget(row.original)}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
-                aria-label={t("common.delete")}
-              >
-                <Trash2 className="size-3" />
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    setEditTarget(row.original);
+                    setAddModalOpen(true);
+                  }}
+                  aria-label={t("inventory.action_edit")}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setDeleteTarget(row.original)}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
+                  aria-label={t("common.delete")}
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </>
             )}
           </div>
         ),
@@ -342,10 +366,15 @@ export function CustomerDatabasePage() {
       <AssetDialog
         type="CUSTOMER"
         open={addModalOpen}
-        onOpenChange={setAddModalOpen}
+        onOpenChange={(open) => {
+          setAddModalOpen(open);
+          if (!open) setEditTarget(null);
+        }}
         projectId={projectId}
+        editRecord={editTarget}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
+          queryClient.invalidateQueries({ queryKey: ["project-odps", projectId] });
         }}
       />
 

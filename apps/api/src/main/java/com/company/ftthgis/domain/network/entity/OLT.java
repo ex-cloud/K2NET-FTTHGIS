@@ -40,4 +40,8 @@ public class OLT extends NetworkNode {
 
     @Column(name = "ssh_password_enc", columnDefinition = "TEXT")
     private String sshPasswordEnc;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pop_id")
+    private NetworkPop pop;
 }

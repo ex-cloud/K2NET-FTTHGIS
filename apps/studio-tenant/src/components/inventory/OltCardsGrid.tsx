@@ -6,9 +6,15 @@ export interface OltItem {
   id: string;
   code: string;
   name: string;
+  vendor?: string;
   brand?: string;
   model?: string;
   ipAddress?: string;
+  snmpCommunity?: string;
+  snmpPort?: number;
+  popId?: string;
+  popCode?: string;
+  popName?: string;
   ponPortsTotal?: number;
   ponPortsUsed?: number;
   status?: string;

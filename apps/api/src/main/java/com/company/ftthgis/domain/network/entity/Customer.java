@@ -22,5 +22,8 @@ public class Customer extends NetworkNode {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "odp_id")
     private ODP odp;
+
+    @Column(name = "splitter_port_number")
+    private Integer splitterPortNumber;
 }
 

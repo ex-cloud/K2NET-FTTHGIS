@@ -29,6 +29,7 @@ public class CustomerDto {
     // Parent ODP Relation
     private UUID odpId;
     private String odpCode;
+    private Integer splitterPortNumber;
     private String lastNote;
     private Double lat;
     private Double lng;

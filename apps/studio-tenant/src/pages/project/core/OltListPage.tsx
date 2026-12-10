@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
+  Pencil,
   Plus,
   Server,
   Trash2,
@@ -38,6 +39,7 @@ import { apiClient } from "../../../lib/api-client";
 import { useTranslation } from "@k2net/i18n";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { OltTelemetryModal } from "../../../components/inventory/OltTelemetryModal";
+import { OltPonMatrixDialog } from "../../../components/inventory/OltPonMatrixDialog";
 import {
   AddOltModal,
   type CreateOltPayload,
@@ -48,6 +50,173 @@ import {
 } from "../../../components/inventory/OltCardsGrid";
 
 type StatusFilter = "ALL" | "ACTIVE" | "MAINTENANCE" | "OFFLINE";
+
+function OltDeleteDialog({
+  olt,
+  isPending,
+  onClose,
+  onConfirm,
+}: {
+  olt: OltItem | null;
+  isPending: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open={Boolean(olt)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-md border-border bg-card">
+        <DialogHeader>
+          <DialogTitle>{t("inventory.core_olt_delete_title")}</DialogTitle>
+          <DialogDescription>
+            {olt
+              ? t("inventory.core_olt_delete_desc", {
+                  name: olt.name || olt.code,
+                  code: olt.code,
+                })
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onClose}
+            className="h-7 px-2.5 text-xs cursor-pointer"
+          >
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={isPending}
+            onClick={onConfirm}
+            className="h-7 px-2.5 text-xs cursor-pointer"
+          >
+            {isPending ? t("common.processing") : t("common.delete")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function OltKpiStrip({
+  isLoading,
+  total,
+  online,
+  totalPon,
+  attention,
+}: {
+  isLoading: boolean;
+  total: number;
+  online: number;
+  totalPon: number;
+  attention: number;
+}) {
+  const { t } = useTranslation();
+  return (
+    <EnterpriseKpiGrid columns={4}>
+      <RichKpiCard
+        title={t("inventory.core_kpi_total_olts")}
+        icon={<Server className="size-3.5" />}
+        value={isLoading ? "..." : total}
+        description={t("inventory.core_kpi_total_olts_sub")}
+      />
+      <RichKpiCard
+        title={t("inventory.core_kpi_online_olts")}
+        icon={<CheckCircle2 className="size-3.5" />}
+        value={isLoading ? "..." : online}
+        description={t("inventory.core_kpi_online_olts_sub")}
+      />
+      <RichKpiCard
+        title={t("inventory.core_kpi_pon_ports")}
+        icon={<Cpu className="size-3.5" />}
+        value={isLoading ? "..." : totalPon}
+        description={t("inventory.core_kpi_pon_ports_sub")}
+      />
+      <RichKpiCard
+        title={t("inventory.core_kpi_attention")}
+        icon={<AlertTriangle className="size-3.5" />}
+        value={isLoading ? "..." : attention}
+        description={t("inventory.core_kpi_attention_sub")}
+      />
+    </EnterpriseKpiGrid>
+  );
+}
+
+function OltRowActions({
+  olt,
+  canManage,
+  onPonMatrix,
+  onTelemetry,
+  onEdit,
+  onDelete,
+}: {
+  olt: OltItem;
+  canManage: boolean;
+  onPonMatrix: (o: OltItem) => void;
+  onTelemetry: (o: OltItem) => void;
+  onEdit: (o: OltItem) => void;
+  onDelete: (o: OltItem) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        onClick={() => onPonMatrix(olt)}
+        className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+      >
+        <Cpu className="size-3" />
+        <span>{t("inventory.pon_matrix_btn")}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        onClick={() => onTelemetry(olt)}
+        className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+      >
+        <Activity className="size-3" />
+        <span>{t("inventory.btn_telemetry")}</span>
+      </Button>
+      {canManage && (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => onEdit(olt)}
+            aria-label={t("inventory.action_edit")}
+            className="h-6 px-2 text-[11px] cursor-pointer"
+          >
+            <Pencil className="size-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => onDelete(olt)}
+            aria-label={t("common.delete")}
+            className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive border-border cursor-pointer"
+          >
+            <Trash2 className="size-3" />
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function OltListPage() {
   const { t } = useTranslation();
@@ -61,6 +230,8 @@ export function OltListPage() {
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
   const [compactView, setCompactView] = React.useState(false);
   const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [editingOlt, setEditingOlt] = React.useState<OltItem | null>(null);
+  const [selectedPonOlt, setSelectedPonOlt] = React.useState<OltItem | null>(null);
   const [selectedTelemetryOlt, setSelectedTelemetryOlt] =
     React.useState<OltItem | null>(null);
   const [oltToDelete, setOltToDelete] = React.useState<OltItem | null>(null);
@@ -96,15 +267,23 @@ export function OltListPage() {
     staleTime: 30 * 1000,
   });
 
-  const createMutation = useMutation({
-    mutationFn: (payload: CreateOltPayload) =>
-      apiClient<OltItem>("/api/v1/network/olts", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    onSuccess: () => {
+  const saveMutation = useMutation({
+    mutationFn: ({ payload, editId }: { payload: CreateOltPayload; editId?: string }) =>
+      editId
+        ? apiClient<OltItem>(`/api/v1/network/olts/${editId}`, {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          })
+        : apiClient<OltItem>("/api/v1/network/olts", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }),
+    onSuccess: (_, vars) => {
       setAddModalOpen(false);
-      toast.success(t("inventory.core_olt_created"));
+      setEditingOlt(null);
+      toast.success(
+        vars.editId ? t("inventory.core_olt_updated") : t("inventory.core_olt_created")
+      );
       void queryClient.invalidateQueries({ queryKey });
     },
     onError: (err: unknown) => {
@@ -190,9 +369,16 @@ export function OltListPage() {
         accessorKey: "brand",
         header: t("inventory.vendor"),
         cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">
-            {row.original.brand || row.original.model || "GPON / EPON"}
-          </span>
+          <div className="space-y-0.5">
+            <span className="text-xs font-mono text-foreground block">
+              {row.original.vendor || row.original.brand || row.original.model || "HUAWEI"}
+            </span>
+            {row.original.popCode && (
+              <Badge variant="outline" className="text-[9px] font-mono">
+                {row.original.popCode}
+              </Badge>
+            )}
+          </div>
         ),
       },
       {
@@ -242,30 +428,17 @@ export function OltListPage() {
         header: () => <div className="text-right">{t("common.actions")}</div>,
         enableSorting: false,
         cell: ({ row }) => (
-          <div className="flex items-center justify-end gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => setSelectedTelemetryOlt(row.original)}
-              className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
-            >
-              <Activity className="size-3" />
-              <span>{t("inventory.btn_telemetry")}</span>
-            </Button>
-            {canManage && (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setOltToDelete(row.original)}
-                aria-label={t("common.delete")}
-                className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive border-border cursor-pointer"
-              >
-                <Trash2 className="size-3" />
-              </Button>
-            )}
-          </div>
+          <OltRowActions
+            olt={row.original}
+            canManage={canManage}
+            onPonMatrix={setSelectedPonOlt}
+            onTelemetry={setSelectedTelemetryOlt}
+            onEdit={(o) => {
+              setEditingOlt(o);
+              setAddModalOpen(true);
+            }}
+            onDelete={setOltToDelete}
+          />
         ),
       },
     ],
@@ -295,32 +468,13 @@ export function OltListPage() {
           { label: t("inventory.core_kpi_total_olts"), count: olts.length, variant: "muted" },
         ]}
         kpiGrid={
-          <EnterpriseKpiGrid columns={4}>
-            <RichKpiCard
-              title={t("inventory.core_kpi_total_olts")}
-              icon={<Server className="size-3.5" />}
-              value={isLoading ? "..." : olts.length}
-              description={t("inventory.core_kpi_total_olts_sub")}
-            />
-            <RichKpiCard
-              title={t("inventory.core_kpi_online_olts")}
-              icon={<CheckCircle2 className="size-3.5" />}
-              value={isLoading ? "..." : stats.online}
-              description={t("inventory.core_kpi_online_olts_sub")}
-            />
-            <RichKpiCard
-              title={t("inventory.core_kpi_pon_ports")}
-              icon={<Cpu className="size-3.5" />}
-              value={isLoading ? "..." : stats.totalPon}
-              description={t("inventory.core_kpi_pon_ports_sub")}
-            />
-            <RichKpiCard
-              title={t("inventory.core_kpi_attention")}
-              icon={<AlertTriangle className="size-3.5" />}
-              value={isLoading ? "..." : stats.attention}
-              description={t("inventory.core_kpi_attention_sub")}
-            />
-          </EnterpriseKpiGrid>
+          <OltKpiStrip
+            isLoading={isLoading}
+            total={olts.length}
+            online={stats.online}
+            totalPon={stats.totalPon}
+            attention={stats.attention}
+          />
         }
         toolbar={
           <EnterpriseToolbar
@@ -395,10 +549,31 @@ export function OltListPage() {
 
       <AddOltModal
         open={addModalOpen}
-        onOpenChange={setAddModalOpen}
+        onOpenChange={(open) => {
+          setAddModalOpen(open);
+          if (!open) setEditingOlt(null);
+        }}
         projectId={projectId}
-        isSubmitting={createMutation.isPending}
-        onSubmit={(payload) => createMutation.mutate(payload)}
+        editingOlt={editingOlt}
+        isSubmitting={saveMutation.isPending}
+        onSubmit={(payload, editId) => saveMutation.mutate({ payload, editId })}
+      />
+
+      <OltPonMatrixDialog
+        open={Boolean(selectedPonOlt)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedPonOlt(null);
+        }}
+        olt={
+          selectedPonOlt
+            ? {
+                id: selectedPonOlt.id,
+                code: selectedPonOlt.code,
+                name: selectedPonOlt.name || selectedPonOlt.code,
+              }
+            : null
+        }
+        canManage={canManage}
       />
 
       <OltTelemetryModal
@@ -418,49 +593,14 @@ export function OltListPage() {
         }
       />
 
-      <Dialog
-        open={Boolean(oltToDelete)}
-        onOpenChange={(open) => {
-          if (!open) setOltToDelete(null);
+      <OltDeleteDialog
+        olt={oltToDelete}
+        isPending={deleteMutation.isPending}
+        onClose={() => setOltToDelete(null)}
+        onConfirm={() => {
+          if (oltToDelete) deleteMutation.mutate(oltToDelete.id);
         }}
-      >
-        <DialogContent className="sm:max-w-md border-border bg-card">
-          <DialogHeader>
-            <DialogTitle>{t("inventory.core_olt_delete_title")}</DialogTitle>
-            <DialogDescription>
-              {oltToDelete
-                ? t("inventory.core_olt_delete_desc", {
-                    name: oltToDelete.name || oltToDelete.code,
-                    code: oltToDelete.code,
-                  })
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setOltToDelete(null)}
-              className="h-7 px-2.5 text-xs cursor-pointer"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (oltToDelete) deleteMutation.mutate(oltToDelete.id);
-              }}
-              className="h-7 px-2.5 text-xs cursor-pointer"
-            >
-              {deleteMutation.isPending ? t("common.processing") : t("common.delete")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      />
     </>
   );
 }

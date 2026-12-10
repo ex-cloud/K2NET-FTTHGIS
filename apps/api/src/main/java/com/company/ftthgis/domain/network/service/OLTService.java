@@ -39,6 +39,9 @@ public class OLTService {
     private final ProjectQuotaService projectQuotaService;
     private final OrganizationRepository organizationRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.NetworkPopRepository networkPopRepository;
+
     @Transactional(readOnly = true)
     public Page<OLTDto> getOlts(String search, String status, String name, String code, Pageable pageable) {
         return getOlts(search, status, name, code, null, pageable);
@@ -271,6 +274,30 @@ public class OLTService {
         olt.setName(dto.getName());
         olt.setIpAddress(dto.getIpAddress());
         olt.setSnmpCommunity(dto.getSnmpCommunity());
+        if (org.springframework.util.StringUtils.hasText(dto.getVendor())) {
+            olt.setVendor(dto.getVendor().trim().toUpperCase());
+        }
+        if (dto.getSnmpPort() != null && dto.getSnmpPort() > 0 && dto.getSnmpPort() <= 65535) {
+            olt.setSnmpPort(dto.getSnmpPort());
+        }
+        if (dto.getProjectId() != null) {
+            projectRepository.findById(dto.getProjectId()).ifPresent(olt::setProject);
+        }
+        if (dto.getPopId() != null && networkPopRepository != null) {
+            com.company.ftthgis.domain.network.entity.NetworkPop pop = networkPopRepository.findById(dto.getPopId())
+                    .orElseThrow(() -> new EntityNotFoundException("POP not found with ID: " + dto.getPopId()));
+            UUID targetProjectId = olt.getProject() != null ? olt.getProject().getId() : dto.getProjectId();
+            UUID targetOrgId = olt.getOrganization() != null ? olt.getOrganization().getId() : OrganizationContext.getOrganizationId();
+            if (targetProjectId != null && pop.getProject() != null && !targetProjectId.equals(pop.getProject().getId())) {
+                throw new IllegalArgumentException("Cross-project linking forbidden: POP belongs to a different project.");
+            }
+            if (targetOrgId != null && pop.getOrganization() != null && !targetOrgId.equals(pop.getOrganization().getId())) {
+                throw new IllegalArgumentException("Cross-tenant linking forbidden: POP belongs to a different organization.");
+            }
+            olt.setPop(pop);
+        } else if (dto.getPopId() == null) {
+            olt.setPop(null);
+        }
         if (dto.getStatus() != null) {
             olt.setStatus(dto.getStatus());
         } else if (olt.getId() == null) {

@@ -193,6 +193,7 @@ public class ProjectQuotaService {
         long usedCustomers = getUsedCustomers(org.getId());
         int maxMembers = getEffectiveMaxMembers(org);
         int maxPops = getEffectiveMaxPops(org);
+        long usedPops = getUsedPops(org.getId());
         int maxRadiusNas = getEffectiveMaxRadiusNas(org);
         int boosterOlts = getActivePackageDelta(org.getId(), "deltaOlts");
         int boosterOdps = getActivePackageDelta(org.getId(), "deltaOdps");
@@ -218,6 +219,7 @@ public class ProjectQuotaService {
         summary.put("packageBoosterCustomers", boosterCustomers);
         summary.put("effectiveMaxMembers", maxMembers);
         summary.put("effectiveMaxPops", maxPops);
+        summary.put("usedPops", usedPops);
         summary.put("effectiveMaxRadiusNas", maxRadiusNas);
         summary.put("effectiveMaxStorageGb", maxStorageGb);
         summary.put("packageBoosterStorageGb", boosterStorageGb);
@@ -585,6 +587,33 @@ public class ProjectQuotaService {
                 : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 35
                 : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 10 : 3);
         return getConfigInt(org, "max_members", fallbackByTier);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.NetworkPopRepository networkPopRepository;
+
+    public long getUsedPops(UUID orgId) {
+        if (orgId == null || networkPopRepository == null) return 0;
+        return networkPopRepository.countByOrganizationId(orgId);
+    }
+
+    @Transactional
+    public void assertCanCreatePop(Organization org) {
+        if (org == null) return;
+        lockOrganizationForQuota(org);
+        int effectiveMax = getEffectiveMaxPops(org);
+        long currentUsed = getUsedPops(org.getId());
+        if (currentUsed >= effectiveMax) {
+            log.warn("🚫 POP Quota Exceeded: Org {} reached POP site limit ({}/{})",
+                    org.getName(), currentUsed, effectiveMax);
+            throw new QuotaExceededException(
+                    "POP_QUOTA_EXCEEDED",
+                    "POP site quota exceeded: Your current plan allows up to " + effectiveMax +
+                            " POP sites (" + currentUsed + "/" + effectiveMax + " registered). Please upgrade your plan.",
+                    (int) currentUsed,
+                    effectiveMax
+            );
+        }
     }
 
     public int getEffectiveMaxPops(Organization org) {

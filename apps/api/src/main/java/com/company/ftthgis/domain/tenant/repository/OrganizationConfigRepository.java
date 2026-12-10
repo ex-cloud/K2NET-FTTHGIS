@@ -13,5 +13,6 @@ import java.util.UUID;
 public interface OrganizationConfigRepository extends JpaRepository<OrganizationConfig, UUID> {
     List<OrganizationConfig> findByOrganization(Organization organization);
     Optional<OrganizationConfig> findByOrganizationAndConfigKeyIgnoreCase(Organization organization, String configKey);
+    Optional<OrganizationConfig> findByOrganizationIdAndConfigKeyIgnoreCase(UUID organizationId, String configKey);
     boolean existsByOrganizationAndConfigKeyIgnoreCase(Organization organization, String configKey);
 }

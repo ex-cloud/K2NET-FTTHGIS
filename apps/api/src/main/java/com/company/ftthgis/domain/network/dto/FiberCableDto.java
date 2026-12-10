@@ -24,6 +24,7 @@ public class FiberCableDto {
     private String lastNote;
     private Double lat;
     private Double lng;
+    private java.util.List<double[]> coordinates;
     @com.fasterxml.jackson.annotation.JsonProperty("projectId")
     @com.fasterxml.jackson.annotation.JsonAlias({"project_id", "projectId"})
     private UUID projectId;

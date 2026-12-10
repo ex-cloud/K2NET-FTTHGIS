@@ -144,6 +144,20 @@ public class FiberCableService {
 
         if (dto.getGeom() != null) {
             cable.setGeometry(dto.getGeom());
+        } else if (dto.getCoordinates() != null && dto.getCoordinates().size() >= 2) {
+            Coordinate[] coords = dto.getCoordinates().stream()
+                    .filter(pair -> pair != null && pair.length >= 2)
+                    .map(pair -> new Coordinate(pair[0], pair[1]))
+                    .toArray(Coordinate[]::new);
+            if (coords.length >= 2) {
+                GeometryFactory gf = new GeometryFactory();
+                LineString line = gf.createLineString(coords);
+                line.setSRID(4326);
+                cable.setGeometry(line);
+                if (dto.getLengthMeters() == null || dto.getLengthMeters() <= 0) {
+                    cable.setLengthMeters(computeHaversineLengthMeters(coords));
+                }
+            }
         } else if (cable.getGeometry() == null) {
             double lng = dto.getLng() != null ? dto.getLng() : 107.6191;
             double lat = dto.getLat() != null ? dto.getLat() : -6.9175;
@@ -164,5 +178,19 @@ public class FiberCableService {
         if (dto.getLastNote() != null && !dto.getLastNote().isBlank()) {
             cable.setLastNote(dto.getLastNote());
         }
+    }
+
+    private double computeHaversineLengthMeters(Coordinate[] coords) {
+        double total = 0.0;
+        for (int i = 1; i < coords.length; i++) {
+            double r = 6371000.0;
+            double dLat = Math.toRadians(coords[i].y - coords[i - 1].y);
+            double dLon = Math.toRadians(coords[i].x - coords[i - 1].x);
+            double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                    + Math.cos(Math.toRadians(coords[i - 1].y)) * Math.cos(Math.toRadians(coords[i].y))
+                    * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            total += r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+        return Math.round(total * 100.0) / 100.0;
     }
 }

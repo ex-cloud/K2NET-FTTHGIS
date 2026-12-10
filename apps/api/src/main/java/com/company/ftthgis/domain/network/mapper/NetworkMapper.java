@@ -25,6 +25,8 @@ public interface NetworkMapper {
     @Mapping(target = "oltId", source = "olt.id")
     @Mapping(target = "oltName", source = "olt.name")
     @Mapping(target = "oltCode", source = "olt.code")
+    @Mapping(target = "ponPortId", source = "ponPort.id")
+    @Mapping(target = "ponPortIndex", source = "ponPort.portIndex")
     @Mapping(target = "projectId", source = "project.id")
     ODCDto toODCDto(ODC odc);
 
@@ -38,6 +40,9 @@ public interface NetworkMapper {
     @Mapping(target = "nodeType", constant = "OLT")
     @Mapping(target = "lng", expression = "java(olt.getGeom() != null ? olt.getGeom().getX() : null)")
     @Mapping(target = "lat", expression = "java(olt.getGeom() != null ? olt.getGeom().getY() : null)")
+    @Mapping(target = "popId", source = "pop.id")
+    @Mapping(target = "popCode", source = "pop.code")
+    @Mapping(target = "popName", source = "pop.name")
     @Mapping(target = "projectId", source = "project.id")
     OLTDto toOLTDto(OLT olt);
 

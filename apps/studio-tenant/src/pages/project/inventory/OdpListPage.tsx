@@ -19,7 +19,7 @@ import {
   SelectValue,
   useViewMode,
 } from "@k2net/ui";
-import { CheckCircle2, Gauge, MapPin, Plug, Plus, Radio, Trash2 } from "lucide-react";
+import { CheckCircle2, Gauge, MapPin, Pencil, Plug, Plus, Radio, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { networkApi } from "../../../lib/api/network";
@@ -47,6 +47,7 @@ export function OdpListPage() {
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
   const [compactView, setCompactView] = React.useState(false);
   const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<OdpRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<OdpRecord | null>(null);
 
   const [viewMode, setViewMode] = useViewMode({
@@ -215,16 +216,30 @@ export function OdpListPage() {
               {t("inventory.view_on_map")}
             </Button>
             {canManage && (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setDeleteTarget(row.original)}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
-                aria-label={t("common.delete")}
-              >
-                <Trash2 className="size-3" />
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    setEditTarget(row.original);
+                    setAddModalOpen(true);
+                  }}
+                  aria-label={t("inventory.action_edit")}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setDeleteTarget(row.original)}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
+                  aria-label={t("common.delete")}
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </>
             )}
           </div>
         ),
@@ -358,10 +373,15 @@ export function OdpListPage() {
       <AssetDialog
         type="ODP"
         open={addModalOpen}
-        onOpenChange={setAddModalOpen}
+        onOpenChange={(open) => {
+          setAddModalOpen(open);
+          if (!open) setEditTarget(null);
+        }}
         projectId={projectId}
+        editRecord={editTarget}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-odps", projectId] });
+          queryClient.invalidateQueries({ queryKey: ["project-odcs", projectId] });
         }}
       />
 

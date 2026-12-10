@@ -189,6 +189,12 @@ public class ODPService {
     public String deleteOdp(UUID id) {
         ODP odp = odpRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("ODP not found"));
+        ODC parentOdc = odp.getOdc();
+        if (parentOdc != null) {
+            int used = parentOdc.getUsedCapacity() != null ? parentOdc.getUsedCapacity() : 0;
+            parentOdc.setUsedCapacity(Math.max(0, used - 1));
+            odcRepository.save(parentOdc);
+        }
         String code = odp.getCode();
         odpRepository.delete(odp);
         return code;
@@ -266,19 +272,45 @@ public class ODPService {
             odp.setGeom(dto.getGeom());
         }
 
+        if (dto.getProjectId() != null) {
+            projectRepository.findById(dto.getProjectId()).ifPresent(odp::setProject);
+        }
+        UUID targetProjectId = odp.getProject() != null ? odp.getProject().getId() : dto.getProjectId();
+        UUID targetOrgId = odp.getOrganization() != null ? odp.getOrganization().getId() : OrganizationContext.getOrganizationId();
+
+        ODC previousOdc = odp.getOdc();
+        UUID prevOdcId = previousOdc != null ? previousOdc.getId() : null;
         if (dto.getOdcId() != null) {
-            ODC odc = odcRepository.findById(dto.getOdcId())
+            ODC newOdc = odcRepository.findById(dto.getOdcId())
                     .orElseThrow(() -> new EntityNotFoundException("ODC not found with ID: " + dto.getOdcId()));
-            odp.setOdc(odc);
+            if (targetProjectId != null && newOdc.getProject() != null && !targetProjectId.equals(newOdc.getProject().getId())) {
+                throw new IllegalArgumentException("Cross-project linking forbidden: ODC belongs to a different project.");
+            }
+            if (targetOrgId != null && newOdc.getOrganization() != null && !targetOrgId.equals(newOdc.getOrganization().getId())) {
+                throw new IllegalArgumentException("Cross-tenant linking forbidden: ODC belongs to a different organization.");
+            }
+            if (!newOdc.getId().equals(prevOdcId)) {
+                if (previousOdc != null) {
+                    int prevUsed = previousOdc.getUsedCapacity() != null ? previousOdc.getUsedCapacity() : 0;
+                    previousOdc.setUsedCapacity(Math.max(0, prevUsed - 1));
+                    odcRepository.save(previousOdc);
+                }
+                int newUsed = newOdc.getUsedCapacity() != null ? newOdc.getUsedCapacity() : 0;
+                newOdc.setUsedCapacity(newUsed + 1);
+                odcRepository.save(newOdc);
+            }
+            odp.setOdc(newOdc);
         } else {
+            if (previousOdc != null) {
+                int prevUsed = previousOdc.getUsedCapacity() != null ? previousOdc.getUsedCapacity() : 0;
+                previousOdc.setUsedCapacity(Math.max(0, prevUsed - 1));
+                odcRepository.save(previousOdc);
+            }
             odp.setOdc(null);
         }
 
         if (StringUtils.hasText(dto.getLastNote())) {
             odp.setLastNote(dto.getLastNote());
-        }
-        if (dto.getProjectId() != null) {
-            projectRepository.findById(dto.getProjectId()).ifPresent(odp::setProject);
         }
         if (StringUtils.hasText(dto.getAddress())) {
             odp.setAddress(dto.getAddress());

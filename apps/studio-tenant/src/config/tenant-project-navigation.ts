@@ -19,6 +19,7 @@ import {
   Cpu,
   History,
   Settings,
+  Building2,
 } from "lucide-react";
 import type { NavItem, SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
@@ -218,6 +219,16 @@ function getCoreConfig(projectId: string): SecondarySidebarConfig {
     sections: [
       {
         items: [
+          {
+            id: "pops",
+            title: "Situs POP & Shelter",
+            translationKey: "nav.core_pops",
+            href: `/project/${projectId}/core/pops`,
+            icon: Building2,
+            description: "Point of Presence, rak, ODF & power",
+            shortcut: "S then P",
+            requiredPermission: ["network.view", "network.manage", "network.pop.manage"],
+          },
           {
             id: "olt",
             title: "Perangkat OLT",

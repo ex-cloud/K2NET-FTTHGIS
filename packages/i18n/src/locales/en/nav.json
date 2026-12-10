@@ -277,5 +277,6 @@
   "modules_system_scope": "Platform Scope",
   "modules_tenant_scope": "Tenant Scope",
   "modules_integrity_audit": "Integrity & Audit",
-  "modules_orphan_detector": "Orphan Detector"
+  "modules_orphan_detector": "Orphan Detector",
+  "core_pops": "POP Sites & Shelters"
 }

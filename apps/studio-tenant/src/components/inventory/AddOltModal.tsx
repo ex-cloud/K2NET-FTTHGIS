@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Button,
   Dialog,
@@ -9,13 +10,22 @@ import {
   DialogTitle,
   Input,
   Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
+import { apiClient } from "../../lib/api-client";
+import type { OltItem } from "./OltCardsGrid";
 
 export interface CreateOltPayload {
   projectId: string;
   code: string;
   name: string;
+  vendor?: string;
+  popId?: string | null;
   ipAddress?: string;
   snmpCommunity?: string;
   address?: string;
@@ -24,24 +34,35 @@ export interface CreateOltPayload {
   status: string;
 }
 
+interface PopOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
 interface AddOltModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId: string;
+  editingOlt?: OltItem | null;
   isSubmitting: boolean;
-  onSubmit: (payload: CreateOltPayload) => void;
+  onSubmit: (payload: CreateOltPayload, editId?: string) => void;
 }
 
 export function AddOltModal({
   open,
   onOpenChange,
   projectId,
+  editingOlt,
   isSubmitting,
   onSubmit,
 }: AddOltModalProps) {
   const { t } = useTranslation();
   const [code, setCode] = React.useState("");
   const [name, setName] = React.useState("");
+  const [vendor, setVendor] = React.useState("HUAWEI");
+  const [popId, setPopId] = React.useState<string>("NONE");
+  const [status, setStatus] = React.useState("ACTIVE");
   const [ipAddress, setIpAddress] = React.useState("");
   const [snmpCommunity, setSnmpCommunity] = React.useState("");
   const [address, setAddress] = React.useState("");
@@ -49,16 +70,51 @@ export function AddOltModal({
   const [lng, setLng] = React.useState("107.6191");
   const [formError, setFormError] = React.useState<string | null>(null);
 
+  const { data: popRaw } = useQuery<{ content: PopOption[] } | PopOption[]>({
+    queryKey: ["project-pops-options", projectId],
+    enabled: Boolean(open && projectId),
+    queryFn: () =>
+      apiClient<{ content: PopOption[] } | PopOption[]>(
+        `/api/v1/network/pops?size=100&projectId=${encodeURIComponent(projectId)}`
+      ),
+    staleTime: 30 * 1000,
+  });
+
+  const popOptions = React.useMemo<PopOption[]>(() => {
+    if (!popRaw) return [];
+    if (Array.isArray(popRaw)) return popRaw;
+    return Array.isArray(popRaw.content) ? popRaw.content : [];
+  }, [popRaw]);
+
   React.useEffect(() => {
     if (!open) {
+      setFormError(null);
+      return;
+    }
+    if (editingOlt) {
+      setCode(editingOlt.code || "");
+      setName(editingOlt.name || "");
+      setVendor((editingOlt.vendor || editingOlt.brand || "HUAWEI").toUpperCase());
+      setPopId(editingOlt.popId || "NONE");
+      setStatus((editingOlt.status || "ACTIVE").toUpperCase());
+      setIpAddress(editingOlt.ipAddress || "");
+      setSnmpCommunity(editingOlt.snmpCommunity || "");
+      setAddress(editingOlt.address || "");
+      setLat(String(editingOlt.lat ?? -6.9175));
+      setLng(String(editingOlt.lng ?? 107.6191));
+    } else {
       setCode("");
       setName("");
+      setVendor("HUAWEI");
+      setPopId("NONE");
+      setStatus("ACTIVE");
       setIpAddress("");
       setSnmpCommunity("");
       setAddress("");
-      setFormError(null);
+      setLat("-6.9175");
+      setLng("107.6191");
     }
-  }, [open]);
+  }, [open, editingOlt]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,31 +129,36 @@ export function AddOltModal({
     const parsedLat = Number.parseFloat(lat);
     const parsedLng = Number.parseFloat(lng);
     setFormError(null);
-    onSubmit({
-      projectId,
-      code: code.trim().toUpperCase(),
-      name: name.trim(),
-      ipAddress: ipAddress.trim() || undefined,
-      snmpCommunity: snmpCommunity.trim() || undefined,
-      address: address.trim() || undefined,
-      lat: Number.isFinite(parsedLat) ? parsedLat : -6.9175,
-      lng: Number.isFinite(parsedLng) ? parsedLng : 107.6191,
-      status: "ACTIVE",
-    });
+    onSubmit(
+      {
+        projectId,
+        code: code.trim().toUpperCase(),
+        name: name.trim(),
+        vendor,
+        popId: popId !== "NONE" ? popId : null,
+        ipAddress: ipAddress.trim() || undefined,
+        snmpCommunity: snmpCommunity.trim() || undefined,
+        address: address.trim() || undefined,
+        lat: Number.isFinite(parsedLat) ? parsedLat : -6.9175,
+        lng: Number.isFinite(parsedLng) ? parsedLng : 107.6191,
+        status,
+      },
+      editingOlt?.id
+    );
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md border-border bg-card">
+      <DialogContent className="sm:max-w-lg border-border bg-card">
         <form onSubmit={handleSubmit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>{t("inventory.core_add_olt_title")}</DialogTitle>
+            <DialogTitle>
+              {editingOlt ? t("inventory.core_edit_olt_title") : t("inventory.core_add_olt_title")}
+            </DialogTitle>
             <DialogDescription>{t("inventory.core_add_olt_desc")}</DialogDescription>
           </DialogHeader>
 
-          {formError && (
-            <p className="text-xs text-destructive font-medium">{formError}</p>
-          )}
+          {formError && <p className="text-xs text-destructive font-medium">{formError}</p>}
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -126,17 +187,69 @@ export function AddOltModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="olt-name" className="text-xs">
-              {t("inventory.olt_name")}
-            </Label>
-            <Input
-              id="olt-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t("inventory.core_olt_name_placeholder")}
-              className="h-8 text-xs"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="olt-name" className="text-xs">
+                {t("inventory.olt_name")}
+              </Label>
+              <Input
+                id="olt-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t("inventory.core_olt_name_placeholder")}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t("inventory.core_olt_vendor")}</Label>
+              <Select value={vendor} onValueChange={setVendor}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="HUAWEI" className="text-xs">HUAWEI</SelectItem>
+                  <SelectItem value="ZTE" className="text-xs">ZTE</SelectItem>
+                  <SelectItem value="FIBERHOME" className="text-xs">FIBERHOME</SelectItem>
+                  <SelectItem value="VSOL" className="text-xs">VSOL</SelectItem>
+                  <SelectItem value="NOKIA" className="text-xs">NOKIA</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t("inventory.parent_pop")}</Label>
+              <Select value={popId} onValueChange={setPopId}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE" className="text-xs">
+                    {t("inventory.none_unassigned")}
+                  </SelectItem>
+                  {popOptions.map((pop) => (
+                    <SelectItem key={pop.id} value={pop.id} className="text-xs font-mono">
+                      {pop.code} — {pop.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t("common.status")}</Label>
+              <Select value={status} onValueChange={setStatus}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ACTIVE" className="text-xs">ACTIVE</SelectItem>
+                  <SelectItem value="PLANNING" className="text-xs">PLANNING</SelectItem>
+                  <SelectItem value="MAINTENANCE" className="text-xs">MAINTENANCE</SelectItem>
+                  <SelectItem value="OFFLINE" className="text-xs">OFFLINE</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -197,7 +310,7 @@ export function AddOltModal({
               variant="outline"
               size="sm"
               onClick={() => onOpenChange(false)}
-              className="h-7 px-2.5 text-xs cursor-pointer"
+              className="h-7 px-2.5 text-xs font-medium"
             >
               {t("common.cancel")}
             </Button>
@@ -205,9 +318,9 @@ export function AddOltModal({
               type="submit"
               size="sm"
               disabled={isSubmitting}
-              className="h-7 px-2.5 text-xs cursor-pointer"
+              className="h-7 px-2.5 text-xs font-medium"
             >
-              {isSubmitting ? t("inventory.saving") : t("inventory.save_asset")}
+              {t("common.save")}
             </Button>
           </DialogFooter>
         </form>

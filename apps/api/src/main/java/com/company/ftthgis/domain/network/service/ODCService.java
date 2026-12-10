@@ -45,6 +45,9 @@ public class ODCService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.service.ProjectQuotaService projectQuotaService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.OltPonPortRepository oltPonPortRepository;
+
     @Transactional(readOnly = true)
     public Page<ODCDto> getOdcs(String search, String status, String name, String code, String oltCode, Pageable pageable) {
         return getOdcs(search, status, name, code, oltCode, null, pageable);
@@ -231,6 +234,10 @@ public class ODCService {
             dto.setOltName(odc.getOlt().getName());
             dto.setOltCode(odc.getOlt().getCode());
         }
+        if (odc.getPonPort() != null) {
+            dto.setPonPortId(odc.getPonPort().getId());
+            dto.setPonPortIndex(odc.getPonPort().getPortIndex());
+        }
         dto.setLastNote(odc.getLastNote());
         dto.setAddress(odc.getAddress());
         if (odc.getGeom() != null) {
@@ -283,19 +290,42 @@ public class ODCService {
             odc.setGeom(dto.getGeom());
         }
 
-        if (dto.getOltId() != null) {
-            OLT olt = oltRepository.findById(dto.getOltId())
-                    .orElseThrow(() -> new EntityNotFoundException("OLT not found with ID: " + dto.getOltId()));
-            odc.setOlt(olt);
+        if (dto.getProjectId() != null) {
+            projectRepository.findById(dto.getProjectId()).ifPresent(odc::setProject);
+        }
+        UUID targetProjectId = odc.getProject() != null ? odc.getProject().getId() : dto.getProjectId();
+        UUID targetOrgId = odc.getOrganization() != null ? odc.getOrganization().getId() : OrganizationContext.getOrganizationId();
+
+        if (dto.getPonPortId() != null && oltPonPortRepository != null) {
+            com.company.ftthgis.domain.network.entity.OltPonPort ponPort = oltPonPortRepository.findById(dto.getPonPortId())
+                    .orElseThrow(() -> new EntityNotFoundException("PON Port not found with ID: " + dto.getPonPortId()));
+            if (targetProjectId != null && ponPort.getProject() != null && !targetProjectId.equals(ponPort.getProject().getId())) {
+                throw new IllegalArgumentException("Cross-project linking forbidden: PON Port belongs to a different project.");
+            }
+            if (targetOrgId != null && ponPort.getOrganization() != null && !targetOrgId.equals(ponPort.getOrganization().getId())) {
+                throw new IllegalArgumentException("Cross-tenant linking forbidden: PON Port belongs to a different organization.");
+            }
+            odc.setPonPort(ponPort);
+            odc.setOlt(ponPort.getOlt());
         } else {
-            odc.setOlt(null);
+            odc.setPonPort(null);
+            if (dto.getOltId() != null) {
+                OLT olt = oltRepository.findById(dto.getOltId())
+                        .orElseThrow(() -> new EntityNotFoundException("OLT not found with ID: " + dto.getOltId()));
+                if (targetProjectId != null && olt.getProject() != null && !targetProjectId.equals(olt.getProject().getId())) {
+                    throw new IllegalArgumentException("Cross-project linking forbidden: OLT belongs to a different project.");
+                }
+                if (targetOrgId != null && olt.getOrganization() != null && !targetOrgId.equals(olt.getOrganization().getId())) {
+                    throw new IllegalArgumentException("Cross-tenant linking forbidden: OLT belongs to a different organization.");
+                }
+                odc.setOlt(olt);
+            } else {
+                odc.setOlt(null);
+            }
         }
 
         if (StringUtils.hasText(dto.getLastNote())) {
             odc.setLastNote(dto.getLastNote());
-        }
-        if (dto.getProjectId() != null) {
-            projectRepository.findById(dto.getProjectId()).ifPresent(odc::setProject);
         }
         if (StringUtils.hasText(dto.getAddress())) {
             odc.setAddress(dto.getAddress());

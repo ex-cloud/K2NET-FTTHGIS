@@ -25,10 +25,12 @@ public class ODCDto {
     private String status;
     private String healthStatus;
 
-    // Parent OLT Relation
+    // Parent OLT & PON Port Relation
     private UUID oltId;
     private String oltName;
     private String oltCode;
+    private UUID ponPortId;
+    private String ponPortIndex;
     private String lastNote;
     private Double lat;
     private Double lng;

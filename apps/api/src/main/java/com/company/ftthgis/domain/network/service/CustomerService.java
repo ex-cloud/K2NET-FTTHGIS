@@ -207,6 +207,12 @@ public class CustomerService {
     public String deleteCustomer(UUID id) {
         Customer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        ODP parentOdp = customer.getOdp();
+        if (parentOdp != null) {
+            int used = parentOdp.getUsedPort() != null ? parentOdp.getUsedPort() : 0;
+            parentOdp.setUsedPort(Math.max(0, used - 1));
+            odpRepository.save(parentOdp);
+        }
         String code = customer.getCode();
         customerRepository.delete(customer);
         return code;
@@ -227,6 +233,7 @@ public class CustomerService {
             dto.setOdpId(customer.getOdp().getId());
             dto.setOdpCode(customer.getOdp().getCode());
         }
+        dto.setSplitterPortNumber(customer.getSplitterPortNumber());
         dto.setLastNote(customer.getLastNote());
         if (customer.getGeom() != null) {
             dto.setLng(customer.getGeom().getX());
@@ -278,16 +285,58 @@ public class CustomerService {
             customer.setGeom(point);
         }
 
-        if (dto.getOdpId() != null) {
-            ODP odp = odpRepository.findById(dto.getOdpId())
-                    .orElseThrow(() -> new EntityNotFoundException("ODP not found with ID: " + dto.getOdpId()));
-            customer.setOdp(odp);
-        } else {
-            customer.setOdp(null);
-        }
-
         if (dto.getProjectId() != null) {
             projectRepository.findById(dto.getProjectId()).ifPresent(customer::setProject);
+        }
+        UUID targetProjectId = customer.getProject() != null ? customer.getProject().getId() : dto.getProjectId();
+        UUID targetOrgId = customer.getOrganization() != null ? customer.getOrganization().getId() : OrganizationContext.getOrganizationId();
+
+        ODP previousOdp = customer.getOdp();
+        UUID prevOdpId = previousOdp != null ? previousOdp.getId() : null;
+        if (dto.getOdpId() != null) {
+            ODP newOdp = odpRepository.findById(dto.getOdpId())
+                    .orElseThrow(() -> new EntityNotFoundException("ODP not found with ID: " + dto.getOdpId()));
+            if (targetProjectId != null && newOdp.getProject() != null && !targetProjectId.equals(newOdp.getProject().getId())) {
+                throw new IllegalArgumentException("Cross-project linking forbidden: ODP belongs to a different project.");
+            }
+            if (targetOrgId != null && newOdp.getOrganization() != null && !targetOrgId.equals(newOdp.getOrganization().getId())) {
+                throw new IllegalArgumentException("Cross-tenant linking forbidden: ODP belongs to a different organization.");
+            }
+            int totalPort = newOdp.getTotalPort() != null ? newOdp.getTotalPort() : 16;
+            int usedPort = newOdp.getUsedPort() != null ? newOdp.getUsedPort() : 0;
+            if (dto.getSplitterPortNumber() != null) {
+                if (dto.getSplitterPortNumber() < 1 || dto.getSplitterPortNumber() > totalPort) {
+                    throw new IllegalArgumentException("Splitter port number must be between 1 and " + totalPort);
+                }
+                boolean occupied = customer.getId() != null
+                        ? customerRepository.existsByOdpIdAndSplitterPortNumberAndIdNot(newOdp.getId(), dto.getSplitterPortNumber(), customer.getId())
+                        : customerRepository.existsByOdpIdAndSplitterPortNumber(newOdp.getId(), dto.getSplitterPortNumber());
+                if (occupied) {
+                    throw new IllegalArgumentException("Splitter port #" + dto.getSplitterPortNumber() + " on ODP " + newOdp.getCode() + " is already occupied.");
+                }
+            }
+            if (!newOdp.getId().equals(prevOdpId)) {
+                if (usedPort >= totalPort) {
+                    throw new IllegalArgumentException("ODP " + newOdp.getCode() + " has no available splitter ports (" + usedPort + "/" + totalPort + ").");
+                }
+                if (previousOdp != null) {
+                    int prevUsed = previousOdp.getUsedPort() != null ? previousOdp.getUsedPort() : 0;
+                    previousOdp.setUsedPort(Math.max(0, prevUsed - 1));
+                    odpRepository.save(previousOdp);
+                }
+                newOdp.setUsedPort(usedPort + 1);
+                odpRepository.save(newOdp);
+            }
+            customer.setOdp(newOdp);
+            customer.setSplitterPortNumber(dto.getSplitterPortNumber());
+        } else {
+            if (previousOdp != null) {
+                int prevUsed = previousOdp.getUsedPort() != null ? previousOdp.getUsedPort() : 0;
+                previousOdp.setUsedPort(Math.max(0, prevUsed - 1));
+                odpRepository.save(previousOdp);
+            }
+            customer.setOdp(null);
+            customer.setSplitterPortNumber(null);
         }
         if (StringUtils.hasText(dto.getLastNote())) {
             customer.setLastNote(dto.getLastNote());

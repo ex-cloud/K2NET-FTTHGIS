@@ -165,6 +165,9 @@ const BoqGeneratorPage = lazyWithRetry(() =>
   import("./pages/project/inventory/BoqGeneratorPage").then((m) => ({ default: m.BoqGeneratorPage }))
 );
 // Core
+const PopListPage = lazyWithRetry(() =>
+  import("./pages/project/core/PopListPage").then((m) => ({ default: m.PopListPage }))
+);
 const OltListPage = lazyWithRetry(() =>
   import("./pages/project/core/OltListPage").then((m) => ({ default: m.OltListPage }))
 );
@@ -780,6 +783,18 @@ const projectInventoryFallbackRoute = createRoute({
 });
 
 // Core Devices
+const projectPopsRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/core/pops",
+  component: () => (
+    <CorePageWrapper>
+      <Lazy>
+        <PopListPage />
+      </Lazy>
+    </CorePageWrapper>
+  ),
+});
+
 const projectOltRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
   path: "/core/olt",
@@ -1053,6 +1068,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectCustomersRoute,
   projectBoqRoute,
   projectInventoryFallbackRoute,
+  projectPopsRoute,
   projectOltRoute,
   projectRoutersRoute,
   projectServersRoute,

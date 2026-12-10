@@ -15,6 +15,10 @@ import java.util.UUID;
 public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UUID> {
     List<ProjectMember> findByUserId(UUID userId);
 
+    List<ProjectMember> findByProjectId(UUID projectId);
+
+    List<ProjectMember> findByOrganizationIdAndProjectId(UUID organizationId, UUID projectId);
+
     boolean existsByUserIdAndProjectId(UUID userId, UUID projectId);
 
     Optional<ProjectMember> findByUserIdAndProjectId(UUID userId, UUID projectId);

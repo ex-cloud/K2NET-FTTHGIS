@@ -29,6 +29,11 @@ public class OLTDto {
     private Double lat;
     private Double lng;
     private String address;
+    private String vendor;
+    private Integer snmpPort;
+    private UUID popId;
+    private String popCode;
+    private String popName;
     @com.fasterxml.jackson.annotation.JsonProperty("projectId")
     @com.fasterxml.jackson.annotation.JsonAlias({"project_id", "projectId"})
     private UUID projectId;

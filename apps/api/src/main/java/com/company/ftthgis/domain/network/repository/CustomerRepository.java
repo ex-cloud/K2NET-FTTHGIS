@@ -21,6 +21,10 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSp
 
     List<Customer> findByOdp(ODP odp);
 
+    boolean existsByOdpIdAndSplitterPortNumber(UUID odpId, Integer splitterPortNumber);
+
+    boolean existsByOdpIdAndSplitterPortNumberAndIdNot(UUID odpId, Integer splitterPortNumber, UUID id);
+
     List<Customer> findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(String code, String name);
 
     long countByProjectId(UUID projectId);

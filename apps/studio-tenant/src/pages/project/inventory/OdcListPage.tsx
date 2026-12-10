@@ -19,7 +19,7 @@ import {
   SelectValue,
   useViewMode,
 } from "@k2net/ui";
-import { CheckCircle2, Cpu, Gauge, Layers, MapPin, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Cpu, Gauge, Layers, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { networkApi } from "../../../lib/api/network";
@@ -47,6 +47,7 @@ export function OdcListPage() {
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
   const [compactView, setCompactView] = React.useState(false);
   const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<OdcRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<OdcRecord | null>(null);
 
   const [viewMode, setViewMode] = useViewMode({
@@ -151,9 +152,16 @@ export function OdcListPage() {
           <DataTableColumnHeader column={column} title={t("inventory.connected_olt")} />
         ),
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-muted-foreground">
-            {row.original.oltCode || row.original.oltName || t("inventory.inv_unassigned")}
-          </span>
+          <div className="space-y-0.5">
+            <span className="font-mono text-xs text-muted-foreground block">
+              {row.original.oltCode || row.original.oltName || t("inventory.inv_unassigned")}
+            </span>
+            {row.original.ponPortIndex && (
+              <Badge variant="outline" className="text-[9px] font-mono">
+                PON {row.original.ponPortIndex}
+              </Badge>
+            )}
+          </div>
         ),
       },
       {
@@ -205,16 +213,30 @@ export function OdcListPage() {
               {t("inventory.view_on_map")}
             </Button>
             {canManage && (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setDeleteTarget(row.original)}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
-                aria-label={t("common.delete")}
-              >
-                <Trash2 className="size-3" />
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    setEditTarget(row.original);
+                    setAddModalOpen(true);
+                  }}
+                  aria-label={t("inventory.action_edit")}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setDeleteTarget(row.original)}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
+                  aria-label={t("common.delete")}
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </>
             )}
           </div>
         ),
@@ -348,8 +370,12 @@ export function OdcListPage() {
       <AssetDialog
         type="ODC"
         open={addModalOpen}
-        onOpenChange={setAddModalOpen}
+        onOpenChange={(open) => {
+          setAddModalOpen(open);
+          if (!open) setEditTarget(null);
+        }}
         projectId={projectId}
+        editRecord={editTarget}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-odcs", projectId] });
         }}

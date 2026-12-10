@@ -20,5 +20,7 @@ public interface ODCRepository extends JpaRepository<ODC, UUID>, JpaSpecificatio
 
     List<ODC> findByOlt(OLT olt);
 
+    long countByPonPortId(UUID ponPortId);
+
     List<ODC> findTop5ByCodeContainingIgnoreCaseOrNameContainingIgnoreCase(String code, String name);
 }

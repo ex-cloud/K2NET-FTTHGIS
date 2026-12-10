@@ -38,6 +38,12 @@ public class SpatialSecurityEvaluator {
     private final com.company.ftthgis.domain.tenant.repository.ProjectRepository projectRepository;
     private final PlatformRealmValidator platformRealmValidator;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.NetworkPopRepository networkPopRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.tenant.repository.OrganizationConfigRepository organizationConfigRepository;
+
     /**
      * Evaluasi otorisasi tingkat proyek secara mandiri (Pola A).
      *
@@ -78,10 +84,20 @@ public class SpatialSecurityEvaluator {
         }
 
         // Lapis 3: Base Role Evaluation (staf internal dengan permission global dan akses ke tenant org)
+        // Jika Strict Project Assignment Mode aktif pada organisasi, non-admin wajib terdaftar di project_members!
         boolean hasBaseAuthority = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equalsIgnoreCase(permissionCode));
-        if (hasBaseAuthority) {
-            return tenantSecurity.canAccessProject(projectId);
+        if (hasBaseAuthority && tenantSecurity.canAccessProject(projectId)) {
+            if (!isStrictProjectIsolationEnabled(projectId)) {
+                return true;
+            }
+            UUID strictUserId = extractUserId(auth);
+            if (strictUserId != null && projectMemberRepository.existsByUserIdAndProjectId(strictUserId, projectId)) {
+                return true;
+            }
+            log.warn("🛡️ Strict Project Isolation rejected user {} for project {} [{}]: not assigned in project_members",
+                    strictUserId, projectId, permissionCode);
+            return false;
         }
 
         // Lapis 4: Project-Scoped Role (kasus vendor/kontraktor luar — TENT-10 atau teknisi dengan project role)
@@ -101,6 +117,37 @@ public class SpatialSecurityEvaluator {
         }
 
         return false;
+    }
+
+    /**
+     * Evaluasi otorisasi mutasi situs POP / Shelter fisik (NetworkPop).
+     */
+    public boolean canAccessPop(UUID popId, String permissionCode) {
+        if (popId == null || permissionCode == null || permissionCode.isBlank() || networkPopRepository == null) {
+            return false;
+        }
+        Optional<com.company.ftthgis.domain.network.entity.NetworkPop> popOpt = networkPopRepository.findById(popId);
+        if (popOpt.isEmpty()) {
+            return false;
+        }
+        com.company.ftthgis.domain.network.entity.NetworkPop pop = popOpt.get();
+        if (pop.getProject() == null) {
+            return isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication());
+        }
+        return hasProjectPermission(pop.getProject().getId(), permissionCode);
+    }
+
+    private boolean isStrictProjectIsolationEnabled(UUID projectId) {
+        if (organizationConfigRepository == null || projectRepository == null || projectId == null) {
+            return false;
+        }
+        return projectRepository.findById(projectId)
+                .map(com.company.ftthgis.domain.tenant.entity.Project::getOrganization)
+                .filter(org -> org != null && org.getId() != null)
+                .flatMap(org -> organizationConfigRepository.findByOrganizationIdAndConfigKeyIgnoreCase(
+                        org.getId(), com.company.ftthgis.api.tenant.ProjectMemberController.STRICT_ISOLATION_CONFIG_KEY))
+                .map(cfg -> cfg.isActive() && "true".equalsIgnoreCase(cfg.getConfigValue()))
+                .orElse(false);
     }
 
     /**

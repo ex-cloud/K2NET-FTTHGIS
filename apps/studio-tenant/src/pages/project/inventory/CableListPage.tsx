@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { Cable, CheckCircle2, Cpu, Network, Plus, Ruler, Trash2 } from "lucide-react";
+import { Cable, CheckCircle2, Cpu, Network, Pencil, Plus, Ruler, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { networkApi } from "../../../lib/api/network";
@@ -53,6 +53,7 @@ export function CableListPage() {
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
   const [compactView, setCompactView] = React.useState(false);
   const [addModalOpen, setAddModalOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<CableRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CableRecord | null>(null);
 
   const { data: cableData, isLoading, isFetching, refetch } = useQuery<
@@ -180,16 +181,30 @@ export function CableListPage() {
         cell: ({ row }) => (
           <div className="flex items-center justify-end gap-1">
             {canManage && (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setDeleteTarget(row.original)}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
-                aria-label={t("common.delete")}
-              >
-                <Trash2 className="size-3" />
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    setEditTarget(row.original);
+                    setAddModalOpen(true);
+                  }}
+                  aria-label={t("inventory.action_edit")}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setDeleteTarget(row.original)}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
+                  aria-label={t("common.delete")}
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </>
             )}
           </div>
         ),
@@ -309,8 +324,12 @@ export function CableListPage() {
       <AssetDialog
         type="CABLE"
         open={addModalOpen}
-        onOpenChange={setAddModalOpen}
+        onOpenChange={(open) => {
+          setAddModalOpen(open);
+          if (!open) setEditTarget(null);
+        }}
         projectId={projectId}
+        editRecord={editTarget}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ["project-cables", projectId] });
         }}
