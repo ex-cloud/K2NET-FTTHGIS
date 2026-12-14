@@ -27,7 +27,7 @@ public interface TenantPackageSubscriptionRepository extends JpaRepository<Tenan
             @Param("code") String code,
             @Param("status") PackageSubscriptionStatus status);
 
-    @Query("SELECT s FROM TenantPackageSubscription s WHERE s.organization.id = :orgId AND s.status = 'ACTIVE' AND (s.expiresAt IS NULL OR s.expiresAt > :now)")
+    @Query("SELECT s FROM TenantPackageSubscription s JOIN FETCH s.platformPackage WHERE s.organization.id = :orgId AND s.status = 'ACTIVE' AND (s.expiresAt IS NULL OR s.expiresAt > :now)")
     List<TenantPackageSubscription> findActiveSubscriptionsByOrganizationId(
             @Param("orgId") UUID orgId,
             @Param("now") LocalDateTime now);

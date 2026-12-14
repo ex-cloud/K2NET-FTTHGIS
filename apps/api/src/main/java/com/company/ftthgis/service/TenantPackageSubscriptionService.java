@@ -497,6 +497,7 @@ public class TenantPackageSubscriptionService {
     /**
      * Memeriksa apakah suatu organisasi memiliki paket aktif tertentu dengan Redis Caching.
      */
+    @Transactional(readOnly = true)
     public boolean hasActivePackage(UUID orgId, String packageCode) {
         if (orgId == null || packageCode == null) return false;
 
@@ -534,6 +535,7 @@ public class TenantPackageSubscriptionService {
      * dengan Redis Caching.
      * Evaluasi mencocokkan featureKey paket (misal 'feature.telemetry.olt_poller') atau package code (misal 'PKG_OLT_POLLER').
      */
+    @Transactional(readOnly = true)
     public boolean hasActiveFeature(UUID orgId, String featureKey) {
         if (orgId == null || featureKey == null || featureKey.isBlank()) return false;
 
