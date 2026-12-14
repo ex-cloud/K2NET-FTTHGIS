@@ -162,11 +162,11 @@ export const FTTH_VECTOR_LAYERS: {
         "interpolate",
         ["linear"],
         ["zoom"],
-        12, 2,
-        15, 4,
-        18, 7
+        10, 3,
+        14, 5,
+        18, 8
       ],
-      "circle-stroke-width": 1,
+      "circle-stroke-width": 1.5,
       "circle-stroke-color": "#ffffff",
     },
   },
@@ -184,9 +184,9 @@ export const FTTH_VECTOR_LAYERS: {
         "interpolate",
         ["linear"],
         ["zoom"],
-        12, 3,
-        15, 5,
-        18, 8.5
+        10, 4,
+        14, 6,
+        18, 9.5
       ],
       "circle-stroke-width": 1.5,
       "circle-stroke-color": "#ffffff",
@@ -206,11 +206,11 @@ export const FTTH_VECTOR_LAYERS: {
         "interpolate",
         ["linear"],
         ["zoom"],
-        13, 2,
-        16, 4,
-        18, 7
+        10, 3,
+        14, 5,
+        18, 8
       ],
-      "circle-stroke-width": 1,
+      "circle-stroke-width": 1.5,
       "circle-stroke-color": "#ffffff",
     },
   },

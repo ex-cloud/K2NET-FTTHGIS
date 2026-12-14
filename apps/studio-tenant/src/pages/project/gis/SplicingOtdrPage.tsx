@@ -114,10 +114,17 @@ export function SplicingOtdrPage() {
   const otdrTraces = React.useMemo(() => otdrPage?.content || [], [otdrPage]);
 
   const generateCoresMutation = useMutation({
-    mutationFn: (cableId: string) =>
-      apiClient(`/api/v1/network/cables/${cableId}/cores/generate`, { method: "POST" }),
-    onSuccess: (_, cableId) => {
-      void queryClient.invalidateQueries({ queryKey: ["cable-cores", cableId] });
+    mutationFn: async (cableIds: string[]) => {
+      const uniqueIds = Array.from(new Set(cableIds.filter(Boolean)));
+      for (const cableId of uniqueIds) {
+        await apiClient(`/api/v1/network/cables/${cableId}/cores/generate`, { method: "POST" });
+      }
+      return uniqueIds;
+    },
+    onSuccess: (ids) => {
+      for (const cableId of ids) {
+        void queryClient.invalidateQueries({ queryKey: ["cable-cores", cableId] });
+      }
       toast.success(t("gis.splicing_generate_cores"));
     },
     onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
@@ -345,7 +352,7 @@ export function SplicingOtdrPage() {
               canManage={canManage}
               isGenerating={generateCoresMutation.isPending}
               isSplicing={createSpliceMutation.isPending}
-              onGenerateCores={(id) => generateCoresMutation.mutate(id)}
+              onGenerateCores={(ids) => generateCoresMutation.mutate(ids)}
               onCreateSplice={(payload) => createSpliceMutation.mutate(payload)}
             />
           ) : (

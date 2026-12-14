@@ -110,7 +110,7 @@ export function SplicingComposerCard({
   canManage: boolean;
   isGenerating: boolean;
   isSplicing: boolean;
-  onGenerateCores: (cableId: string) => void;
+  onGenerateCores: (cableIds: string[]) => void;
   onCreateSplice: (payload: {
     fromCoreId: string;
     toCoreId: string;
@@ -162,7 +162,11 @@ export function SplicingComposerCard({
                 size="xs"
                 variant="outline"
                 disabled={isGenerating}
-                onClick={() => onGenerateCores(sourceCableId)}
+                onClick={() => {
+                  const missing: string[] = [sourceCableId];
+                  if (targetCableId && targetCores.length === 0) missing.push(targetCableId);
+                  onGenerateCores(missing);
+                }}
                 className="h-5 px-2 text-[10px] gap-1"
               >
                 <Sparkles className="size-2.5" />
@@ -193,7 +197,11 @@ export function SplicingComposerCard({
                 size="xs"
                 variant="outline"
                 disabled={isGenerating}
-                onClick={() => onGenerateCores(targetCableId)}
+                onClick={() => {
+                  const missing: string[] = [targetCableId];
+                  if (sourceCableId && sourceCores.length === 0) missing.push(sourceCableId);
+                  onGenerateCores(missing);
+                }}
                 className="h-5 px-2 text-[10px] gap-1"
               >
                 <Sparkles className="size-2.5" />

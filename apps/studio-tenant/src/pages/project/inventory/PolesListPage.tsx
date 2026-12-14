@@ -141,6 +141,7 @@ function buildPermitColumns(opts: {
   t: ReturnType<typeof useTranslation>["t"];
   formatCurrency: (val: number) => string;
   canManage: boolean;
+  onEdit: (permit: UtilityPolePermitRecord) => void;
   onDelete: (permit: UtilityPolePermitRecord) => void;
 }): ColumnDef<UtilityPolePermitRecord>[] {
   return [
@@ -187,7 +188,10 @@ function buildPermitColumns(opts: {
       header: () => <div className="text-right">{opts.t("common.actions")}</div>,
       cell: ({ row }) =>
         opts.canManage ? (
-          <div className="flex justify-end">
+          <div className="flex items-center justify-end gap-1">
+            <Button size="xs" variant="ghost" onClick={() => opts.onEdit(row.original)}>
+              <Pencil className="size-3" />
+            </Button>
             <Button size="xs" variant="ghost" className="text-destructive" onClick={() => opts.onDelete(row.original)}>
               <Trash2 className="size-3" />
             </Button>
@@ -260,6 +264,7 @@ export function PolesListPage() {
   const [poleModalOpen, setPoleModalOpen] = React.useState(false);
   const [editingPole, setEditingPole] = React.useState<NetworkPoleRecord | null>(null);
   const [permitModalOpen, setPermitModalOpen] = React.useState(false);
+  const [editingPermit, setEditingPermit] = React.useState<UtilityPolePermitRecord | null>(null);
   const [deletePoleTarget, setDeletePoleTarget] = React.useState<NetworkPoleRecord | null>(null);
   const [deletePermitTarget, setDeletePermitTarget] = React.useState<UtilityPolePermitRecord | null>(null);
 
@@ -325,12 +330,15 @@ export function PolesListPage() {
     onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
   });
 
-  const createPermitMutation = useMutation({
-    mutationFn: (payload: Record<string, unknown>) =>
-      apiClient("/api/v1/network/poles/permits", { method: "POST", body: JSON.stringify(payload) }),
-    onSuccess: () => {
+  const savePermitMutation = useMutation({
+    mutationFn: ({ payload, editId }: { payload: Record<string, unknown>; editId?: string }) =>
+      editId
+        ? apiClient(`/api/v1/network/poles/permits/${editId}`, { method: "PUT", body: JSON.stringify(payload) })
+        : apiClient("/api/v1/network/poles/permits", { method: "POST", body: JSON.stringify(payload) }),
+    onSuccess: (_, vars) => {
       setPermitModalOpen(false);
-      toast.success(t("inventory.permits_created"));
+      setEditingPermit(null);
+      toast.success(vars.editId ? t("inventory.poles_updated") : t("inventory.permits_created"));
       invalidateAll();
     },
     onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
@@ -381,6 +389,10 @@ export function PolesListPage() {
         t,
         formatCurrency,
         canManage,
+        onEdit: (permit) => {
+          setEditingPermit(permit);
+          setPermitModalOpen(true);
+        },
         onDelete: (permit) => setDeletePermitTarget(permit),
       }),
     [canManage, formatCurrency, t]
@@ -405,7 +417,14 @@ export function PolesListPage() {
     }
     if (!permitsUnlocked) return undefined;
     return (
-      <Button size="sm" onClick={() => setPermitModalOpen(true)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+      <Button
+        size="sm"
+        onClick={() => {
+          setEditingPermit(null);
+          setPermitModalOpen(true);
+        }}
+        className="h-7 px-2.5 text-xs font-medium gap-1.5"
+      >
         <Plus className="size-3.5" />
         {t("inventory.poles_add_permit_btn")}
       </Button>
@@ -537,11 +556,15 @@ export function PolesListPage() {
 
       <PermitFormModal
         open={permitModalOpen}
-        onOpenChange={setPermitModalOpen}
+        onOpenChange={(o) => {
+          setPermitModalOpen(o);
+          if (!o) setEditingPermit(null);
+        }}
         projectId={projectId}
         poles={poles}
-        isSubmitting={createPermitMutation.isPending}
-        onSubmit={(payload) => createPermitMutation.mutate(payload)}
+        editingPermit={editingPermit}
+        isSubmitting={savePermitMutation.isPending}
+        onSubmit={(payload, editId) => savePermitMutation.mutate({ payload, editId })}
       />
 
       <ConfirmDeleteOspDialog

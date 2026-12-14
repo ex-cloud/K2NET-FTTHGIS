@@ -67,7 +67,7 @@ export function PublicCoveragePage() {
       const json = (await res.json()) as FeasibilityResult;
       setResult(json);
       if (json.savedHomepassId) {
-        toast.success(t("common.saved_successfully"));
+        toast.success(t("inventory.homepass_created"));
       }
     } catch (err: unknown) {
       toast.error((err as Error)?.message || t("common.error_occurred"));

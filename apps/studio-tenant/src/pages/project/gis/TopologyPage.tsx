@@ -21,6 +21,88 @@ import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-cli
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { useTranslation } from "@k2net/i18n";
 
+function buildMultiFeaturePopupElement(
+  rendered: maplibregl.MapGeoJSONFeature[]
+): HTMLDivElement {
+  const uniqueFeatures = rendered.filter((feat, idx, arr) => {
+    const p = feat.properties || {};
+    const key = `${String(p.node_type || p.cable_type || "ASSET")}:${String(p.code || feat.id || idx)}`;
+    return (
+      arr.findIndex((other, oIdx) => {
+        const op = other.properties || {};
+        return `${String(op.node_type || op.cable_type || "ASSET")}:${String(op.code || other.id || oIdx)}` === key;
+      }) === idx
+    );
+  });
+
+  const popupEl = document.createElement("div");
+  popupEl.className = "min-w-[190px] max-h-[260px] overflow-y-auto space-y-2 text-[11px] font-sans text-foreground pr-1";
+
+  uniqueFeatures.forEach((f, idx) => {
+    const props = f.properties || {};
+    const type = String(props.node_type || props.cable_type || "Asset");
+    const code = String(props.code || f.id || "N/A");
+    const name = props.name ? String(props.name) : "";
+    const status = String(props.status || "ACTIVE");
+    const signalDb = props.signal_db != null && props.signal_db !== "" ? Number(props.signal_db) : null;
+
+    const card = document.createElement("div");
+    card.className = idx > 0 ? "space-y-1 border-t border-border pt-2" : "space-y-1";
+
+    const header = document.createElement("div");
+    header.className = "flex items-center justify-between gap-2";
+    const codeEl = document.createElement("div");
+    codeEl.className = "font-mono text-xs font-semibold text-foreground";
+    codeEl.textContent = code;
+    const typeBadge = document.createElement("span");
+    typeBadge.className = "font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground";
+    typeBadge.textContent = type;
+    header.appendChild(codeEl);
+    header.appendChild(typeBadge);
+    card.appendChild(header);
+
+    if (name) {
+      const nameEl = document.createElement("div");
+      nameEl.className = "text-[11px] font-medium text-muted-foreground truncate";
+      nameEl.textContent = name;
+      card.appendChild(nameEl);
+    }
+
+    const statusRow = document.createElement("div");
+    statusRow.className = "flex items-center justify-between gap-3 text-[10px]";
+    const stLabel = document.createElement("span");
+    stLabel.className = "text-muted-foreground";
+    stLabel.textContent = "Status";
+    const stVal = document.createElement("span");
+    stVal.className =
+      status.toUpperCase() === "ACTIVE" || status.toUpperCase() === "COVERED" || status.toUpperCase() === "LEAD"
+        ? "font-mono font-semibold text-primary"
+        : "font-mono font-semibold text-muted-foreground";
+    stVal.textContent = status;
+    statusRow.appendChild(stLabel);
+    statusRow.appendChild(stVal);
+    card.appendChild(statusRow);
+
+    if (signalDb !== null && Number.isFinite(signalDb)) {
+      const sigRow = document.createElement("div");
+      sigRow.className = "flex items-center justify-between gap-3 text-[10px]";
+      const sigLabel = document.createElement("span");
+      sigLabel.className = "text-muted-foreground";
+      sigLabel.textContent = "Signal";
+      const sigVal = document.createElement("span");
+      sigVal.className = "font-mono font-semibold text-foreground";
+      sigVal.textContent = `${signalDb.toFixed(2)} dBm`;
+      sigRow.appendChild(sigLabel);
+      sigRow.appendChild(sigVal);
+      card.appendChild(sigRow);
+    }
+
+    popupEl.appendChild(card);
+  });
+
+  return popupEl;
+}
+
 export function TopologyPage() {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
@@ -145,67 +227,25 @@ export function TopologyPage() {
         map.on("mouseleave", layerId, () => {
           map.getCanvas().style.cursor = "";
         });
-        map.on("click", layerId, (e) => {
-          if (!e.features || e.features.length === 0) return;
-          const f = e.features[0];
-          const props = f.properties || {};
-          const coordinates = e.lngLat;
+      });
 
-          if (popupRef.current) popupRef.current.remove();
+      // Unified multi-feature inspector so co-located assets (e.g. Pole + ODP + JC + Homepass) all show cleanly
+      map.on("click", (e) => {
+        const activeLayerIds = interactiveLayers.filter((id) => Boolean(map.getLayer(id)));
+        const rendered = map.queryRenderedFeatures(e.point, { layers: activeLayerIds });
+        if (!rendered || rendered.length === 0) return;
 
-          const type = String(props.node_type || props.cable_type || "Asset");
-          const code = String(props.code || f.id || "N/A");
-          const name = props.name ? String(props.name) : "";
-          const status = String(props.status || "ACTIVE");
+        if (popupRef.current) popupRef.current.remove();
+        const popupEl = buildMultiFeaturePopupElement(rendered);
 
-          // XSS-safe DOM construction with semantic Monochrome Enterprise theme tokens (FE-06)
-          const popupEl = document.createElement("div");
-          popupEl.className = "min-w-[160px] space-y-1.5 text-[11px] font-sans text-foreground";
-
-          const codeEl = document.createElement("div");
-          codeEl.className = "font-mono text-xs font-semibold text-foreground pr-4";
-          codeEl.textContent = code;
-          popupEl.appendChild(codeEl);
-
-          if (name) {
-            const nameEl = document.createElement("div");
-            nameEl.className = "text-[11px] font-medium text-muted-foreground truncate";
-            nameEl.textContent = name;
-            popupEl.appendChild(nameEl);
-          }
-
-          const addRow = (labelText: string, valueText: string, badgeClass?: string) => {
-            const row = document.createElement("div");
-            row.className = "flex items-center justify-between gap-3 border-t border-border/50 pt-1";
-            const labelSpan = document.createElement("span");
-            labelSpan.className = "text-muted-foreground";
-            labelSpan.textContent = labelText;
-            const valSpan = document.createElement("span");
-            valSpan.className = badgeClass || "font-medium text-foreground";
-            valSpan.textContent = valueText;
-            row.appendChild(labelSpan);
-            row.appendChild(valSpan);
-            popupEl.appendChild(row);
-          };
-
-          addRow("Type", type);
-          addRow(
-            "Status",
-            status,
-            status.toUpperCase() === "ACTIVE"
-              ? "font-mono text-[10px] font-semibold text-primary"
-              : "font-mono text-[10px] font-semibold text-muted-foreground"
-          );
-
-          popupRef.current = new maplibregl.Popup({
-            closeButton: true,
-            maxWidth: "260px",
-            className: "k2-map-popup",
-          })
-            .setLngLat(coordinates)
-            .setDOMContent(popupEl)
-            .addTo(map);
-        });
+        popupRef.current = new maplibregl.Popup({
+          closeButton: true,
+          maxWidth: "280px",
+          className: "k2-map-popup",
+        })
+          .setLngLat(e.lngLat)
+          .setDOMContent(popupEl)
+          .addTo(map);
       });
     });
 

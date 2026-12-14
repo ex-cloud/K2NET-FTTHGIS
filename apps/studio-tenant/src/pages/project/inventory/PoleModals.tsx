@@ -303,6 +303,7 @@ export function PermitFormModal({
   onOpenChange,
   projectId,
   poles,
+  editingPermit,
   isSubmitting,
   onSubmit,
 }: {
@@ -310,8 +311,9 @@ export function PermitFormModal({
   onOpenChange: (open: boolean) => void;
   projectId: string;
   poles: NetworkPoleRecord[];
+  editingPermit: UtilityPolePermitRecord | null;
   isSubmitting: boolean;
-  onSubmit: (payload: Record<string, unknown>) => void;
+  onSubmit: (payload: Record<string, unknown>, editId?: string) => void;
 }) {
   const { t } = useTranslation();
   const [permitNumber, setPermitNumber] = React.useState("");
@@ -325,6 +327,17 @@ export function PermitFormModal({
 
   React.useEffect(() => {
     if (!open) return;
+    if (editingPermit) {
+      setPermitNumber(editingPermit.permitNumber || "");
+      setUtilityProvider(editingPermit.utilityProvider || "PLN");
+      setPoleId(editingPermit.poleId || "NONE");
+      setPoleCount(String(editingPermit.poleCount ?? 1));
+      setMonthlyFee(String(editingPermit.monthlyFee ?? 0));
+      setIssuedDate(editingPermit.issuedDate || "");
+      setExpiryDate(editingPermit.expiryDate || "");
+      setDocumentUrl(editingPermit.documentUrl || "");
+      return;
+    }
     const today = new Date().toISOString().slice(0, 10);
     const nextYear = new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10);
     setPermitNumber("");
@@ -335,22 +348,25 @@ export function PermitFormModal({
     setIssuedDate(today);
     setExpiryDate(nextYear);
     setDocumentUrl("");
-  }, [open]);
+  }, [open, editingPermit]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!permitNumber.trim() || !expiryDate) return;
-    onSubmit({
-      projectId,
-      poleId: poleId !== "NONE" ? poleId : null,
-      permitNumber: permitNumber.trim().toUpperCase(),
-      utilityProvider,
-      poleCount: Number.parseInt(poleCount, 10) || 1,
-      monthlyFee: Number.parseFloat(monthlyFee) || 0,
-      issuedDate: issuedDate || undefined,
-      expiryDate,
-      documentUrl: documentUrl.trim() || undefined,
-    });
+    onSubmit(
+      {
+        projectId,
+        poleId: poleId !== "NONE" ? poleId : null,
+        permitNumber: permitNumber.trim().toUpperCase(),
+        utilityProvider,
+        poleCount: Number.parseInt(poleCount, 10) || 1,
+        monthlyFee: Number.parseFloat(monthlyFee) || 0,
+        issuedDate: issuedDate || undefined,
+        expiryDate,
+        documentUrl: documentUrl.trim() || undefined,
+      },
+      editingPermit?.id
+    );
   };
 
   return (
@@ -358,7 +374,9 @@ export function PermitFormModal({
       <DialogContent className="sm:max-w-md border-border bg-card">
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">{t("inventory.poles_add_permit_btn")}</DialogTitle>
+            <DialogTitle className="text-sm font-semibold">
+              {editingPermit ? t("common.edit") : t("inventory.poles_add_permit_btn")}
+            </DialogTitle>
             <DialogDescription className="text-xs">{t("inventory.poles_subtitle")}</DialogDescription>
           </DialogHeader>
 
