@@ -50,6 +50,9 @@ export interface MapState {
     OLT: boolean;
     ODC: boolean;
     ODP: boolean;
+    POLE: boolean;
+    CLOSURE: boolean;
+    HOMEPASS: boolean;
     CUSTOMER: boolean;
     CABLE: boolean;
   };
@@ -102,6 +105,9 @@ export const useMapStore = create<MapState>()(
         OLT: true,
         ODC: true,
         ODP: true,
+        POLE: true,
+        CLOSURE: true,
+        HOMEPASS: true,
         CUSTOMER: true,
         CABLE: true,
       },

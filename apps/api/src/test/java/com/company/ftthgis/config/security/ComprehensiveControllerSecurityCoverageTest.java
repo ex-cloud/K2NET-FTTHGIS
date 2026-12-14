@@ -53,6 +53,8 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "FileController.viewPublicFile",
             "TenantInvitationPublicController.validateInvitation",
             "TenantInvitationPublicController.acceptInvitation",
+            "PublicCoverageController.getPublicCoverageWidgetInfo",
+            "PublicCoverageController.checkPublicCoverage",
             
             // Impersonation Protocol Bridge (Dijaga oleh single-use short-lived exchange-token / X-Impersonation-Session-Id header)
             "ImpersonationController.exchange",

@@ -209,22 +209,36 @@ function resolveLifecycleStats(summary: SubscriptionSummary | null | undefined, 
   };
 }
 
+interface TenantEntitlementsResponse {
+  activeFeatures?: string[];
+  activePackages?: string[];
+}
+
+function buildActiveFeatureSet(entitlements: TenantEntitlementsResponse | null | undefined): Set<string> {
+  const set = new Set<string>();
+  for (const f of entitlements?.activeFeatures || []) {
+    if (f) set.add(f.toLowerCase());
+  }
+  for (const p of entitlements?.activePackages || []) {
+    if (p) set.add(p.toUpperCase());
+  }
+  return set;
+}
+
+function resolveMaxMemberLimit(summary: SubscriptionSummary | null | undefined, tier: NormalizedTier): number {
+  if (summary?.effectiveMaxMembers != null) return summary.effectiveMaxMembers;
+  if (summary?.maxMembers != null) return summary.maxMembers;
+  return TIER_MEMBER_LIMITS[tier] ?? 1;
+}
+
 export function useTenantSubscription() {
   const { planTier: infoTier, resolvedTenant } = useTenantInfo();
   const orgSlug = resolvedTenant?.slug || getCurrentOrgSlug() || "system";
 
-  const {
-    data: summary,
-    isLoading,
-    isError,
-    error,
-    refetch,
-  } = useQuery<SubscriptionSummary | null>({
+  const { data: summary, isLoading, isError, error, refetch } = useQuery<SubscriptionSummary | null>({
     queryKey: ["tenant-subscription-summary", orgSlug],
     queryFn: async () => {
-      if (!orgSlug || orgSlug === "system" || orgSlug === "ftth-realm") {
-        return null;
-      }
+      if (!orgSlug || orgSlug === "system" || orgSlug === "ftth-realm") return null;
       try {
         return await apiClient<SubscriptionSummary>(`/api/v1/organizations/${orgSlug}/subscription`);
       } catch (err) {
@@ -235,9 +249,18 @@ export function useTenantSubscription() {
     staleTime: 60 * 1000,
   });
 
+  const { data: entitlements } = useQuery<TenantEntitlementsResponse | null>({
+    queryKey: ["tenant-package-entitlements", orgSlug],
+    enabled: Boolean(orgSlug && orgSlug !== "ftth-realm"),
+    queryFn: () =>
+      apiClient<TenantEntitlementsResponse>("/api/v1/tenant/packages/entitlements").catch(() => null),
+    staleTime: 60 * 1000,
+  });
+
   const rawPlanString = resolveRawPlanString(summary, resolvedTenant?.planTier, infoTier);
   const tier = React.useMemo(() => parseTier(rawPlanString), [rawPlanString]);
-  const status = summary?.status || resolvedTenant?.status || (tier === "free" ? "TRIAL" : "ACTIVE");
+  const defaultStatus = tier === "free" ? "TRIAL" : "ACTIVE";
+  const status = summary?.status || resolvedTenant?.status || defaultStatus;
   const isTrialExpired = Boolean(summary?.isTrialExpired || status === "TRIAL_EXPIRED");
 
   const lifecycle = React.useMemo(
@@ -245,31 +268,40 @@ export function useTenantSubscription() {
     [summary, status, isTrialExpired]
   );
 
-  const {
-    maxProjects,
-    usedProjects,
-    projectPercentage,
-    canCreateProject,
-    maxArchivedProjects,
-    archivedProjects,
-    archivedPercentage,
-    canArchiveProject,
-  } = React.useMemo(
+  const projectLimits = React.useMemo(
     () => getProjectLimits(summary, tier, isTrialExpired, status),
     [summary, tier, isTrialExpired, status]
   );
 
-  const { maxOdps, usedOdps, odpPercentage } = React.useMemo(
-    () => getOdpLimits(summary, tier),
-    [summary, tier]
-  );
-
-  const { maxStorageGb, usedStorageGb, storagePercentage } = React.useMemo(
-    () => getStorageLimits(summary, tier),
-    [summary, tier]
-  );
-
+  const odpLimits = React.useMemo(() => getOdpLimits(summary, tier), [summary, tier]);
+  const storageLimits = React.useMemo(() => getStorageLimits(summary, tier), [summary, tier]);
   const features = React.useMemo(() => resolveFeatureGates(summary, tier), [summary, tier]);
+  const activeFeatureSet = React.useMemo(() => buildActiveFeatureSet(entitlements), [entitlements]);
+
+  const hasActiveFeature = React.useCallback(
+    (featureOrPkg: string): boolean => {
+      if (!featureOrPkg) return false;
+      return activeFeatureSet.has(featureOrPkg.toLowerCase()) || activeFeatureSet.has(featureOrPkg.toUpperCase());
+    },
+    [activeFeatureSet]
+  );
+
+  const flagGates = React.useMemo(
+    () => ({
+      canAccessHeatmap: features.canAccessHeatmap,
+      canAccessCadBuilder: features.canAccessCadBuilder,
+      canAccessOltPoller: features.canAccessOltPoller,
+      canAccessAiAssistant: features.canAccessAiAssistant,
+      canAccessCustomDomain: features.canAccessCustomDomain,
+      canAccessSso: summary?.hasSso ?? features.canAccessSso,
+      canAccessApi: summary?.hasApiAccess ?? features.canAccessApi,
+      canAccessRowPermits: hasActiveFeature("feature.compliance.pole_permits") || features.isEnterprise,
+      canAccessOtdrLocalizer: hasActiveFeature("feature.gis.ai_otdr_localizer") || features.isEnterprise,
+      canAccessCoverageWidget: hasActiveFeature("feature.sales.coverage_checker") || features.isProOrEnterprise,
+    }),
+    [features, hasActiveFeature, summary?.hasApiAccess, summary?.hasSso]
+  );
+
   const planName = React.useMemo(
     () => resolvePlanName(summary, resolvedTenant?.planTier, tier),
     [summary, resolvedTenant?.planTier, tier]
@@ -284,52 +316,15 @@ export function useTenantSubscription() {
     isOverQuota: Boolean(summary?.isOverQuota),
     isSoftLocked: Boolean(summary?.isSoftLocked),
     isTrialExpired,
-    isGracePeriodActive: lifecycle.isGracePeriodActive,
-    gracePeriodUntil: lifecycle.gracePeriodUntil,
-    graceDaysRemaining: lifecycle.graceDaysRemaining,
-    trialDaysRemaining: lifecycle.trialDaysRemaining,
-    isBoosterActive: lifecycle.isBoosterActive,
-    boosterDaysRemaining: lifecycle.boosterDaysRemaining,
-
-    // Recommended upgrade tier based on current tier & limits
+    ...lifecycle,
     recommendedUpgradeTier: getRecommendedUpgradeTier(tier),
-
-    // Project limits (Active & Archived)
-    usedProjects,
-    maxProjects,
-    projectPercentage,
-    canCreateProject,
-    archivedProjects,
-    maxArchivedProjects,
-    archivedPercentage,
-    canArchiveProject,
-
-    // Workspace Member seat quota (from backend DB SubscriptionSummary)
-    maxMembers:
-      summary?.effectiveMaxMembers ??
-      summary?.maxMembers ??
-      TIER_MEMBER_LIMITS[tier] ??
-      1,
-
-    // ODP limits
-    usedOdps,
-    maxOdps,
-    odpPercentage,
-
-    // Storage limits
-    usedStorageGb,
-    maxStorageGb,
-    storagePercentage,
-
-    // Feature gates
-    canAccessHeatmap: features.canAccessHeatmap,
-    canAccessCadBuilder: features.canAccessCadBuilder,
-    canAccessOltPoller: features.canAccessOltPoller,
-    canAccessAiAssistant: features.canAccessAiAssistant,
-    canAccessCustomDomain: features.canAccessCustomDomain,
-    canAccessSso: features.canAccessSso,
-    canAccessApi: features.canAccessApi,
-
+    ...projectLimits,
+    maxMembers: resolveMaxMemberLimit(summary, tier),
+    ...odpLimits,
+    ...storageLimits,
+    activeFeatures: entitlements?.activeFeatures || [],
+    hasActiveFeature,
+    ...flagGates,
     isLoading,
     isError,
     error,

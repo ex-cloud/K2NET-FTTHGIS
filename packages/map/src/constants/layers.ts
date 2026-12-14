@@ -10,6 +10,8 @@ export const MAP_COLORS = {
   oltPop: "#6366f1",           // Indigo
   customerOnt: "#ec4899",      // Pink
   pole: "#71717a",             // Zinc
+  jointClosure: "#f97316",     // Orange
+  homepass: "#22c55e",         // Green
   signalGood: "#10b981",       // >= -24 dBm (Emerald)
   signalWarning: "#f59e0b",    // -24 to -27 dBm (Amber)
   signalCritical: "#ef4444",   // < -27 dBm (Red)
@@ -21,6 +23,9 @@ export const FTTH_VECTOR_LAYERS: {
   olt: LayerSpecification;
   odc: LayerSpecification;
   odp: LayerSpecification;
+  pole: LayerSpecification;
+  closure: LayerSpecification;
+  homepass: LayerSpecification;
   customer: LayerSpecification;
   backbone: LayerSpecification;
   distribution: LayerSpecification;
@@ -140,6 +145,72 @@ export const FTTH_VECTOR_LAYERS: {
         18, 9
       ],
       "circle-stroke-width": 1.5,
+      "circle-stroke-color": "#ffffff",
+    },
+  },
+
+  // Utility Poles & Manholes
+  pole: {
+    id: "ftth-nodes-pole",
+    type: "circle",
+    source: "martin-mvt",
+    "source-layer": "nodes",
+    filter: ["==", ["get", "node_type"], "POLE"],
+    paint: {
+      "circle-color": MAP_COLORS.pole,
+      "circle-radius": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        12, 2,
+        15, 4,
+        18, 7
+      ],
+      "circle-stroke-width": 1,
+      "circle-stroke-color": "#ffffff",
+    },
+  },
+
+  // Joint Closures / Splice Boxes
+  closure: {
+    id: "ftth-nodes-closure",
+    type: "circle",
+    source: "martin-mvt",
+    "source-layer": "nodes",
+    filter: ["==", ["get", "node_type"], "CLOSURE"],
+    paint: {
+      "circle-color": MAP_COLORS.jointClosure,
+      "circle-radius": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        12, 3,
+        15, 5,
+        18, 8.5
+      ],
+      "circle-stroke-width": 1.5,
+      "circle-stroke-color": "#ffffff",
+    },
+  },
+
+  // Homepasses / Premises Coverage Points
+  homepass: {
+    id: "ftth-nodes-homepass",
+    type: "circle",
+    source: "martin-mvt",
+    "source-layer": "nodes",
+    filter: ["==", ["get", "node_type"], "HOMEPASS"],
+    paint: {
+      "circle-color": MAP_COLORS.homepass,
+      "circle-radius": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        13, 2,
+        16, 4,
+        18, 7
+      ],
+      "circle-stroke-width": 1,
       "circle-stroke-color": "#ffffff",
     },
   },

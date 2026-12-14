@@ -21,4 +21,8 @@ public interface FiberSpliceRepository extends JpaRepository<FiberSplice, UUID> 
            "WHERE s.fromCore.fromNodeId = :nodeId OR s.fromCore.toNodeId = :nodeId " +
            "OR s.toCore.fromNodeId = :nodeId OR s.toCore.toNodeId = :nodeId")
     List<FiberSplice> findByNodeId(UUID nodeId);
+
+    List<FiberSplice> findByJointClosureIdOrderByCreatedAtDesc(UUID jointClosureId);
+
+    long countByJointClosureId(UUID jointClosureId);
 }

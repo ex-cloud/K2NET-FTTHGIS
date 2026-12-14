@@ -368,5 +368,6 @@
   "trash_badge_node": "Network Node",
   "trash_badge_edge": "Fiber Cable",
   "trash_badge_document": "Vault Document",
-  "trash_badge_asset": "Asset"
+  "trash_badge_asset": "Asset",
+  "notes": "Notes"
 }

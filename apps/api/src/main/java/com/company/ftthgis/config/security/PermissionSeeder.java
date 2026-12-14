@@ -76,6 +76,7 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("map.view",      "View Network Map",                   "map",      SCOPE_TENANT),
             new PermissionData("map.edit",      "Edit Map Layers",                    "map",      SCOPE_TENANT),
             new PermissionData("coverage.view", "View Coverage Map",                  "coverage", SCOPE_TENANT),
+            new PermissionData("sales.feasibility.check", "Check Coverage Feasibility & Issue PSB Survey", "coverage", SCOPE_TENANT),
             new PermissionData("zones.view",    "View Project Coverage Zones",        "coverage", SCOPE_TENANT),
             new PermissionData("zones.create",  "Create Project Zone",                "coverage", SCOPE_TENANT),
             new PermissionData("zones.edit",    "Edit Project Zone",                  "coverage", SCOPE_TENANT),
@@ -90,6 +91,8 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("network.manage.all-projects", "Manage Cross-Project Network Assets", "network", SCOPE_TENANT),
             new PermissionData("network.nodes",               "Manage Network Nodes (ODC/ODP)",      "network", SCOPE_TENANT),
             new PermissionData("network.pop.manage",          "Manage POP Sites & OLT PON Ports",    "network", SCOPE_TENANT),
+            new PermissionData("network.osp.manage",          "Manage OSP Poles, Closures & Homepasses", "network", SCOPE_TENANT),
+            new PermissionData("network.otdr.analyze",        "Run OTDR Fault Trace & Splicing Matrix", "network", SCOPE_TENANT),
             new PermissionData("network.audit",               "Audit Network Changes",               "network", SCOPE_TENANT),
 
             // inventory — stock & asset tracking
@@ -295,13 +298,13 @@ public class PermissionSeeder implements CommandLineRunner {
         // 4. Sync 4 Core Locked Tenant Template Roles (Strictly locked to TENANT scope! — ADR-0017)
         syncSystemRole("admin", allPermissionsInDb, "TENANT_ALL");
         syncSystemRole("noc", allPermissionsInDb,
-            "dashboard.view", "projects.view", "map.view", "map.edit", "zones.view", "coverage.view",
-            "network.view", "network.monitor", "network.manage", "network.nodes", "network.pop.manage", "network.audit",
+            "dashboard.view", "projects.view", "map.view", "map.edit", "zones.view", "coverage.view", "sales.feasibility.check",
+            "network.view", "network.monitor", "network.manage", "network.nodes", "network.pop.manage", "network.osp.manage", "network.otdr.analyze", "network.audit",
             "inventory.view", "inventory.edit",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
             "customer.view", "report.view");
         syncSystemRole("technician", allPermissionsInDb,
-            "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view",
+            "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "inventory.view",
             "ticket.view", "ticket.update", "task.update");
         // Viewer is strictly a read-only operational GIS & project observer — NEVER granted org/billing/security/team/audit permissions

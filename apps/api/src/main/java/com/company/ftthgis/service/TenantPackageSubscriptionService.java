@@ -529,7 +529,9 @@ public class TenantPackageSubscriptionService {
     }
 
     /**
-     * Memeriksa apakah suatu organisasi memiliki fitur aktif tertentu dari paket add-on dengan Redis Caching.
+     * Memeriksa apakah suatu organisasi memiliki fitur aktif tertentu dari paket add-on,
+     * bawaan tier subscription plan ({@code included_in_tiers}), atau Platform Root Org (ops.kdua.net)
+     * dengan Redis Caching.
      * Evaluasi mencocokkan featureKey paket (misal 'feature.telemetry.olt_poller') atau package code (misal 'PKG_OLT_POLLER').
      */
     public boolean hasActiveFeature(UUID orgId, String featureKey) {
@@ -537,38 +539,82 @@ public class TenantPackageSubscriptionService {
 
         String cacheKey = REDIS_KEY_PREFIX + "features:" + orgId;
         try {
-            Object cached = redisTemplate.opsForValue().get(cacheKey);
-            if (cached instanceof Set<?> set) {
-                return set.contains(featureKey.toLowerCase()) || set.contains(featureKey.toUpperCase());
+            if (redisTemplate != null) {
+                Object cached = redisTemplate.opsForValue().get(cacheKey);
+                if (cached instanceof Set<?> set) {
+                    return set.contains(featureKey.toLowerCase()) || set.contains(featureKey.toUpperCase());
+                }
             }
         } catch (Exception e) {
             log.warn("Redis lookup failed for key '{}': {}", cacheKey, e.getMessage());
         }
 
-        // Cache miss -> Query DB
-        LocalDateTime now = LocalDateTime.now();
-        List<TenantPackageSubscription> activeSubs = subscriptionRepository
-                .findActiveSubscriptionsByOrganizationId(orgId, now);
-
-        Set<String> activeKeys = new HashSet<>();
-        for (TenantPackageSubscription sub : activeSubs) {
-            PlatformPackage pkg = sub.getPlatformPackage();
-            if (pkg.getCode() != null) {
-                activeKeys.add(pkg.getCode().toUpperCase());
-            }
-            if (pkg.getFeatureKey() != null && !pkg.getFeatureKey().isBlank()) {
-                activeKeys.add(pkg.getFeatureKey().toLowerCase());
-                activeKeys.add(pkg.getFeatureKey().toUpperCase());
-            }
-        }
+        Set<String> activeKeys = resolveEffectiveActiveFeatureKeys(orgId);
 
         try {
-            redisTemplate.opsForValue().set(cacheKey, activeKeys, CACHE_TTL_HOURS, TimeUnit.HOURS);
+            if (redisTemplate != null) {
+                redisTemplate.opsForValue().set(cacheKey, activeKeys, CACHE_TTL_HOURS, TimeUnit.HOURS);
+            }
         } catch (Exception e) {
             log.warn("Failed caching features for key '{}': {}", cacheKey, e.getMessage());
         }
 
         return activeKeys.contains(featureKey.toLowerCase()) || activeKeys.contains(featureKey.toUpperCase());
+    }
+
+    private Set<String> resolveEffectiveActiveFeatureKeys(UUID orgId) {
+        Set<String> activeKeys = new HashSet<>();
+        LocalDateTime now = LocalDateTime.now();
+
+        List<TenantPackageSubscription> activeSubs = subscriptionRepository != null
+                ? subscriptionRepository.findActiveSubscriptionsByOrganizationId(orgId, now)
+                : Collections.emptyList();
+        for (TenantPackageSubscription sub : activeSubs) {
+            addPackageKeys(activeKeys, sub.getPlatformPackage());
+        }
+
+        // Evaluate included_in_tiers JSONB from platform_packages and platform root status (ADR-0038)
+        if (organizationRepository != null && packageRepository != null) {
+            organizationRepository.findById(orgId).ifPresent(org -> {
+                boolean isRoot = org.isPlatformRootOrg() || "system".equalsIgnoreCase(org.getSlug());
+                String planTier = (org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getName() != null)
+                        ? org.getSubscriptionPlan().getName().toUpperCase(Locale.ROOT)
+                        : "FREE";
+
+                for (PlatformPackage pkg : packageRepository.findAll()) {
+                    if (isRoot) {
+                        addPackageKeys(activeKeys, pkg);
+                        continue;
+                    }
+                    List<String> includedTiers = parseIncludedTiers(pkg.getIncludedInTiers());
+                    if (includedTiers.stream().anyMatch(t -> t != null && t.equalsIgnoreCase(planTier))) {
+                        addPackageKeys(activeKeys, pkg);
+                    }
+                }
+            });
+        }
+        return activeKeys;
+    }
+
+    private void addPackageKeys(Set<String> activeKeys, PlatformPackage pkg) {
+        if (pkg == null) return;
+        if (pkg.getCode() != null && !pkg.getCode().isBlank()) {
+            activeKeys.add(pkg.getCode().toUpperCase(Locale.ROOT));
+        }
+        if (pkg.getFeatureKey() != null && !pkg.getFeatureKey().isBlank()) {
+            activeKeys.add(pkg.getFeatureKey().toLowerCase(Locale.ROOT));
+            activeKeys.add(pkg.getFeatureKey().toUpperCase(Locale.ROOT));
+        }
+    }
+
+    private List<String> parseIncludedTiers(String json) {
+        if (json == null || json.isBlank()) return Collections.emptyList();
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            return mapper.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {});
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
     }
 
     /**
@@ -583,16 +629,35 @@ public class TenantPackageSubscriptionService {
         List<TenantPackageSubscription> activeSubs = subscriptionRepository
                 .findActiveSubscriptionsByOrganizationId(orgId, now);
 
-        List<String> activePackages = activeSubs.stream()
-                .map(s -> s.getPlatformPackage().getCode())
-                .distinct()
-                .collect(Collectors.toList());
+        Set<String> packageCodeSet = new LinkedHashSet<>();
+        Set<String> featureKeySet = new LinkedHashSet<>();
 
-        List<String> activeFeatures = activeSubs.stream()
-                .map(s -> s.getPlatformPackage().getFeatureKey())
-                .filter(fk -> fk != null && !fk.isBlank())
-                .distinct()
-                .collect(Collectors.toList());
+        for (TenantPackageSubscription s : activeSubs) {
+            if (s.getPlatformPackage() != null) {
+                if (s.getPlatformPackage().getCode() != null) packageCodeSet.add(s.getPlatformPackage().getCode());
+                if (s.getPlatformPackage().getFeatureKey() != null && !s.getPlatformPackage().getFeatureKey().isBlank()) {
+                    featureKeySet.add(s.getPlatformPackage().getFeatureKey());
+                }
+            }
+        }
+
+        boolean isRoot = org.isPlatformRootOrg() || "system".equalsIgnoreCase(org.getSlug());
+        String planTier = (org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getName() != null)
+                ? org.getSubscriptionPlan().getName().toUpperCase(Locale.ROOT)
+                : "FREE";
+        for (PlatformPackage pkg : packageRepository.findAll()) {
+            boolean unlockedByPlan = isRoot || parseIncludedTiers(pkg.getIncludedInTiers()).stream()
+                    .anyMatch(t -> t != null && t.equalsIgnoreCase(planTier));
+            if (unlockedByPlan) {
+                if (pkg.getCode() != null) packageCodeSet.add(pkg.getCode());
+                if (pkg.getFeatureKey() != null && !pkg.getFeatureKey().isBlank()) {
+                    featureKeySet.add(pkg.getFeatureKey());
+                }
+            }
+        }
+
+        List<String> activePackages = new ArrayList<>(packageCodeSet);
+        List<String> activeFeatures = new ArrayList<>(featureKeySet);
 
         Map<String, Integer> quotaDeltas = projectQuotaService.getActiveQuotaDeltas(orgId);
         Map<String, Object> quotaSummary = projectQuotaService.getQuotaSummary(org);

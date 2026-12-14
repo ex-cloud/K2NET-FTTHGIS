@@ -22,6 +22,12 @@ public class BOQService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.network.repository.NetworkPopRepository popRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.NetworkPoleRepository poleRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.JointClosureRepository closureRepository;
+
     public List<MaterialPrice> getAllMaterialPrices() {
         return priceRepository.findAll();
     }
@@ -44,6 +50,14 @@ public class BOQService {
             long popCount = popRepository.count((root, q, cb) -> cb.equal(root.get("project").get("id"), projectId));
             nodeCounts.put("POP", popCount);
         }
+        if (poleRepository != null) {
+            long poleCount = poleRepository.countByProjectId(projectId);
+            nodeCounts.put("Pole", poleCount);
+        }
+        if (closureRepository != null) {
+            long closureCount = closureRepository.countByProjectId(projectId);
+            nodeCounts.put("Joint Closure", closureCount);
+        }
 
         // 3. Match with Prices
         List<Map<String, Object>> lineItems = new ArrayList<>();
@@ -65,7 +79,8 @@ public class BOQService {
                     .orElse(MaterialPrice.builder().price(500000.0).unit("UNIT").build());
             
             double itemTotal = entry.getValue() * price.getPrice();
-            lineItems.add(createItem("DEV-" + entry.getKey() + "-STD", entry.getKey() + " Device", "HARDWARE", entry.getValue().doubleValue(), price.getUnit(), price.getPrice(), itemTotal));
+            String codeSlug = entry.getKey().toUpperCase(Locale.ROOT).replace(' ', '_');
+            lineItems.add(createItem("DEV-" + codeSlug + "-STD", entry.getKey() + " Device", "HARDWARE", entry.getValue().doubleValue(), price.getUnit(), price.getPrice(), itemTotal));
             grandTotal += itemTotal;
         }
 
@@ -75,6 +90,8 @@ public class BOQService {
         metadata.put("totalOdp", nodeCounts.getOrDefault("ODP", 0L));
         metadata.put("totalOlt", nodeCounts.getOrDefault("OLT", 0L));
         metadata.put("totalPop", nodeCounts.getOrDefault("POP", 0L));
+        metadata.put("totalPoles", nodeCounts.getOrDefault("Pole", 0L));
+        metadata.put("totalClosures", nodeCounts.getOrDefault("Joint Closure", 0L));
 
         Map<String, Object> result = new HashMap<>();
         result.put("projectId", projectId);

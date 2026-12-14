@@ -221,6 +221,8 @@ public class ProjectQuotaService {
         summary.put("effectiveMaxPops", maxPops);
         summary.put("usedPops", usedPops);
         summary.put("effectiveMaxRadiusNas", maxRadiusNas);
+        summary.put("effectiveMaxHomepasses", getEffectiveMaxHomepasses(org));
+        summary.put("usedHomepasses", getUsedHomepasses(org.getId()));
         summary.put("effectiveMaxStorageGb", maxStorageGb);
         summary.put("packageBoosterStorageGb", boosterStorageGb);
         return summary;
@@ -587,6 +589,40 @@ public class ProjectQuotaService {
                 : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 35
                 : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 10 : 3);
         return getConfigInt(org, "max_members", fallbackByTier);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.HomepassRepository homepassRepository;
+
+    public int getEffectiveMaxHomepasses(Organization org) {
+        if (org == null) return 0;
+        int maxCust = getEffectiveMaxCustomers(org);
+        int defaultFairUse = maxCust > 0 ? maxCust * 5 : 2500;
+        return getConfigInt(org, "max_homepasses", defaultFairUse);
+    }
+
+    public long getUsedHomepasses(UUID orgId) {
+        if (orgId == null || homepassRepository == null) return 0;
+        return homepassRepository.countByOrganizationId(orgId);
+    }
+
+    @Transactional
+    public void assertCanCreateHomepass(Organization org) {
+        if (org == null) return;
+        lockOrganizationForQuota(org);
+        int effectiveMax = getEffectiveMaxHomepasses(org);
+        long currentUsed = getUsedHomepasses(org.getId());
+        if (currentUsed >= effectiveMax) {
+            log.warn("🚫 Homepass Quota Exceeded: Org {} reached fair-use limit ({}/{})",
+                    org.getName(), currentUsed, effectiveMax);
+            throw new QuotaExceededException(
+                    "HOMEPASS_QUOTA_EXCEEDED",
+                    "Homepass fair-use quota exceeded: Your plan allows up to " + effectiveMax +
+                            " homepass premises (5x effective subscriber quota, currently " + currentUsed + "/" + effectiveMax + ").",
+                    (int) currentUsed,
+                    effectiveMax
+            );
+        }
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)

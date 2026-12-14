@@ -10,6 +10,8 @@ public class FiberSpliceDto {
     private UUID toCoreId;
     private UUID fromPortId;
     private UUID toPortId;
+    private UUID jointClosureId;
+    private String jointClosureCode;
     private String spliceType;  // FUSION, MECHANICAL, CONNECTOR
     private Double lossDb;
     private String notes;

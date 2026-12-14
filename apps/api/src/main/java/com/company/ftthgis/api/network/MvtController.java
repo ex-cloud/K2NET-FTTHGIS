@@ -83,23 +83,38 @@ public class MvtController {
 
         String nodeScopeClause;
         String popScopeClause;
+        String poleScopeClause;
+        String closureScopeClause;
+        String homepassScopeClause;
         String edgeScopeClause;
         if (hasProject && hasOrg) {
-            nodeScopeClause = "      AND n.project_id = ?4 AND n.organization_id = ?5\n";
-            popScopeClause  = "      AND p.project_id = ?4 AND p.organization_id = ?5\n";
-            edgeScopeClause = "      AND e.project_id = ?4 AND e.organization_id = ?5\n";
+            nodeScopeClause     = "      AND n.project_id = ?4 AND n.organization_id = ?5\n";
+            popScopeClause      = "      AND p.project_id = ?4 AND p.organization_id = ?5\n";
+            poleScopeClause     = "      AND pl.project_id = ?4 AND pl.organization_id = ?5\n";
+            closureScopeClause  = "      AND jc.project_id = ?4 AND jc.organization_id = ?5\n";
+            homepassScopeClause = "      AND hp.project_id = ?4 AND hp.organization_id = ?5\n";
+            edgeScopeClause     = "      AND e.project_id = ?4 AND e.organization_id = ?5\n";
         } else if (hasProject) {
-            nodeScopeClause = "      AND n.project_id = ?4\n";
-            popScopeClause  = "      AND p.project_id = ?4\n";
-            edgeScopeClause = "      AND e.project_id = ?4\n";
+            nodeScopeClause     = "      AND n.project_id = ?4\n";
+            popScopeClause      = "      AND p.project_id = ?4\n";
+            poleScopeClause     = "      AND pl.project_id = ?4\n";
+            closureScopeClause  = "      AND jc.project_id = ?4\n";
+            homepassScopeClause = "      AND hp.project_id = ?4\n";
+            edgeScopeClause     = "      AND e.project_id = ?4\n";
         } else if (hasOrg) {
-            nodeScopeClause = "      AND n.organization_id = ?4\n";
-            popScopeClause  = "      AND p.organization_id = ?4\n";
-            edgeScopeClause = "      AND e.organization_id = ?4\n";
+            nodeScopeClause     = "      AND n.organization_id = ?4\n";
+            popScopeClause      = "      AND p.organization_id = ?4\n";
+            poleScopeClause     = "      AND pl.organization_id = ?4\n";
+            closureScopeClause  = "      AND jc.organization_id = ?4\n";
+            homepassScopeClause = "      AND hp.organization_id = ?4\n";
+            edgeScopeClause     = "      AND e.organization_id = ?4\n";
         } else {
-            nodeScopeClause = "";
-            popScopeClause  = "";
-            edgeScopeClause = "";
+            nodeScopeClause     = "";
+            popScopeClause      = "";
+            poleScopeClause     = "";
+            closureScopeClause  = "";
+            homepassScopeClause = "";
+            edgeScopeClause     = "";
         }
 
         StringBuilder sqlBuilder = new StringBuilder();
@@ -125,6 +140,33 @@ public class MvtController {
         sqlBuilder.append(popScopeClause);
         sqlBuilder.append("          AND p.geom && bounds.bbox_geom\n");
         sqlBuilder.append("          AND ST_Intersects(p.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("        UNION ALL\n");
+        sqlBuilder.append("        SELECT ST_AsMvtGeom(ST_Transform(pl.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("               pl.id, 'POLE'::varchar AS node_type, pl.status, 'UP'::varchar AS health_status, NULL::double precision AS signal_db, 1 AS point_count, pl.code\n");
+        sqlBuilder.append("        FROM network_poles pl, bounds\n");
+        sqlBuilder.append("        WHERE pl.deleted_at IS NULL\n");
+        sqlBuilder.append("          AND pl.geom IS NOT NULL\n");
+        sqlBuilder.append(poleScopeClause);
+        sqlBuilder.append("          AND pl.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("          AND ST_Intersects(pl.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("        UNION ALL\n");
+        sqlBuilder.append("        SELECT ST_AsMvtGeom(ST_Transform(jc.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("               jc.id, 'CLOSURE'::varchar AS node_type, jc.status, 'UP'::varchar AS health_status, NULL::double precision AS signal_db, 1 AS point_count, jc.code\n");
+        sqlBuilder.append("        FROM joint_closures jc, bounds\n");
+        sqlBuilder.append("        WHERE jc.deleted_at IS NULL\n");
+        sqlBuilder.append("          AND jc.geom IS NOT NULL\n");
+        sqlBuilder.append(closureScopeClause);
+        sqlBuilder.append("          AND jc.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("          AND ST_Intersects(jc.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("        UNION ALL\n");
+        sqlBuilder.append("        SELECT ST_AsMvtGeom(ST_Transform(hp.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("               hp.id, 'HOMEPASS'::varchar AS node_type, hp.status, 'UP'::varchar AS health_status, hp.estimated_rx_dbm AS signal_db, 1 AS point_count, hp.code\n");
+        sqlBuilder.append("        FROM homepasses hp, bounds\n");
+        sqlBuilder.append("        WHERE hp.deleted_at IS NULL\n");
+        sqlBuilder.append("          AND hp.geom IS NOT NULL\n");
+        sqlBuilder.append(homepassScopeClause);
+        sqlBuilder.append("          AND hp.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("          AND ST_Intersects(hp.geom, bounds.bbox_geom)\n");
         sqlBuilder.append("    ) combined_nodes\n");
         sqlBuilder.append("    LIMIT ").append(MAX_FEATURES_PER_TILE_LAYER).append("\n");
         sqlBuilder.append("),\n");

@@ -30,14 +30,20 @@ public class SpliceController {
         return ResponseEntity.ok(spliceService.getSplicesByPortId(portId));
     }
 
+    @GetMapping("/by-closure/{closureId}")
+    @PreAuthorize("@spatialSecurityEvaluator.canAccessClosure(#closureId, 'network.view')")
+    public ResponseEntity<List<FiberSpliceDto>> getSplicesByClosure(@PathVariable UUID closureId) {
+        return ResponseEntity.ok(spliceService.getSplicesByClosureId(closureId));
+    }
+
     @PostMapping
-    @PreAuthorize("hasAuthority('network.manage')")
+    @PreAuthorize("hasAuthority('network.manage') or hasAuthority('network.otdr.analyze')")
     public ResponseEntity<FiberSpliceDto> createSplice(@RequestBody FiberSpliceDto dto) {
         return ResponseEntity.ok(spliceService.createSplice(dto));
     }
 
     @DeleteMapping("/{spliceId}")
-    @PreAuthorize("hasAuthority('network.manage')")
+    @PreAuthorize("hasAuthority('network.manage') or hasAuthority('network.otdr.analyze')")
     public ResponseEntity<Void> deleteSplice(@PathVariable UUID spliceId) {
         spliceService.deleteSplice(spliceId);
         return ResponseEntity.noContent().build();

@@ -100,6 +100,15 @@ export function TopologyPage() {
       if (!map.getLayer(FTTH_VECTOR_LAYERS.cables.id)) {
         map.addLayer(FTTH_VECTOR_LAYERS.cables);
       }
+      if (!map.getLayer(FTTH_VECTOR_LAYERS.pole.id)) {
+        map.addLayer(FTTH_VECTOR_LAYERS.pole);
+      }
+      if (!map.getLayer(FTTH_VECTOR_LAYERS.closure.id)) {
+        map.addLayer(FTTH_VECTOR_LAYERS.closure);
+      }
+      if (!map.getLayer(FTTH_VECTOR_LAYERS.homepass.id)) {
+        map.addLayer(FTTH_VECTOR_LAYERS.homepass);
+      }
       if (!map.getLayer(FTTH_VECTOR_LAYERS.customer.id)) {
         map.addLayer(FTTH_VECTOR_LAYERS.customer);
       }
@@ -122,6 +131,9 @@ export function TopologyPage() {
         FTTH_VECTOR_LAYERS.olt.id,
         FTTH_VECTOR_LAYERS.odc.id,
         FTTH_VECTOR_LAYERS.odp.id,
+        FTTH_VECTOR_LAYERS.closure.id,
+        FTTH_VECTOR_LAYERS.pole.id,
+        FTTH_VECTOR_LAYERS.homepass.id,
         FTTH_VECTOR_LAYERS.customer.id,
         FTTH_VECTOR_LAYERS.cables.id,
       ];
@@ -227,6 +239,9 @@ export function TopologyPage() {
     toggle(FTTH_VECTOR_LAYERS.olt.id, layerVisibility.OLT);
     toggle(FTTH_VECTOR_LAYERS.odc.id, layerVisibility.ODC);
     toggle(FTTH_VECTOR_LAYERS.odp.id, layerVisibility.ODP);
+    toggle(FTTH_VECTOR_LAYERS.pole.id, layerVisibility.POLE ?? true);
+    toggle(FTTH_VECTOR_LAYERS.closure.id, layerVisibility.CLOSURE ?? true);
+    toggle(FTTH_VECTOR_LAYERS.homepass.id, layerVisibility.HOMEPASS ?? true);
     toggle(FTTH_VECTOR_LAYERS.customer.id, layerVisibility.CUSTOMER);
   }, [layerVisibility]);
 
@@ -330,6 +345,39 @@ export function TopologyPage() {
                 <span className="text-foreground font-medium">{t("gis.layer_cables")}</span>
               </div>
               {layerVisibility.CABLE ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+
+            <div
+              onClick={() => setLayerVisibility("POLE", !(layerVisibility.POLE ?? true))}
+              className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: MAP_COLORS.pole }} />
+                <span className="text-foreground font-medium">{t("gis.layer_poles")}</span>
+              </div>
+              {(layerVisibility.POLE ?? true) ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+
+            <div
+              onClick={() => setLayerVisibility("CLOSURE", !(layerVisibility.CLOSURE ?? true))}
+              className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: MAP_COLORS.jointClosure }} />
+                <span className="text-foreground font-medium">{t("gis.layer_closures")}</span>
+              </div>
+              {(layerVisibility.CLOSURE ?? true) ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+
+            <div
+              onClick={() => setLayerVisibility("HOMEPASS", !(layerVisibility.HOMEPASS ?? true))}
+              className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: MAP_COLORS.homepass }} />
+                <span className="text-foreground font-medium">{t("gis.layer_homepasses")}</span>
+              </div>
+              {(layerVisibility.HOMEPASS ?? true) ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
             </div>
 
             <div

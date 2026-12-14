@@ -42,6 +42,21 @@ public class SpatialSecurityEvaluator {
     private com.company.ftthgis.domain.network.repository.NetworkPopRepository networkPopRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.NetworkPoleRepository networkPoleRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.UtilityPolePermitRepository utilityPolePermitRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.JointClosureRepository jointClosureRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.OtdrFaultTraceRepository otdrFaultTraceRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.HomepassRepository homepassRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.tenant.repository.OrganizationConfigRepository organizationConfigRepository;
 
     /**
@@ -135,6 +150,61 @@ public class SpatialSecurityEvaluator {
             return isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication());
         }
         return hasProjectPermission(pop.getProject().getId(), permissionCode);
+    }
+
+    public boolean canAccessPole(UUID poleId, String permissionCode) {
+        if (poleId == null || permissionCode == null || permissionCode.isBlank() || networkPoleRepository == null) {
+            return false;
+        }
+        return networkPoleRepository.findById(poleId)
+                .map(p -> p.getProject() != null
+                        ? hasProjectPermission(p.getProject().getId(), permissionCode)
+                        : isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication()))
+                .orElse(false);
+    }
+
+    public boolean canAccessPermit(UUID permitId, String permissionCode) {
+        if (permitId == null || permissionCode == null || permissionCode.isBlank() || utilityPolePermitRepository == null) {
+            return false;
+        }
+        return utilityPolePermitRepository.findById(permitId)
+                .map(p -> p.getProject() != null
+                        ? hasProjectPermission(p.getProject().getId(), permissionCode)
+                        : isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication()))
+                .orElse(false);
+    }
+
+    public boolean canAccessClosure(UUID closureId, String permissionCode) {
+        if (closureId == null || permissionCode == null || permissionCode.isBlank() || jointClosureRepository == null) {
+            return false;
+        }
+        return jointClosureRepository.findById(closureId)
+                .map(jc -> jc.getProject() != null
+                        ? hasProjectPermission(jc.getProject().getId(), permissionCode)
+                        : isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication()))
+                .orElse(false);
+    }
+
+    public boolean canAccessOtdrTrace(UUID traceId, String permissionCode) {
+        if (traceId == null || permissionCode == null || permissionCode.isBlank() || otdrFaultTraceRepository == null) {
+            return false;
+        }
+        return otdrFaultTraceRepository.findById(traceId)
+                .map(t -> t.getProject() != null
+                        ? hasProjectPermission(t.getProject().getId(), permissionCode)
+                        : isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication()))
+                .orElse(false);
+    }
+
+    public boolean canAccessHomepass(UUID homepassId, String permissionCode) {
+        if (homepassId == null || permissionCode == null || permissionCode.isBlank() || homepassRepository == null) {
+            return false;
+        }
+        return homepassRepository.findById(homepassId)
+                .map(h -> h.getProject() != null
+                        ? hasProjectPermission(h.getProject().getId(), permissionCode)
+                        : isPlatformSuperAdmin(SecurityContextHolder.getContext().getAuthentication()))
+                .orElse(false);
     }
 
     private boolean isStrictProjectIsolationEnabled(UUID projectId) {

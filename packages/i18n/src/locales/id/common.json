@@ -368,5 +368,6 @@
   "trash_badge_node": "Node Jaringan",
   "trash_badge_edge": "Kabel Fiber",
   "trash_badge_document": "Dokumen Vault",
-  "trash_badge_asset": "Aset"
+  "trash_badge_asset": "Aset",
+  "notes": "Catatan"
 }

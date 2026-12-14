@@ -31,6 +31,24 @@ public class FiberSpliceService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.network.repository.JointClosureRepository jointClosureRepository;
+
+    private void assertCanAccessClosure(UUID closureId, String permission) {
+        if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.canAccessClosure(closureId, permission)) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied to joint closure: " + closureId);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<FiberSpliceDto> getSplicesByClosureId(UUID closureId) {
+        assertCanAccessClosure(closureId, "network.view");
+        return spliceRepository.findByJointClosureIdOrderByCreatedAtDesc(closureId)
+                .stream()
+                .map(this::toDto)
+                .collect(Collectors.toList());
+    }
+
     private void assertCanAccessCable(UUID cableId, String permission) {
         if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.canAccessCable(cableId, permission)) {
             throw new org.springframework.security.access.AccessDeniedException("Access denied to cable: " + cableId);
@@ -80,9 +98,31 @@ public class FiberSpliceService {
         FiberCore toCore = coreRepository.findById(dto.getToCoreId())
                 .orElseThrow(() -> new EntityNotFoundException("Target core not found: " + dto.getToCoreId()));
 
-        // Strict Cross-Tenant Ownership Verification on both cores & ports (BUG-SEC-F4-07)
+        // Strict Cross-Tenant & Cross-Project Ownership Verification (BUG-SEC-F4-07 & Fase 2 OSP)
         if (fromCore.getCable() != null) assertCanAccessCable(fromCore.getCable().getId(), "network.manage");
         if (toCore.getCable() != null) assertCanAccessCable(toCore.getCable().getId(), "network.manage");
+
+        UUID fromProjectId = fromCore.getCable() != null && fromCore.getCable().getProject() != null
+                ? fromCore.getCable().getProject().getId() : null;
+        UUID toProjectId = toCore.getCable() != null && toCore.getCable().getProject() != null
+                ? toCore.getCable().getProject().getId() : null;
+        if (fromProjectId != null && toProjectId != null && !fromProjectId.equals(toProjectId)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Cross-project splicing rejected: source and target cables belong to different projects");
+        }
+
+        if (dto.getJointClosureId() != null) {
+            assertCanAccessClosure(dto.getJointClosureId(), "network.manage");
+            if (jointClosureRepository != null) {
+                var closure = jointClosureRepository.findById(dto.getJointClosureId())
+                        .orElseThrow(() -> new EntityNotFoundException("Joint closure not found: " + dto.getJointClosureId()));
+                UUID closureProjId = closure.getProject() != null ? closure.getProject().getId() : null;
+                if (fromProjectId != null && closureProjId != null && !fromProjectId.equals(closureProjId)) {
+                    throw new org.springframework.security.access.AccessDeniedException(
+                            "Cross-project splicing rejected: joint closure belongs to a different project");
+                }
+            }
+        }
 
         SplitterPort fromPort = null;
         if (dto.getFromPortId() != null) {
@@ -121,6 +161,7 @@ public class FiberSpliceService {
         splice.setToCore(toCore);
         splice.setFromPortId(dto.getFromPortId());
         splice.setToPortId(dto.getToPortId());
+        splice.setJointClosureId(dto.getJointClosureId());
         splice.setSpliceType(dto.getSpliceType() != null ? dto.getSpliceType() : "FUSION");
         splice.setLossDb(dto.getLossDb());
         splice.setNotes(dto.getNotes());
@@ -187,6 +228,11 @@ public class FiberSpliceService {
         dto.setToCoreId(splice.getToCore().getId());
         dto.setFromPortId(splice.getFromPortId());
         dto.setToPortId(splice.getToPortId());
+        dto.setJointClosureId(splice.getJointClosureId());
+        if (splice.getJointClosureId() != null && jointClosureRepository != null) {
+            jointClosureRepository.findById(splice.getJointClosureId())
+                    .ifPresent(jc -> dto.setJointClosureCode(jc.getCode()));
+        }
         dto.setSpliceType(splice.getSpliceType());
         dto.setLossDb(splice.getLossDb());
         dto.setNotes(splice.getNotes());

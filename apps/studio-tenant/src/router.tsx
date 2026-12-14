@@ -148,7 +148,22 @@ const HeatmapPage = lazyWithRetry(() =>
 const CanvasBuilderPage = lazyWithRetry(() =>
   import("./pages/project/gis/CanvasBuilderPage").then((m) => ({ default: m.CanvasBuilderPage }))
 );
+const SplicingOtdrPage = lazyWithRetry(() =>
+  import("./pages/project/gis/SplicingOtdrPage").then((m) => ({ default: m.SplicingOtdrPage }))
+);
+const PublicCoveragePage = lazyWithRetry(() =>
+  import("./pages/public/PublicCoveragePage").then((m) => ({ default: m.PublicCoveragePage }))
+);
 // Inventory
+const PolesListPage = lazyWithRetry(() =>
+  import("./pages/project/inventory/PolesListPage").then((m) => ({ default: m.PolesListPage }))
+);
+const ClosuresListPage = lazyWithRetry(() =>
+  import("./pages/project/inventory/ClosuresListPage").then((m) => ({ default: m.ClosuresListPage }))
+);
+const HomepassesListPage = lazyWithRetry(() =>
+  import("./pages/project/inventory/HomepassesListPage").then((m) => ({ default: m.HomepassesListPage }))
+);
 const OdcListPage = lazyWithRetry(() =>
   import("./pages/project/inventory/OdcListPage").then((m) => ({ default: m.OdcListPage }))
 );
@@ -317,6 +332,17 @@ const inviteAcceptRoute = createRoute({
     <AuthLazy variant="invite">
       <InviteAcceptPage />
     </AuthLazy>
+  ),
+  errorComponent: RouterErrorComponent,
+});
+
+const publicCoverageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/coverage-check/$orgSlug",
+  component: () => (
+    <Lazy>
+      <PublicCoveragePage />
+    </Lazy>
   ),
   errorComponent: RouterErrorComponent,
 });
@@ -695,6 +721,18 @@ const projectCanvasRoute = createRoute({
   ),
 });
 
+const projectSplicingRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/infrastructure/splicing",
+  component: () => (
+    <GisPageWrapper>
+      <Lazy>
+        <SplicingOtdrPage />
+      </Lazy>
+    </GisPageWrapper>
+  ),
+});
+
 function ProjectInfraRedirect() {
   const { projectId } = useParams({ strict: false }) as { projectId: string };
   return <Navigate to="/project/$projectId/infrastructure/topology" params={{ projectId }} />;
@@ -738,6 +776,42 @@ const projectCableRoute = createRoute({
     <InventoryPageWrapper>
       <Lazy>
         <CableListPage />
+      </Lazy>
+    </InventoryPageWrapper>
+  ),
+});
+
+const projectPolesRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/inventory/poles",
+  component: () => (
+    <InventoryPageWrapper>
+      <Lazy>
+        <PolesListPage />
+      </Lazy>
+    </InventoryPageWrapper>
+  ),
+});
+
+const projectClosuresRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/inventory/closures",
+  component: () => (
+    <InventoryPageWrapper>
+      <Lazy>
+        <ClosuresListPage />
+      </Lazy>
+    </InventoryPageWrapper>
+  ),
+});
+
+const projectHomepassesRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/inventory/homepasses",
+  component: () => (
+    <InventoryPageWrapper>
+      <Lazy>
+        <HomepassesListPage />
       </Lazy>
     </InventoryPageWrapper>
   ),
@@ -1061,10 +1135,14 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectTopologyRoute,
   projectHeatmapRoute,
   projectCanvasRoute,
+  projectSplicingRoute,
   projectInfraFallbackRoute,
   projectOdcRoute,
   projectOdpRoute,
   projectCableRoute,
+  projectPolesRoute,
+  projectClosuresRoute,
+  projectHomepassesRoute,
   projectCustomersRoute,
   projectBoqRoute,
   projectInventoryFallbackRoute,
@@ -1089,7 +1167,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectSettingsFallbackRoute,
 ]);
 
-const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute]);
+const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute]);
 
 export const router = createRouter({
   routeTree,

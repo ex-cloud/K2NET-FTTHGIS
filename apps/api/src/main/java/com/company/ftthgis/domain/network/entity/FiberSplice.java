@@ -35,6 +35,9 @@ public class FiberSplice {
     @Column(name = "to_port_id")
     private UUID toPortId;
 
+    @Column(name = "joint_closure_id")
+    private UUID jointClosureId;
+
     @Column(name = "loss_db")
     private Double lossDb; // Splice attenuation in dB
 
