@@ -239,6 +239,7 @@
     "quota_boost_storage": "+{{storage}} GB Penyimpanan MinIO S3",
     "quota_boost_olt_only": "+{{olt}} Kapasitas Hardware OLT",
     "quota_boost_odp_only": "+{{odp}} Kotak Kluster ODP",
+    "quota_boost_customers_only": "+{{customers}} Kuota Pelanggan Aktif",
     "empty_catalog": "Tidak ada paket yang ditemukan pada kategori ini.",
     "empty_active": "Anda belum memiliki langganan add-on aktif. Jelajahi katalog untuk meningkatkan kuota Anda!"
   },

@@ -133,6 +133,15 @@ const OrgAuditLogsPage = lazyWithRetry(() =>
 const AccountPreferencesPage = lazyWithRetry(() =>
   import("./pages/account/PreferencesPage").then((m) => ({ default: m.PreferencesPage }))
 );
+const GlobalSubscribersPage = lazyWithRetry(() =>
+  import("./pages/org/bss/GlobalSubscribersPage").then((m) => ({ default: m.GlobalSubscribersPage }))
+);
+const SalesLeadsPage = lazyWithRetry(() =>
+  import("./pages/org/bss/SalesLeadsPage").then((m) => ({ default: m.SalesLeadsPage }))
+);
+const IspServicePlansPage = lazyWithRetry(() =>
+  import("./pages/org/bss/IspServicePlansPage").then((m) => ({ default: m.IspServicePlansPage }))
+);
 
 // Layer 2: Project Scope Pages
 const ProjectOverviewPage = lazyWithRetry(() =>
@@ -422,6 +431,42 @@ const teamActivityRoute = createRoute({
         <TeamPage />
       </Lazy>
     </TeamPageWrapper>
+  ),
+});
+
+const orgSubscribersRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/subscribers",
+  component: () => (
+    <Lazy>
+      <GlobalSubscribersPage />
+    </Lazy>
+  ),
+});
+
+const orgSalesLeadsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/subscribers/leads",
+  component: () => (
+    <Lazy>
+      <SalesLeadsPage />
+    </Lazy>
+  ),
+});
+
+const orgCustomerBillingRedirectRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/customer-billing",
+  component: () => <Navigate to="/customer-billing/plans" />,
+});
+
+const orgServicePlansRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/customer-billing/plans",
+  component: () => (
+    <Lazy>
+      <IspServicePlansPage />
+    </Lazy>
   ),
 });
 
@@ -1098,6 +1143,10 @@ const legacyIssuesRoute = createRoute({
 const orgTree = orgAuthenticatedRoute.addChildren([
   rootIndexRoute,
   projectsRoute,
+  orgSubscribersRoute,
+  orgSalesLeadsRoute,
+  orgCustomerBillingRedirectRoute,
+  orgServicePlansRoute,
   teamRoute,
   teamMembersRoute,
   teamRolesRoute,

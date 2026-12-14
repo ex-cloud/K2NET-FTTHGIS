@@ -124,11 +124,13 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("members.invite", "Invite Workspace Members", "organization", SCOPE_TENANT),
             new PermissionData("project.members.manage", "Manage Project Members & Access", "projects", SCOPE_TENANT),
 
-            // billing (tenant) — tenant self-service subscription management
+            // billing (tenant) — tenant self-service subscription management & ISP subscriber BSS
             new PermissionData("billing.view",               "View Billing Info",                   "billing", SCOPE_TENANT),
             new PermissionData("billing.manage",             "Manage Billing & Subscriptions",      "billing", SCOPE_TENANT),
             new PermissionData("billing.packages.view",      "View Tenant Subscribed Packages",     "billing", SCOPE_TENANT),
             new PermissionData("billing.packages.subscribe", "Subscribe Tenant Marketplace Packages","billing", SCOPE_TENANT),
+            new PermissionData("subscribers.billing.view",   "View ISP Broadband Service Plans & Subscriber Subscriptions", "billing", SCOPE_TENANT),
+            new PermissionData("subscribers.billing.manage", "Manage ISP Service Plans, Subscriptions & Lifecycle Isolir",  "billing", SCOPE_TENANT),
 
             // security (tenant) — roles & user account management
             new PermissionData("roles.view",   "View Roles & Permissions", "security", SCOPE_TENANT),
@@ -302,7 +304,7 @@ public class PermissionSeeder implements CommandLineRunner {
             "network.view", "network.monitor", "network.manage", "network.nodes", "network.pop.manage", "network.osp.manage", "network.otdr.analyze", "network.audit",
             "inventory.view", "inventory.edit",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
-            "customer.view", "report.view");
+            "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "inventory.view",

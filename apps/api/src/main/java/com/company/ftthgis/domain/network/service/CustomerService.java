@@ -45,6 +45,9 @@ public class CustomerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.service.ProjectQuotaService projectQuotaService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.bss.repository.SubscriberSubscriptionRepository subscriberSubscriptionRepository;
+
     @Transactional(readOnly = true)
     public Page<CustomerDto> getCustomers(String search, String status, String name, String code, String odpCode, Pageable pageable) {
         return getCustomers(search, status, name, code, odpCode, null, pageable);
@@ -52,9 +55,13 @@ public class CustomerService {
 
     @Transactional(readOnly = true)
     public Page<CustomerDto> getCustomers(String search, String status, String name, String code, String odpCode, UUID projectId, Pageable pageable) {
+        UUID orgId = OrganizationContext.getOrganizationId();
         Specification<Customer> spec = (root, query, cb) -> {
             var predicates = cb.conjunction();
 
+            if (orgId != null) {
+                predicates = cb.and(predicates, cb.equal(root.get("organization").get("id"), orgId));
+            }
             if (projectId != null) {
                 predicates = cb.and(predicates, cb.equal(root.get("project").get("id"), projectId));
             }
@@ -90,14 +97,32 @@ public class CustomerService {
             return predicates;
         };
 
-        return customerRepository.findAll(spec, pageable).map(this::toDto);
+        Page<Customer> page = customerRepository.findAll(spec, pageable);
+        java.util.Map<UUID, com.company.ftthgis.domain.bss.entity.SubscriberSubscription> subMap = java.util.Collections.emptyMap();
+        if (orgId != null && subscriberSubscriptionRepository != null && !page.isEmpty()) {
+            java.util.List<UUID> ids = page.getContent().stream().map(Customer::getId).toList();
+            subMap = subscriberSubscriptionRepository.findActiveOrPendingByOrgAndCustomerIds(orgId, ids).stream()
+                    .collect(java.util.stream.Collectors.toMap(
+                            s -> s.getCustomer().getId(),
+                            s -> s,
+                            (a, b) -> a
+                    ));
+        }
+        final java.util.Map<UUID, com.company.ftthgis.domain.bss.entity.SubscriberSubscription> finalSubMap = subMap;
+        return page.map(c -> toDto(c, finalSubMap.get(c.getId())));
     }
 
     @Transactional(readOnly = true)
     public CustomerDto getCustomerByCode(String code) {
-        return customerRepository.findByCode(code)
-                .map(this::toDto)
+        UUID orgId = OrganizationContext.getOrganizationId();
+        Customer customer = (orgId != null
+                ? customerRepository.findFirstByOrganizationIdAndCode(orgId, code)
+                : customerRepository.findByCode(code))
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found: " + code));
+        com.company.ftthgis.domain.bss.entity.SubscriberSubscription sub = (orgId != null && subscriberSubscriptionRepository != null)
+                ? subscriberSubscriptionRepository.findNonTerminatedByOrgAndCustomerId(orgId, customer.getId()).orElse(null)
+                : null;
+        return toDto(customer, sub);
     }
 
     @AuditRequired(
@@ -219,6 +244,10 @@ public class CustomerService {
     }
 
     private CustomerDto toDto(Customer customer) {
+        return toDto(customer, null);
+    }
+
+    private CustomerDto toDto(Customer customer, com.company.ftthgis.domain.bss.entity.SubscriberSubscription sub) {
         CustomerDto dto = new CustomerDto();
         dto.setId(customer.getId());
         dto.setNodeType("CUSTOMER");
@@ -241,6 +270,21 @@ public class CustomerService {
         }
         if (customer.getProject() != null) {
             dto.setProjectId(customer.getProject().getId());
+            dto.setProjectName(customer.getProject().getName());
+        }
+        if (sub != null) {
+            dto.setSubscriptionId(sub.getId());
+            dto.setSubscriptionStatus(sub.getStatus());
+            dto.setPppoeUsername(sub.getPppoeUsername());
+            dto.setOntSerialNumber(sub.getOntSerialNumber());
+            if (sub.getPlan() != null) {
+                dto.setActivePlanId(sub.getPlan().getId());
+                dto.setActivePlanCode(sub.getPlan().getCode());
+                dto.setActivePlanName(sub.getPlan().getName());
+                dto.setEffectiveMonthlyPrice(
+                        sub.getMonthlyPriceOverride() != null ? sub.getMonthlyPriceOverride() : sub.getPlan().getMonthlyPrice()
+                );
+            }
         }
         return dto;
     }

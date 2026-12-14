@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { AlertTriangle, Link2, MapPin, Pencil, Plus, Signal, Trash2, Users } from "lucide-react";
+import { AlertTriangle, Link2, MapPin, PauseCircle, Pencil, PlayCircle, Plus, Signal, Trash2, Users, Wifi } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { networkApi } from "../../../lib/api/network";
@@ -28,6 +28,10 @@ import {
   InventoryDeleteDialog,
   getInventoryStatusBadgeVariant,
 } from "../../../components/inventory/InventorySharedParts";
+import {
+  SubscriptionAssignModal,
+  type IspServicePlanRecord,
+} from "../../org/bss/BssModals";
 
 interface CustomerRecord {
   id: string;
@@ -41,11 +45,193 @@ interface CustomerRecord {
   odpCode?: string;
   splitterPortNumber?: number;
   projectId?: string;
+  projectName?: string;
   lat?: number;
   lng?: number;
+  subscriptionId?: string;
+  activePlanId?: string;
+  activePlanCode?: string;
+  activePlanName?: string;
+  subscriptionStatus?: string;
+  pppoeUsername?: string;
+  ontSerialNumber?: string;
+  effectiveMonthlyPrice?: number;
 }
 
 type StatusFilter = "ALL" | "ACTIVE" | "ONLINE" | "INACTIVE" | "OFFLINE";
+
+function buildCustomerColumns(opts: {
+  t: ReturnType<typeof useTranslation>["t"];
+  canManage: boolean;
+  hasPlans: boolean;
+  isLifecyclePending: boolean;
+  onAssignPlan: (item: CustomerRecord) => void;
+  onLifecycle: (subId: string, action: string) => void;
+  onViewMap: (item: CustomerRecord) => void;
+  onEdit: (item: CustomerRecord) => void;
+  onDelete: (item: CustomerRecord) => void;
+}): ColumnDef<CustomerRecord>[] {
+  return [
+    {
+      accessorKey: "name",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={opts.t("inventory.customer_name")} />
+      ),
+      cell: ({ row }) => (
+        <div className="min-w-0">
+          <span className="text-xs font-semibold text-foreground block truncate">
+            {row.original.name || opts.t("inventory.default_name")}
+          </span>
+          <span className="font-mono text-[11px] text-muted-foreground block truncate">
+            {row.original.code}
+          </span>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "odpCode",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={opts.t("inventory.odp_port")} />
+      ),
+      cell: ({ row }) => (
+        <div className="space-y-0.5">
+          <span className="font-mono text-xs text-foreground block">
+            {row.original.odpCode || opts.t("inventory.not_connected")}
+          </span>
+          {row.original.splitterPortNumber ? (
+            <Badge variant="outline" className="text-[9px] font-mono">
+              {opts.t("inventory.splitter_port_badge", { port: row.original.splitterPortNumber })}
+            </Badge>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "broadbandPlan",
+      header: () => <span>{opts.t("billing.bss_sub_col_plan")}</span>,
+      cell: ({ row }) =>
+        row.original.activePlanName ? (
+          <div className="font-mono text-xs">
+            <div className="font-medium text-foreground">{row.original.activePlanName}</div>
+            <div className="text-[10px] text-muted-foreground">
+              {row.original.pppoeUsername || row.original.activePlanCode}
+            </div>
+          </div>
+        ) : (
+          <span className="text-[11px] text-muted-foreground">{opts.t("billing.bss_unassigned_plan")}</span>
+        ),
+    },
+    {
+      accessorKey: "phone",
+      header: () => <span>{opts.t("inventory.inv_contact")}</span>,
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {row.original.phone || "—"}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "status",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={opts.t("common.status")} />
+      ),
+      cell: ({ row }) => (
+        <Badge
+          variant={getInventoryStatusBadgeVariant(row.original.subscriptionStatus || row.original.status)}
+          className="text-[10px] font-mono uppercase gap-1"
+        >
+          <Signal className="size-3" />
+          {row.original.subscriptionStatus || row.original.status || "ACTIVE"}
+        </Badge>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <div className="text-right">{opts.t("common.actions")}</div>,
+      cell: ({ row }) => {
+        const subId = row.original.subscriptionId;
+        const subStatus = row.original.subscriptionStatus;
+        return (
+          <div className="flex items-center justify-end gap-1">
+            {opts.canManage && !subId && opts.hasPlans && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => opts.onAssignPlan(row.original)}
+                className="gap-1"
+              >
+                <Wifi className="size-3" />
+                {opts.t("billing.bss_subs_assign_btn")}
+              </Button>
+            )}
+            {opts.canManage && subId && subStatus === "ACTIVE" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={opts.isLifecyclePending}
+                onClick={() => opts.onLifecycle(subId, "isolate")}
+                className="gap-1"
+              >
+                <PauseCircle className="size-3" />
+                {opts.t("billing.bss_action_isolate")}
+              </Button>
+            )}
+            {opts.canManage && subId && (subStatus === "ISOLATED" || subStatus === "PENDING_INSTALL") && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={opts.isLifecyclePending}
+                onClick={() => opts.onLifecycle(subId, subStatus === "PENDING_INSTALL" ? "activate" : "resume")}
+                className="gap-1"
+              >
+                <PlayCircle className="size-3" />
+                {subStatus === "PENDING_INSTALL"
+                  ? opts.t("billing.bss_action_activate")
+                  : opts.t("billing.bss_action_resume")}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => opts.onViewMap(row.original)}
+              className="gap-1"
+            >
+              <MapPin className="size-3" />
+              {opts.t("inventory.view_on_map")}
+            </Button>
+            {opts.canManage && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => opts.onEdit(row.original)}
+                  aria-label={opts.t("inventory.action_edit")}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => opts.onDelete(row.original)}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
+                  aria-label={opts.t("common.delete")}
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+}
 
 export function CustomerDatabasePage() {
   const { t } = useTranslation();
@@ -62,6 +248,38 @@ export function CustomerDatabasePage() {
   const [addModalOpen, setAddModalOpen] = React.useState(false);
   const [editTarget, setEditTarget] = React.useState<CustomerRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CustomerRecord | null>(null);
+  const [assignPlanCustomer, setAssignPlanCustomer] = React.useState<CustomerRecord | null>(null);
+
+  const { data: plansData } = useQuery<{ content?: IspServicePlanRecord[] }>({
+    queryKey: ["bss-service-plans"],
+    queryFn: () =>
+      apiClient<{ content?: IspServicePlanRecord[] }>("/api/v1/bss/service-plans?size=200").catch(() => ({ content: [] })),
+    staleTime: 60 * 1000,
+  });
+  const servicePlans = React.useMemo(() => plansData?.content || [], [plansData]);
+
+  const assignSubMutation = useMutation({
+    mutationFn: (payload: Record<string, unknown>) =>
+      apiClient("/api/v1/bss/subscriptions", { method: "POST", body: JSON.stringify(payload) }),
+    onSuccess: () => {
+      setAssignPlanCustomer(null);
+      toast.success(t("billing.bss_sub_created"));
+      void queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["bss-global-subscriptions"] });
+    },
+    onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
+  });
+
+  const lifecycleMutation = useMutation({
+    mutationFn: ({ subId, action }: { subId: string; action: string }) =>
+      apiClient<{ status: string }>(`/api/v1/bss/subscriptions/${subId}/${action}`, { method: "POST" }),
+    onSuccess: (res) => {
+      toast.success(t("billing.bss_sub_status_updated", { status: res.status }));
+      void queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["bss-global-subscriptions"] });
+    },
+    onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
+  });
 
   const { data: customerData, isLoading, isFetching, refetch } = useQuery<
     { content: CustomerRecord[] } | CustomerRecord[]
@@ -140,121 +358,23 @@ export function CustomerDatabasePage() {
     [navigate, projectId]
   );
 
-  const columns = React.useMemo<ColumnDef<CustomerRecord>[]>(
-    () => [
-      {
-        accessorKey: "name",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("inventory.customer_name")} />
-        ),
-        cell: ({ row }) => (
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-foreground block truncate">
-              {row.original.name || t("inventory.default_name")}
-            </span>
-            <span className="font-mono text-[11px] text-muted-foreground block truncate">
-              {row.original.code}
-            </span>
-          </div>
-        ),
-      },
-      {
-        accessorKey: "odpCode",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("inventory.odp_port")} />
-        ),
-        cell: ({ row }) => (
-          <div className="space-y-0.5">
-            <span className="font-mono text-xs text-foreground block">
-              {row.original.odpCode || t("inventory.not_connected")}
-            </span>
-            {row.original.splitterPortNumber ? (
-              <Badge variant="outline" className="text-[9px] font-mono">
-                {t("inventory.splitter_port_badge", { port: row.original.splitterPortNumber })}
-              </Badge>
-            ) : null}
-          </div>
-        ),
-      },
-      {
-        accessorKey: "phone",
-        header: () => <span>{t("inventory.inv_contact")}</span>,
-        cell: ({ row }) => (
-          <span className="font-mono text-xs text-muted-foreground">
-            {row.original.phone || "—"}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "address",
-        header: () => <span>{t("inventory.address")}</span>,
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground max-w-[240px] truncate block">
-            {row.original.address || "—"}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "status",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("common.status")} />
-        ),
-        cell: ({ row }) => (
-          <Badge
-            variant={getInventoryStatusBadgeVariant(row.original.status)}
-            className="text-[10px] font-mono uppercase gap-1"
-          >
-            <Signal className="size-3" />
-            {row.original.status || "ACTIVE"}
-          </Badge>
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <div className="text-right">{t("common.actions")}</div>,
-        cell: ({ row }) => (
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => handleViewMap(row.original)}
-              className="gap-1"
-            >
-              <MapPin className="size-3" />
-              {t("inventory.view_on_map")}
-            </Button>
-            {canManage && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => {
-                    setEditTarget(row.original);
-                    setAddModalOpen(true);
-                  }}
-                  aria-label={t("inventory.action_edit")}
-                >
-                  <Pencil className="size-3" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setDeleteTarget(row.original)}
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
-                  aria-label={t("common.delete")}
-                >
-                  <Trash2 className="size-3" />
-                </Button>
-              </>
-            )}
-          </div>
-        ),
-      },
-    ],
-    [canManage, handleViewMap, t]
+  const columns = React.useMemo(
+    () =>
+      buildCustomerColumns({
+        t,
+        canManage,
+        hasPlans: servicePlans.length > 0,
+        isLifecyclePending: lifecycleMutation.isPending,
+        onAssignPlan: (item) => setAssignPlanCustomer(item),
+        onLifecycle: (subId, action) => lifecycleMutation.mutate({ subId, action }),
+        onViewMap: handleViewMap,
+        onEdit: (item) => {
+          setEditTarget(item);
+          setAddModalOpen(true);
+        },
+        onDelete: (item) => setDeleteTarget(item),
+      }),
+    [canManage, handleViewMap, lifecycleMutation, servicePlans.length, t]
   );
 
   const addButton = canManage ? (
@@ -387,6 +507,31 @@ export function CustomerDatabasePage() {
         onConfirm={() => {
           if (deleteTarget) deleteMutation.mutate(deleteTarget);
         }}
+      />
+
+      <SubscriptionAssignModal
+        open={Boolean(assignPlanCustomer)}
+        onOpenChange={(o) => {
+          if (!o) setAssignPlanCustomer(null);
+        }}
+        customers={
+          assignPlanCustomer
+            ? [
+                {
+                  id: assignPlanCustomer.id,
+                  code: assignPlanCustomer.code,
+                  name: assignPlanCustomer.name,
+                  projectId: assignPlanCustomer.projectId || projectId,
+                  projectName: assignPlanCustomer.projectName,
+                },
+              ]
+            : []
+        }
+        plans={servicePlans}
+        fixedCustomerId={assignPlanCustomer?.id}
+        editingSub={null}
+        isSubmitting={assignSubMutation.isPending}
+        onSubmit={(payload) => assignSubMutation.mutate(payload)}
       />
     </>
   );

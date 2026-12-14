@@ -181,6 +181,7 @@
     "quota_projects": "Workspace Proyek Aktif",
     "quota_olts": "Perangkat OLT Hardware",
     "quota_odps": "Titik Distribusi ODP",
+    "quota_customers": "Pelanggan Aktif (Subscribers)",
     "quota_storage": "Penyimpanan Berkas S3",
     "quota_api_rpm": "Batas Panggilan API",
     "activate_license_title": "Aktivasi Kode Lisensi B2B",

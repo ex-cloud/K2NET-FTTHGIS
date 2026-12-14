@@ -282,5 +282,11 @@
   "modules_tenant_scope": "Tenant Scope",
   "modules_integrity_audit": "Integrity & Audit",
   "modules_orphan_detector": "Orphan Detector",
-  "core_pops": "POP Sites & Shelters"
+  "core_pops": "POP Sites & Shelters",
+  "tenant_subscribers_bss": "Subscribers & BSS",
+  "bss_sec_commercial": "Subscribers & Sales",
+  "bss_global_subscribers": "Global Subscribers",
+  "bss_sales_leads": "Sales PSB Leads",
+  "bss_sec_catalog": "Broadband Catalog",
+  "bss_service_plans": "Broadband Service Plans"
 }

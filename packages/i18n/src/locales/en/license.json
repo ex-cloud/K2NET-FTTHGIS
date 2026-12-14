@@ -181,6 +181,7 @@
     "quota_projects": "Active Project Workspaces",
     "quota_olts": "Active OLT Hardware",
     "quota_odps": "ODP Distribution Points",
+    "quota_customers": "Active Subscribers (Customers)",
     "quota_storage": "S3 File Storage",
     "quota_api_rpm": "API Rate Limit",
     "activate_license_title": "Activate B2B License Key",

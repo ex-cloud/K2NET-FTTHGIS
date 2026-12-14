@@ -239,6 +239,7 @@
     "quota_boost_storage": "+{{storage}} GB MinIO S3 Storage",
     "quota_boost_olt_only": "+{{olt}} OLT Hardware Capacity",
     "quota_boost_odp_only": "+{{odp}} ODP Cluster Enclosures",
+    "quota_boost_customers_only": "+{{customers}} Active Subscribers Quota",
     "empty_catalog": "No packages found in this category.",
     "empty_active": "You have no active add-on subscriptions yet. Browse the catalog to boost your quotas!"
   },

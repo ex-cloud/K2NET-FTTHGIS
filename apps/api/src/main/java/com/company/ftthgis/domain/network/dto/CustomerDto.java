@@ -36,4 +36,15 @@ public class CustomerDto {
     @com.fasterxml.jackson.annotation.JsonProperty("projectId")
     @com.fasterxml.jackson.annotation.JsonAlias({"project_id", "projectId"})
     private UUID projectId;
+    private String projectName;
+
+    // Commercial BSS Subscription Enrichment (Fase 3 — synced from subscriber_subscriptions)
+    private UUID subscriptionId;
+    private UUID activePlanId;
+    private String activePlanCode;
+    private String activePlanName;
+    private String subscriptionStatus;
+    private String pppoeUsername;
+    private String ontSerialNumber;
+    private java.math.BigDecimal effectiveMonthlyPrice;
 }

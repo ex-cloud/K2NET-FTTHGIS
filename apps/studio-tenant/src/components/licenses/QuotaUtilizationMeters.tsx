@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Server, Network, HardDrive, Activity, AlertTriangle, Layers, type LucideIcon } from "lucide-react";
+import { Server, Network, HardDrive, Activity, AlertTriangle, Layers, Users, type LucideIcon } from "lucide-react";
 import { Card } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import type { TenantLicenseDetails } from "../../hooks/useTenantLicense";
@@ -127,15 +127,34 @@ function calcApiItem(
   };
 }
 
+function calcCustomersItem(
+  quotaSummary: { usedCustomers?: number; maxCustomers?: number; effectiveMaxCustomers?: number } | undefined,
+  title: string
+): QuotaMetricItem {
+  const max = quotaSummary?.effectiveMaxCustomers ?? quotaSummary?.maxCustomers ?? 100;
+  const used = quotaSummary?.usedCustomers ?? 0;
+  return {
+    id: "customers",
+    title,
+    icon: Users,
+    used,
+    max,
+    unit: "Subs",
+    percent: Math.min(100, Math.round((used / Math.max(1, max)) * 100)),
+  };
+}
+
 function resolveQuotaMetrics(
   license: TenantLicenseDetails | null | undefined,
   summary: SubscriptionSummary | null | undefined,
+  quotaSummary: { usedCustomers?: number; maxCustomers?: number; effectiveMaxCustomers?: number } | undefined,
   t: (key: string) => string
 ): QuotaMetricItem[] {
   return [
     calcProjectItem(license, summary, t("license.tenant.quota_projects")),
     calcOltItem(license, summary, t("license.tenant.quota_olts")),
     calcOdpItem(license, summary, t("license.tenant.quota_odps")),
+    calcCustomersItem(quotaSummary, t("license.tenant.quota_customers")),
     calcStorageItem(license, summary, t("license.tenant.quota_storage")),
     calcApiItem(summary, t("license.tenant.quota_api_rpm")),
   ];
@@ -185,12 +204,12 @@ function QuotaMetricCard({ item }: { item: QuotaMetricItem }) {
 
 export function QuotaUtilizationMeters({ license }: QuotaUtilizationMetersProps) {
   const { t } = useTranslation();
-  const { summary } = useTenantSubscription();
+  const { summary, quotaSummary } = useTenantSubscription();
 
   const entitlements = license?.entitlements;
   const quotaItems = React.useMemo(
-    () => resolveQuotaMetrics(license, summary, t as (k: string) => string),
-    [license, summary, t]
+    () => resolveQuotaMetrics(license, summary, quotaSummary, t as (k: string) => string),
+    [license, quotaSummary, summary, t]
   );
 
   return (
@@ -211,7 +230,7 @@ export function QuotaUtilizationMeters({ license }: QuotaUtilizationMetersProps)
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         {quotaItems.map((item) => (
           <QuotaMetricCard key={item.id} item={item} />
         ))}

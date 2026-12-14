@@ -49,7 +49,11 @@ export function TenantOrgSidebar() {
     [visibleNavItems]
   );
 
-  const checkIsActive = (href: string) => {
+  const checkIsActive = (item: NavItem) => {
+    const href = item.href;
+    if (item.id === "subscribers") {
+      return currentPath.startsWith("/subscribers") || currentPath.startsWith("/customer-billing");
+    }
     if (href === "/projects" || href === "/") {
       return currentPath === "/projects" || currentPath === "/" || currentPath.startsWith("/projects/");
     }
@@ -58,7 +62,7 @@ export function TenantOrgSidebar() {
 
   const renderNavButton = (item: NavItem) => {
     const Icon = item.icon;
-    const isActive = checkIsActive(item.href);
+    const isActive = checkIsActive(item);
     const itemTitle = item.translationKey ? t(item.translationKey) : item.title;
     const tooltipLabel = t("nav.go_to_item", { name: itemTitle });
 

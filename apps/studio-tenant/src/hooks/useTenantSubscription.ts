@@ -212,6 +212,11 @@ function resolveLifecycleStats(summary: SubscriptionSummary | null | undefined, 
 interface TenantEntitlementsResponse {
   activeFeatures?: string[];
   activePackages?: string[];
+  quotaSummary?: {
+    usedCustomers?: number;
+    maxCustomers?: number;
+    effectiveMaxCustomers?: number;
+  };
 }
 
 function buildActiveFeatureSet(entitlements: TenantEntitlementsResponse | null | undefined): Set<string> {
@@ -298,6 +303,7 @@ export function useTenantSubscription() {
       canAccessRowPermits: hasActiveFeature("feature.compliance.pole_permits") || features.isEnterprise,
       canAccessOtdrLocalizer: hasActiveFeature("feature.gis.ai_otdr_localizer") || features.isEnterprise,
       canAccessCoverageWidget: hasActiveFeature("feature.sales.coverage_checker") || features.isProOrEnterprise,
+      canAccessBssSuite: hasActiveFeature("feature.bss.customer_billing") || features.isProOrEnterprise,
     }),
     [features, hasActiveFeature, summary?.hasApiAccess, summary?.hasSso]
   );
@@ -323,6 +329,7 @@ export function useTenantSubscription() {
     ...odpLimits,
     ...storageLimits,
     activeFeatures: entitlements?.activeFeatures || [],
+    quotaSummary: entitlements?.quotaSummary,
     hasActiveFeature,
     ...flagGates,
     isLoading,

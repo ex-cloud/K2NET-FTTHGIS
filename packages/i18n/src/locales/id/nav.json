@@ -282,5 +282,11 @@
   "modules_tenant_scope": "Scope Tenant",
   "modules_integrity_audit": "Integritas & Audit",
   "modules_orphan_detector": "Detektor Modul Yatim",
-  "core_pops": "Situs POP & Shelter"
+  "core_pops": "Situs POP & Shelter",
+  "tenant_subscribers_bss": "Pelanggan & BSS",
+  "bss_sec_commercial": "Pelanggan & Sales",
+  "bss_global_subscribers": "Pelanggan Global",
+  "bss_sales_leads": "Prospek Survei PSB",
+  "bss_sec_catalog": "Katalog Broadband",
+  "bss_service_plans": "Paket Layanan Broadband"
 }

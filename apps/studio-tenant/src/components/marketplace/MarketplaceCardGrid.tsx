@@ -72,14 +72,15 @@ function formatPrice(
   return t("packages.card.price_per_month", { price: formatted });
 }
 
-function parseQuotaDelta(jsonStr?: string): { olt: number; odp: number; storageGb?: number } | null {
+function parseQuotaDelta(jsonStr?: string): { olt: number; odp: number; storageGb?: number; customers?: number } | null {
   if (!jsonStr) return null;
   try {
     const parsed = typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr;
     const olt = Number(parsed.deltaOlts || parsed.olt || parsed.extraOlts || 0);
     const odp = Number(parsed.deltaOdps || parsed.odp || parsed.extraOdps || 0);
     const storageGb = Number(parsed.deltaStorageGb || parsed.storage || 0);
-    if (olt > 0 || odp > 0 || storageGb > 0) return { olt, odp, storageGb };
+    const customers = Number(parsed.deltaCustomers || parsed.customers || 0);
+    if (olt > 0 || odp > 0 || storageGb > 0 || customers > 0) return { olt, odp, storageGb, customers };
   } catch {
     // ignore
   }
@@ -227,7 +228,9 @@ function CardQuotaBadge({
   const { t } = useTranslation();
 
   const text =
-    quotaDelta.storageGb && quotaDelta.storageGb > 0
+    quotaDelta.customers && quotaDelta.customers > 0
+      ? t("packages.marketplace.quota_boost_customers_only", { customers: quotaDelta.customers.toLocaleString() })
+      : quotaDelta.storageGb && quotaDelta.storageGb > 0
       ? t("packages.marketplace.quota_boost_storage", { storage: quotaDelta.storageGb })
       : quotaDelta.olt > 0 && quotaDelta.odp > 0
       ? t("packages.marketplace.quota_boost_summary", { olt: quotaDelta.olt, odp: quotaDelta.odp })
