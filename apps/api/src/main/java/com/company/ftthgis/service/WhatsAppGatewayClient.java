@@ -118,4 +118,57 @@ public class WhatsAppGatewayClient {
             return Optional.empty();
         }
     }
+
+    /**
+     * Dispatch a single WhatsApp message (e.g., subscriber invoice reminder or payment receipt)
+     * with optional per-tenant Meta Cloud API credentials override.
+     */
+    public boolean sendSingle(
+            String tenantSlug,
+            String phone,
+            String message,
+            String phoneNumberIdOverride,
+            String accessTokenOverride) {
+        if (phone == null || phone.isBlank() || message == null || message.isBlank()) {
+            return false;
+        }
+        String cleanPhone = phone.replaceAll("\\D", "");
+        if (cleanPhone.startsWith("0")) {
+            cleanPhone = "62" + cleanPhone.substring(1);
+        }
+        String targetUrl = whatsappUrl + "/api/v1/wa/send/single";
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            if (gatewayToken != null && !gatewayToken.isBlank()) {
+                headers.set("X-Gateway-Token", gatewayToken);
+            }
+            if (tenantSlug != null && !tenantSlug.isBlank()) {
+                headers.set("X-Tenant-ID", tenantSlug);
+            }
+
+            Map<String, Object> body = new HashMap<>();
+            body.put("tenantSlug", tenantSlug != null ? tenantSlug : "ops");
+            body.put("phone", cleanPhone);
+            body.put("message", message);
+            if (phoneNumberIdOverride != null && !phoneNumberIdOverride.isBlank()) {
+                body.put("phoneNumberId", phoneNumberIdOverride.trim());
+            }
+            if (accessTokenOverride != null && !accessTokenOverride.isBlank()) {
+                body.put("accessToken", accessTokenOverride.trim());
+            }
+
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    targetUrl,
+                    HttpMethod.POST,
+                    new HttpEntity<>(body, headers),
+                    Map.class
+            );
+            return response.getStatusCode().is2xxSuccessful();
+        } catch (Exception e) {
+            log.warn("⚠️ [WHATSAPP-GATEWAY] Failed sending single WA message to {} (tenant={}): {}",
+                    cleanPhone, tenantSlug, e.getMessage());
+            return false;
+        }
+    }
 }

@@ -33,6 +33,7 @@ func main() {
 	telemetry.InitTelemetry("payment-gateway")
 
 	paymentService := service.NewPaymentService(cfg.XenditAPIKey, cfg.XenditWebhookKey, cfg.CoreAPIURL)
+	customerBillingRouter := service.NewCustomerBillingRouter()
 	audit := auditclient.NewFromEnv()
 
 	var rdb *redis.Client
@@ -212,6 +213,34 @@ func main() {
 				"invoice_id":  id,
 				"invoice_url": url,
 			})
+		})
+
+		// Multi-tenant BYO Customer Billing Checkout (Xendit / Midtrans / Tripay / Duitku)
+		// Strictly isolated from K2NET SaaS billing (/api/v1/invoice).
+		api.POST("/customer-billing/checkout", func(c *gin.Context) {
+			var payload service.CustomerCheckoutRequest
+			if err := c.ShouldBindJSON(&payload); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			result, err := customerBillingRouter.CreateCheckout(c.Request.Context(), payload)
+			if err != nil {
+				audit.LogError(c.Request.Context(),
+					c.GetHeader("X-Tenant-ID"), c.GetHeader("X-Actor-ID"),
+					"CUSTOMER_BILLING_CHECKOUT_FAILED", "PAYMENT", payload.ExternalID,
+					auditclient.GroupOperations, "payment-gateway",
+					err.Error(), map[string]any{"provider": payload.Provider, "amount": payload.Amount},
+				)
+				c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+				return
+			}
+			audit.LogSuccess(c.Request.Context(),
+				c.GetHeader("X-Tenant-ID"), c.GetHeader("X-Actor-ID"),
+				"CUSTOMER_BILLING_CHECKOUT_CREATED", "PAYMENT", result.ExternalID,
+				auditclient.GroupOperations, "payment-gateway",
+				map[string]any{"provider": payload.Provider, "external_id": payload.ExternalID, "amount": payload.Amount},
+			)
+			c.JSON(http.StatusOK, result)
 		})
 	}
 

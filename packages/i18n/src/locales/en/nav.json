@@ -288,5 +288,9 @@
   "bss_global_subscribers": "Global Subscribers",
   "bss_sales_leads": "Sales PSB Leads",
   "bss_sec_catalog": "Broadband Catalog",
-  "bss_service_plans": "Broadband Service Plans"
+  "bss_service_plans": "Broadband Service Plans",
+  "bss_sec_billing": "Customer Billing",
+  "bss_customer_invoices": "Customer Invoices",
+  "bss_payment_ledger": "Payment Ledger",
+  "bss_billing_settings": "Payment Gateway & Policies"
 }

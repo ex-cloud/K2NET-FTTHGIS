@@ -90,6 +90,25 @@ services:
             config:
               allowed_payload_size: 2
 
+      # --- 1b. Public Multi-Tenant Customer Billing Webhooks (No JWT; Per-Tenant HMAC/Token verified by Spring Boot) ---
+      - name: backend-customer-billing-webhooks
+        paths:
+          - "~/api/v1/webhooks/customer-billing(/|$)"
+        methods:
+          - POST
+        regex_priority: 110
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 120
+              policy: local
+              limit_by: ip
+              fault_tolerant: true
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 2
+
       - name: backend-auth-routes
         paths:
           - "~/api/v1/auth(/|$)"

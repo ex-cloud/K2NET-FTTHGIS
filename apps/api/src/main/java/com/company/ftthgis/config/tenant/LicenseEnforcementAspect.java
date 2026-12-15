@@ -110,6 +110,8 @@ public class LicenseEnforcementAspect {
         // Kebijakan Telekomunikasi: Tunggakan SaaS (RESTRICTED_READ_ONLY) memblokir mutasi/ekspansi,
         // tetapi TIDAK boleh memutus internet pelanggan rumahan yang sudah aktif.
         if (uri != null && (uri.contains("/api/v1/payments")
+                || uri.contains("/api/v1/public/pay")
+                || uri.contains("/api/v1/webhooks/customer-billing")
                 || uri.contains("/api/v1/tenant/license")
                 || uri.contains("/api/v1/auth")
                 || uri.contains("/api/v1/radius/auth")

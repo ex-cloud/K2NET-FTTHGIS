@@ -43,6 +43,7 @@ public class ComprehensiveControllerSecurityCoverageTest {
             // Webhook eksternal (Divalidasi via HMAC cryptographic signature di service/filter)
             "GithubWebhookController.handleWebhook",
             "PaymentController.handlePaymentCallback",
+            "CustomerBillingWebhookController.receiveWebhook",
             
             // Self-Registration & Landing Plans (Publik by design untuk pendaftaran tenant)
             "OrganizationController.registerSelfService",
@@ -55,6 +56,8 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "TenantInvitationPublicController.acceptInvitation",
             "PublicCoverageController.getPublicCoverageWidgetInfo",
             "PublicCoverageController.checkPublicCoverage",
+            "PublicInvoicePayController.getPublicInvoice",
+            "PublicInvoicePayController.initiatePublicCheckout",
             
             // Impersonation Protocol Bridge (Dijaga oleh single-use short-lived exchange-token / X-Impersonation-Session-Id header)
             "ImpersonationController.exchange",

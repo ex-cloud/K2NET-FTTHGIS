@@ -14,12 +14,11 @@ import {
   ShoppingBag,
   Plug,
   UserCheck,
-  SearchCheck,
-  Wifi,
   type LucideIcon,
 } from "lucide-react";
 
 import type { TranslationKey } from "@k2net/i18n";
+import { TENANT_BSS_SIDEBAR_CONFIG } from "./tenant-bss-navigation";
 
 export interface SubMenuItem {
   id: string;
@@ -174,56 +173,7 @@ export const ORG_NAV_ITEMS: NavItem[] = [
 ];
 
 export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
-  subscribers: {
-    headerTitle: "Subscribers & BSS",
-    translationKey: "nav.tenant_subscribers_bss",
-    headerSubtitle: "ISP broadband plans, commercial contracts & PSB leads",
-    icon: UserCheck,
-    sections: [
-      {
-        title: "Subscribers & Sales",
-        translationKey: "nav.bss_sec_commercial",
-        items: [
-          {
-            id: "global-subscribers",
-            title: "Global Subscribers",
-            translationKey: "nav.bss_global_subscribers",
-            href: "/subscribers",
-            icon: UserCheck,
-            description: "All ISP broadband contracts across POP projects",
-            shortcut: "S then G",
-            requiredPermission: ["subscribers.billing.view", "billing.view", "network.view"],
-          },
-          {
-            id: "sales-leads",
-            title: "Sales PSB Leads",
-            translationKey: "nav.bss_sales_leads",
-            href: "/subscribers/leads",
-            icon: SearchCheck,
-            description: "Homepass feasibility leads & PSB dispatch queue",
-            shortcut: "S then L",
-            requiredPermission: ["sales.feasibility.check", "network.view", "inventory.view"],
-          },
-        ],
-      },
-      {
-        title: "Broadband Catalog",
-        translationKey: "nav.bss_sec_catalog",
-        items: [
-          {
-            id: "service-plans",
-            title: "Broadband Service Plans",
-            translationKey: "nav.bss_service_plans",
-            href: "/customer-billing/plans",
-            icon: Wifi,
-            description: "Speed tiers, monthly pricing, FUP & RADIUS profiles",
-            shortcut: "S then P",
-            requiredPermission: ["subscribers.billing.view", "billing.view", "network.view"],
-          },
-        ],
-      },
-    ],
-  },
+  subscribers: TENANT_BSS_SIDEBAR_CONFIG,
   billing: {
     headerTitle: "Plan & License",
     translationKey: "nav.tenant_billing",

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"gateways/shared/logger"
@@ -55,7 +56,25 @@ type TemplateMessagePayload struct {
 	} `json:"template"`
 }
 
+// CredentialsOverride allows per-tenant WhatsApp Cloud API delivery without storing tenant secrets in Go.
+type CredentialsOverride struct {
+	PhoneNumberID string
+	AccessToken   string
+	WabaID        string
+}
+
+type MessageTemplateInfo struct {
+	Name     string `json:"name"`
+	Language string `json:"language"`
+	Status   string `json:"status"`
+	Category string `json:"category"`
+}
+
 func (c *Client) SendText(ctx context.Context, to, body string) error {
+	return c.SendTextWithCreds(ctx, to, body, nil)
+}
+
+func (c *Client) SendTextWithCreds(ctx context.Context, to, body string, creds *CredentialsOverride) error {
 	payload := TextMessagePayload{
 		MessagingProduct: "whatsapp",
 		RecipientType:    "individual",
@@ -65,7 +84,7 @@ func (c *Client) SendText(ctx context.Context, to, body string) error {
 	payload.Text.PreviewURL = false
 	payload.Text.Body = body
 
-	return c.send(ctx, payload)
+	return c.sendWithCreds(ctx, payload, creds)
 }
 
 func (c *Client) SendTemplate(ctx context.Context, to, name, langCode string, components []any) error {
@@ -79,16 +98,69 @@ func (c *Client) SendTemplate(ctx context.Context, to, name, langCode string, co
 	payload.Template.Language.Code = langCode
 	payload.Template.Components = components
 
-	return c.send(ctx, payload)
+	return c.sendWithCreds(ctx, payload, nil)
 }
 
-func (c *Client) send(ctx context.Context, payload any) error {
-	if c.accessToken == "" || c.phoneNumberID == "" {
+// FetchTemplates queries Meta Graph API /{wabaID}/message_templates with zero hardcoded mock entries.
+func (c *Client) FetchTemplates(ctx context.Context, creds *CredentialsOverride) ([]MessageTemplateInfo, bool, error) {
+	token := c.accessToken
+	wabaID := ""
+	if creds != nil {
+		if strings.TrimSpace(creds.AccessToken) != "" {
+			token = strings.TrimSpace(creds.AccessToken)
+		}
+		wabaID = strings.TrimSpace(creds.WabaID)
+	}
+	if token == "" || wabaID == "" {
+		return []MessageTemplateInfo{}, false, nil
+	}
+
+	url := fmt.Sprintf("%s/%s/message_templates?limit=50", strings.TrimRight(c.apiURL, "/"), wabaID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, true, fmt.Errorf("failed to create template sync request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, true, fmt.Errorf("meta template sync request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, true, fmt.Errorf("meta template sync returned HTTP %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Data []MessageTemplateInfo `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, true, fmt.Errorf("failed to parse meta template response: %w", err)
+	}
+	if parsed.Data == nil {
+		return []MessageTemplateInfo{}, true, nil
+	}
+	return parsed.Data, true, nil
+}
+
+func (c *Client) sendWithCreds(ctx context.Context, payload any, creds *CredentialsOverride) error {
+	token := c.accessToken
+	phoneID := c.phoneNumberID
+	if creds != nil {
+		if strings.TrimSpace(creds.AccessToken) != "" {
+			token = strings.TrimSpace(creds.AccessToken)
+		}
+		if strings.TrimSpace(creds.PhoneNumberID) != "" {
+			phoneID = strings.TrimSpace(creds.PhoneNumberID)
+		}
+	}
+	if token == "" || phoneID == "" {
 		logger.Warn(ctx, "WhatsApp integration is not fully configured (token or phone ID missing). Skipping real API call.")
 		return nil
 	}
 
-	url := fmt.Sprintf("%s/%s/messages", c.apiURL, c.phoneNumberID)
+	url := fmt.Sprintf("%s/%s/messages", strings.TrimRight(c.apiURL, "/"), phoneID)
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("failed to marshal whatsapp payload: %w", err)
@@ -100,7 +172,7 @@ func (c *Client) send(ctx context.Context, payload any) error {
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.accessToken)
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -111,8 +183,8 @@ func (c *Client) send(ctx context.Context, payload any) error {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var errResponse map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&errResponse)
-		logger.Error(ctx, "WhatsApp Cloud API returned error status code", 
-			zap.Int("status_code", resp.StatusCode), 
+		logger.Error(ctx, "WhatsApp Cloud API returned error status code",
+			zap.Int("status_code", resp.StatusCode),
 			zap.Any("error_response", errResponse),
 		)
 		return fmt.Errorf("whatsapp API returned status: %d", resp.StatusCode)

@@ -142,6 +142,18 @@ const SalesLeadsPage = lazyWithRetry(() =>
 const IspServicePlansPage = lazyWithRetry(() =>
   import("./pages/org/bss/IspServicePlansPage").then((m) => ({ default: m.IspServicePlansPage }))
 );
+const CustomerInvoicesPage = lazyWithRetry(() =>
+  import("./pages/org/bss/CustomerInvoicesPage").then((m) => ({ default: m.CustomerInvoicesPage }))
+);
+const CustomerPaymentsPage = lazyWithRetry(() =>
+  import("./pages/org/bss/CustomerPaymentsPage").then((m) => ({ default: m.CustomerPaymentsPage }))
+);
+const CustomerBillingSettingsPage = lazyWithRetry(() =>
+  import("./pages/org/bss/CustomerBillingSettingsPage").then((m) => ({ default: m.CustomerBillingSettingsPage }))
+);
+const PublicInvoicePayPage = lazyWithRetry(() =>
+  import("./pages/public/PublicInvoicePayPage").then((m) => ({ default: m.PublicInvoicePayPage }))
+);
 
 // Layer 2: Project Scope Pages
 const ProjectOverviewPage = lazyWithRetry(() =>
@@ -356,6 +368,17 @@ const publicCoverageRoute = createRoute({
   errorComponent: RouterErrorComponent,
 });
 
+const publicInvoicePayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/pay/$token",
+  component: () => (
+    <Lazy>
+      <PublicInvoicePayPage />
+    </Lazy>
+  ),
+  errorComponent: RouterErrorComponent,
+});
+
 // ================================================================
 // LAYER 1: ORGANIZATION SCOPE ROUTES (TenantOrgLayout)
 // ================================================================
@@ -466,6 +489,36 @@ const orgServicePlansRoute = createRoute({
   component: () => (
     <Lazy>
       <IspServicePlansPage />
+    </Lazy>
+  ),
+});
+
+const orgCustomerInvoicesRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/customer-billing/invoices",
+  component: () => (
+    <Lazy>
+      <CustomerInvoicesPage />
+    </Lazy>
+  ),
+});
+
+const orgCustomerPaymentsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/customer-billing/payments",
+  component: () => (
+    <Lazy>
+      <CustomerPaymentsPage />
+    </Lazy>
+  ),
+});
+
+const orgCustomerBillingSettingsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/customer-billing/settings",
+  component: () => (
+    <Lazy>
+      <CustomerBillingSettingsPage />
     </Lazy>
   ),
 });
@@ -1147,6 +1200,9 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   orgSalesLeadsRoute,
   orgCustomerBillingRedirectRoute,
   orgServicePlansRoute,
+  orgCustomerInvoicesRoute,
+  orgCustomerPaymentsRoute,
+  orgCustomerBillingSettingsRoute,
   teamRoute,
   teamMembersRoute,
   teamRolesRoute,
@@ -1216,7 +1272,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectSettingsFallbackRoute,
 ]);
 
-const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute]);
+const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute, publicInvoicePayRoute]);
 
 export const router = createRouter({
   routeTree,

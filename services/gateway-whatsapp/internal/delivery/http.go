@@ -38,9 +38,11 @@ func NewHTTPHandler(client *whatsapp.Client, sessionMgr *whatsapp.SessionManager
 }
 
 type SingleRequest struct {
-	TenantSlug string `json:"tenantSlug" binding:"required"`
-	Phone      string `json:"phone" binding:"required"`
-	Message    string `json:"message" binding:"required"`
+	TenantSlug    string `json:"tenantSlug" binding:"required"`
+	Phone         string `json:"phone" binding:"required"`
+	Message       string `json:"message" binding:"required"`
+	PhoneNumberID string `json:"phoneNumberId,omitempty"`
+	AccessToken   string `json:"accessToken,omitempty"`
 }
 
 func (h *HTTPHandler) SendSingle(c *gin.Context) {
@@ -51,7 +53,15 @@ func (h *HTTPHandler) SendSingle(c *gin.Context) {
 		return
 	}
 
-	err := h.client.SendText(ctx, req.Phone, req.Message)
+	var creds *whatsapp.CredentialsOverride
+	if strings.TrimSpace(req.PhoneNumberID) != "" || strings.TrimSpace(req.AccessToken) != "" {
+		creds = &whatsapp.CredentialsOverride{
+			PhoneNumberID: req.PhoneNumberID,
+			AccessToken:   req.AccessToken,
+		}
+	}
+
+	err := h.client.SendTextWithCreds(ctx, req.Phone, req.Message, creds)
 	if err != nil {
 		h.audit.LogError(ctx,
 			req.TenantSlug, "whatsapp-gateway",
@@ -173,23 +183,29 @@ func (h *HTTPHandler) SendBlast(c *gin.Context) {
 }
 
 func (h *HTTPHandler) GetTemplates(c *gin.Context) {
-	// Standard template list endpoint - in scaffold returning mock approved list for now
+	ctx := c.Request.Context()
+	wabaID := strings.TrimSpace(c.Query("wabaId"))
+	if wabaID == "" {
+		wabaID = strings.TrimSpace(os.Getenv("WA_WABA_ID"))
+	}
+	accessToken := strings.TrimSpace(c.GetHeader("X-WA-Access-Token"))
+
+	templates, configured, err := h.client.FetchTemplates(ctx, &whatsapp.CredentialsOverride{
+		WabaID:      wabaID,
+		AccessToken: accessToken,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{
+			"success":    false,
+			"configured": configured,
+			"error":      gin.H{"code": "META_API_ERROR", "message": err.Error()},
+		})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data": []gin.H{
-			{
-				"name":     "otp_verification",
-				"language": "id",
-				"status":   "approved",
-				"category": "UTILITY",
-			},
-			{
-				"name":     "network_alert",
-				"language": "id",
-				"status":   "approved",
-				"category": "UTILITY",
-			},
-		},
+		"success":    true,
+		"configured": configured,
+		"data":       templates,
 	})
 }
 
