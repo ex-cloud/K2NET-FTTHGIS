@@ -61,7 +61,7 @@ func (h *HTTPHandler) SendSingle(c *gin.Context) {
 		}
 	}
 
-	err := h.client.SendTextWithCreds(ctx, req.Phone, req.Message, creds)
+	delivered, err := h.client.SendTextWithCredsResult(ctx, req.Phone, req.Message, creds)
 	if err != nil {
 		h.audit.LogError(ctx,
 			req.TenantSlug, "whatsapp-gateway",
@@ -73,18 +73,26 @@ func (h *HTTPHandler) SendSingle(c *gin.Context) {
 		return
 	}
 
-	// Audit: WhatsApp message sent
+	status := "sent"
+	auditAction := "WHATSAPP_MESSAGE_SENT"
+	if !delivered {
+		status = "skipped_unconfigured"
+		auditAction = "WHATSAPP_SEND_SKIPPED_UNCONFIGURED"
+	}
+
+	// Audit: WhatsApp message result (distinguishes real delivery vs unconfigured skip)
 	h.audit.LogSuccess(ctx,
 		req.TenantSlug, "whatsapp-gateway",
-		"WHATSAPP_MESSAGE_SENT", "WHATSAPP", req.Phone,
+		auditAction, "WHATSAPP", req.Phone,
 		auditclient.GroupMessaging, "gateway-whatsapp",
-		map[string]any{"phone": req.Phone, "type": "text"},
+		map[string]any{"phone": req.Phone, "type": "text", "delivered": delivered, "status": status},
 	)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"status": "sent",
+			"status":    status,
+			"delivered": delivered,
 		},
 	})
 }

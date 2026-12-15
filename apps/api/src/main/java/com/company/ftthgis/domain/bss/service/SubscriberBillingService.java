@@ -30,6 +30,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -121,6 +122,7 @@ public class SubscriberBillingService {
 
         BigDecimal totalInvoiced = BigDecimal.ZERO;
         BigDecimal totalCollected = BigDecimal.ZERO;
+        BigDecimal effectiveCollectedForRate = BigDecimal.ZERO;
         BigDecimal totalOutstanding = BigDecimal.ZERO;
         long paidCount = 0;
         long unpaidCount = 0;
@@ -138,6 +140,7 @@ public class SubscriberBillingService {
             BigDecimal paid = inv.getPaidAmount() != null ? inv.getPaidAmount() : BigDecimal.ZERO;
             totalInvoiced = totalInvoiced.add(total);
             totalCollected = totalCollected.add(paid);
+            effectiveCollectedForRate = effectiveCollectedForRate.add(paid.min(total));
             BigDecimal rem = total.subtract(paid).max(BigDecimal.ZERO);
             switch (st) {
                 case "PAID" -> paidCount++;
@@ -157,7 +160,7 @@ public class SubscriberBillingService {
         }
 
         double collectionRate = totalInvoiced.compareTo(BigDecimal.ZERO) > 0
-                ? totalCollected.multiply(BigDecimal.valueOf(100))
+                ? effectiveCollectedForRate.multiply(BigDecimal.valueOf(100))
                 .divide(totalInvoiced, 1, RoundingMode.HALF_UP).doubleValue()
                 : 0.0;
 
@@ -406,6 +409,11 @@ public class SubscriberBillingService {
         BigDecimal effectiveAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) ? amount : remaining;
         if (effectiveAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Payment amount must be strictly positive.");
+        }
+        if (effectiveAmount.compareTo(remaining) > 0) {
+            throw new IllegalArgumentException(
+                    "Payment amount (" + effectiveAmount.toPlainString()
+                            + ") exceeds remaining invoice balance (" + remaining.toPlainString() + ").");
         }
 
         String method = StringUtils.hasText(paymentMethod) ? paymentMethod.trim().toUpperCase(Locale.ROOT) : "CASH";
@@ -1191,7 +1199,20 @@ public class SubscriberBillingService {
 
     private String resolveActorName() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && StringUtils.hasText(auth.getName()) ? auth.getName() : "system";
+        if (auth == null) {
+            return "system";
+        }
+        if (auth.getPrincipal() instanceof Jwt jwt) {
+            String email = jwt.getClaimAsString("email");
+            if (StringUtils.hasText(email)) {
+                return email.trim();
+            }
+            String preferredUsername = jwt.getClaimAsString("preferred_username");
+            if (StringUtils.hasText(preferredUsername)) {
+                return preferredUsername.trim();
+            }
+        }
+        return StringUtils.hasText(auth.getName()) ? auth.getName() : "system";
     }
 
     private UUID requireOrgId() {

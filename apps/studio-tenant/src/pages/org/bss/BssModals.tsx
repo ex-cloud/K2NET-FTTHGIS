@@ -258,7 +258,7 @@ export function ServicePlanFormModal({
               <Input
                 type="number"
                 min={0}
-                step={1000}
+                step="any"
                 placeholder="250000"
                 value={monthlyPrice}
                 onChange={(e) => setMonthlyPrice(e.target.value)}

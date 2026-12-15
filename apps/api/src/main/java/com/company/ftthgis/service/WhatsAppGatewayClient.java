@@ -158,13 +158,28 @@ public class WhatsAppGatewayClient {
                 body.put("accessToken", accessTokenOverride.trim());
             }
 
+            @SuppressWarnings("rawtypes")
             ResponseEntity<Map> response = restTemplate.exchange(
                     targetUrl,
                     HttpMethod.POST,
                     new HttpEntity<>(body, headers),
                     Map.class
             );
-            return response.getStatusCode().is2xxSuccessful();
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return false;
+            }
+            Object dataObj = response.getBody().get("data");
+            if (dataObj instanceof Map<?, ?> data) {
+                Object delivered = data.get("delivered");
+                if (delivered instanceof Boolean deliveredFlag) {
+                    return deliveredFlag;
+                }
+                Object status = data.get("status");
+                if (status != null) {
+                    return "sent".equalsIgnoreCase(String.valueOf(status));
+                }
+            }
+            return false;
         } catch (Exception e) {
             log.warn("⚠️ [WHATSAPP-GATEWAY] Failed sending single WA message to {} (tenant={}): {}",
                     cleanPhone, tenantSlug, e.getMessage());

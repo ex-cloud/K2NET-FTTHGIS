@@ -390,7 +390,7 @@ export function CustomerBillingSettingsPage() {
                   <Input
                     type="number"
                     min={0}
-                    step={1000}
+                    step="any"
                     disabled={!canManage}
                     value={form.lateFeeAmount}
                     onChange={(e) => setForm((p) => ({ ...p, lateFeeAmount: e.target.value }))}

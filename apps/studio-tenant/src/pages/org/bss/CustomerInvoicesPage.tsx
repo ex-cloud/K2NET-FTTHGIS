@@ -186,14 +186,15 @@ function buildInvoiceColumns(opts: {
                 </Button>
                 <Button
                   size="xs"
-                  variant="ghost"
-                  className="text-destructive"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px] gap-1 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                   title={opts.t("billing.bss_inv_action_void")}
                   aria-label={opts.t("billing.bss_inv_action_void")}
                   disabled={opts.isBusy}
                   onClick={() => opts.onRequestVoid(inv)}
                 >
                   <Ban className="size-3" />
+                  {opts.t("billing.bss_inv_action_void")}
                 </Button>
               </>
             )}
@@ -380,11 +381,11 @@ export function CustomerInvoicesPage() {
     mutationFn: (id: string) =>
       apiClient<{ dispatched: boolean; reminderCount: number }>(`/api/v1/bss/invoices/${id}/send-whatsapp`, { method: "POST" }),
     onSuccess: (res) => {
-      toast.success(
-        res.dispatched
-          ? t("billing.bss_inv_wa_sent", { count: res.reminderCount })
-          : t("billing.bss_inv_wa_queued_fallback")
-      );
+      if (res.dispatched) {
+        toast.success(t("billing.bss_inv_wa_sent", { count: res.reminderCount }));
+      } else {
+        toast.info(t("billing.bss_inv_wa_queued_fallback"));
+      }
       invalidateAll();
     },
     onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),

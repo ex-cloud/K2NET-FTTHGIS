@@ -11,10 +11,10 @@ import (
 func TestWhatsAppClientUnconfigured(t *testing.T) {
 	c := NewClient("https://graph.facebook.com/v19.0", "", "")
 
-	// When token or phone ID is empty, SendText should gracefully skip without error
-	err := c.SendText(context.Background(), "628123456789", "Halo pelanggan K2NET")
-	if err != nil {
-		t.Fatalf("expected nil error when unconfigured, got: %v", err)
+	// When token or phone ID is empty, SendTextWithCredsResult returns delivered=false without error
+	delivered, err := c.SendTextWithCredsResult(context.Background(), "628123456789", "Halo pelanggan K2NET", nil)
+	if err != nil || delivered {
+		t.Fatalf("expected (delivered=false, nil) when unconfigured, got: delivered=%v err=%v", delivered, err)
 	}
 
 	// SendTemplate should also gracefully skip without error
@@ -77,11 +77,12 @@ func TestFetchTemplatesAndPerTenantCreds(t *testing.T) {
 		t.Fatalf("expected real template sync, got list=%+v configured=%v err=%v", list, configured, err)
 	}
 
-	// Per-tenant SendTextWithCreds
-	if err := c.SendTextWithCreds(context.Background(), "6281234567890", "Tagihan ISP", &CredentialsOverride{
+	// Per-tenant SendTextWithCredsResult reports delivered=true on real Meta HTTP 2xx
+	delivered, err := c.SendTextWithCredsResult(context.Background(), "6281234567890", "Tagihan ISP", &CredentialsOverride{
 		PhoneNumberID: "phone_888",
 		AccessToken:   "tenant_wa_tok",
-	}); err != nil {
-		t.Fatalf("expected per-tenant send success, got: %v", err)
+	})
+	if err != nil || !delivered {
+		t.Fatalf("expected per-tenant send delivered=true, got delivered=%v err=%v", delivered, err)
 	}
 }

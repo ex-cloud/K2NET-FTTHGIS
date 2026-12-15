@@ -75,6 +75,13 @@ func (c *Client) SendText(ctx context.Context, to, body string) error {
 }
 
 func (c *Client) SendTextWithCreds(ctx context.Context, to, body string, creds *CredentialsOverride) error {
+	_, err := c.SendTextWithCredsResult(ctx, to, body, creds)
+	return err
+}
+
+// SendTextWithCredsResult returns (delivered=true, nil) only when the Meta Graph API HTTP 2xx succeeded.
+// When credentials are missing/unconfigured, it returns (delivered=false, nil) so callers never misreport delivery.
+func (c *Client) SendTextWithCredsResult(ctx context.Context, to, body string, creds *CredentialsOverride) (bool, error) {
 	payload := TextMessagePayload{
 		MessagingProduct: "whatsapp",
 		RecipientType:    "individual",
@@ -98,7 +105,8 @@ func (c *Client) SendTemplate(ctx context.Context, to, name, langCode string, co
 	payload.Template.Language.Code = langCode
 	payload.Template.Components = components
 
-	return c.sendWithCreds(ctx, payload, nil)
+	_, err := c.sendWithCreds(ctx, payload, nil)
+	return err
 }
 
 // FetchTemplates queries Meta Graph API /{wabaID}/message_templates with zero hardcoded mock entries.
@@ -144,7 +152,7 @@ func (c *Client) FetchTemplates(ctx context.Context, creds *CredentialsOverride)
 	return parsed.Data, true, nil
 }
 
-func (c *Client) sendWithCreds(ctx context.Context, payload any, creds *CredentialsOverride) error {
+func (c *Client) sendWithCreds(ctx context.Context, payload any, creds *CredentialsOverride) (bool, error) {
 	token := c.accessToken
 	phoneID := c.phoneNumberID
 	if creds != nil {
@@ -157,18 +165,18 @@ func (c *Client) sendWithCreds(ctx context.Context, payload any, creds *Credenti
 	}
 	if token == "" || phoneID == "" {
 		logger.Warn(ctx, "WhatsApp integration is not fully configured (token or phone ID missing). Skipping real API call.")
-		return nil
+		return false, nil
 	}
 
 	url := fmt.Sprintf("%s/%s/messages", strings.TrimRight(c.apiURL, "/"), phoneID)
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("failed to marshal whatsapp payload: %w", err)
+		return false, fmt.Errorf("failed to marshal whatsapp payload: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(jsonData))
 	if err != nil {
-		return fmt.Errorf("failed to create http request: %w", err)
+		return false, fmt.Errorf("failed to create http request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -176,7 +184,7 @@ func (c *Client) sendWithCreds(ctx context.Context, payload any, creds *Credenti
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("whatsapp API request failed: %w", err)
+		return false, fmt.Errorf("whatsapp API request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -187,8 +195,8 @@ func (c *Client) sendWithCreds(ctx context.Context, payload any, creds *Credenti
 			zap.Int("status_code", resp.StatusCode),
 			zap.Any("error_response", errResponse),
 		)
-		return fmt.Errorf("whatsapp API returned status: %d", resp.StatusCode)
+		return false, fmt.Errorf("whatsapp API returned status: %d", resp.StatusCode)
 	}
 
-	return nil
+	return true, nil
 }

@@ -139,9 +139,9 @@ export function ManualInvoiceModal({
             <div className="space-y-1">
               <Label className="text-xs">{t("billing.bss_inv_period_label")}</Label>
               <Input
+                type="month"
                 value={billingPeriod}
                 onChange={(e) => setBillingPeriod(e.target.value)}
-                placeholder="2026-12"
                 className="h-8 text-xs font-mono"
                 required
               />
@@ -162,7 +162,7 @@ export function ManualInvoiceModal({
               <Input
                 type="number"
                 min={0}
-                step={1000}
+                step="any"
                 value={discountAmount}
                 onChange={(e) => setDiscountAmount(e.target.value)}
                 placeholder="0"
@@ -174,7 +174,7 @@ export function ManualInvoiceModal({
               <Input
                 type="number"
                 min={0}
-                step={1000}
+                step="any"
                 value={lateFeeAmount}
                 onChange={(e) => setLateFeeAmount(e.target.value)}
                 placeholder="0"
@@ -276,7 +276,8 @@ export function RecordManualPaymentModal({
             <Input
               type="number"
               min={1}
-              step={1000}
+              max={invoice ? Number(invoice.remainingAmount ?? invoice.totalAmount ?? 0) || undefined : undefined}
+              step="any"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="h-8 text-xs font-mono"

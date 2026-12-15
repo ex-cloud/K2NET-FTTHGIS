@@ -26,6 +26,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.Mac;
@@ -125,6 +128,7 @@ class Fase4CustomerBillingAndWebhookSecurityTest {
     @AfterEach
     void tearDown() {
         OrganizationContext.clear();
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -337,5 +341,56 @@ class Fase4CustomerBillingAndWebhookSecurityTest {
                 billingService.handleProviderWebhook("fibernusantara", "tripay", rawBody,
                         Map.of("X-Callback-Signature", validSig.toString())));
         assertEquals(HttpStatus.NOT_FOUND, notFound.getStatusCode());
+    }
+
+    @Test
+    void manualPaymentRejectsOverpaymentAndRecordsReadableJwtEmail() {
+        UUID invId = UUID.randomUUID();
+        SubscriberInvoice inv = SubscriberInvoice.builder()
+                .id(invId)
+                .organization(orgA)
+                .project(projectA)
+                .customer(custA)
+                .subscription(subA)
+                .invoiceNumber("INV-202612-0099")
+                .billingPeriod("2026-12")
+                .planNameSnapshot("Home Fiber 30 Mbps")
+                .totalAmount(BigDecimal.valueOf(277500))
+                .paidAmount(BigDecimal.ZERO)
+                .currency("IDR")
+                .status("UNPAID")
+                .publicPayToken("b".repeat(64))
+                .build();
+
+        Jwt jwt = Jwt.withTokenValue("tok")
+                .header("alg", "RS256")
+                .subject("ae6582e2-9759-4e65-a169-d2219f0fd61b")
+                .claim("email", "admin@kdua.net")
+                .claim("preferred_username", "admin")
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+        when(packageSubscriptionService.hasActiveFeature(orgAId, IspServicePlanService.BSS_BILLING_FEATURE_KEY))
+                .thenReturn(true);
+        when(invoiceRepository.findByIdAndOrganizationId(invId, orgAId)).thenReturn(Optional.of(inv));
+
+        // 1. Overpayment (2775001 > 277500) must be rejected with IllegalArgumentException (400)
+        IllegalArgumentException overpay = assertThrows(IllegalArgumentException.class, () ->
+                billingService.recordManualPayment(invId, BigDecimal.valueOf(2775001), "CASH", "COUNTER", "Typo"));
+        assertTrue(overpay.getMessage().contains("exceeds remaining invoice balance"));
+        verify(paymentRepository, never()).save(any());
+
+        // 2. Exact payment succeeds and records readable JWT email instead of raw UUID subject
+        when(configRepository.findFirstByOrganizationId(orgAId)).thenReturn(Optional.empty());
+        when(paymentRepository.save(any(SubscriberPayment.class))).thenAnswer(invArg -> {
+            SubscriberPayment p = invArg.getArgument(0);
+            p.setId(UUID.randomUUID());
+            return p;
+        });
+
+        SubscriberPaymentDto settled = billingService.recordManualPayment(
+                invId, BigDecimal.valueOf(277500), "CASH", "COUNTER", "Exact amount");
+        assertEquals("admin@kdua.net", settled.getRecordedBy());
+        assertEquals("PAID", inv.getStatus());
     }
 }
