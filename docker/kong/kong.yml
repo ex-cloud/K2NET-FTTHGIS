@@ -468,7 +468,8 @@ services:
     routes:
       - name: wa-api-route
         paths:
-          - /api/v1/wa
+          - "~/api/v1/wa(/|$)"
+        regex_priority: 115
         strip_path: false
 
   # ─── WhatsApp Webhook (Public Callback — strip_path: true forwards to /wa/webhook) ──

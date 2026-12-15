@@ -19,10 +19,14 @@ import com.company.ftthgis.domain.warehouse.repository.CpeStockMovementRepositor
 import com.company.ftthgis.domain.warehouse.repository.WarehouseItemRepository;
 import com.company.ftthgis.service.TenantPackageSubscriptionService;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -99,9 +103,27 @@ public class WarehouseService {
     @Transactional(readOnly = true)
     public Page<WarehouseItemDto> listItems(String category, String search, Pageable pageable) {
         UUID orgId = requireOrgId();
-        String cat = StringUtils.hasText(category) && !"ALL".equalsIgnoreCase(category) ? category.trim() : null;
-        String q = StringUtils.hasText(search) ? search.trim() : null;
-        return itemRepository.findFiltered(orgId, cat, q, pageable).map(this::toItemDto);
+        String cat = StringUtils.hasText(category) && !"ALL".equalsIgnoreCase(category)
+                ? category.trim().toUpperCase(Locale.ROOT)
+                : null;
+        String q = StringUtils.hasText(search) ? search.trim().toLowerCase(Locale.ROOT) : null;
+        Specification<WarehouseItem> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("organization").get("id"), orgId));
+            if (cat != null) {
+                predicates.add(cb.equal(cb.upper(root.get("category")), cat));
+            }
+            if (q != null) {
+                String pattern = "%" + q + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("sku")), pattern),
+                        cb.like(cb.lower(root.get("name")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable effectivePage = withDefaultSort(pageable, Sort.by(Sort.Direction.ASC, "name"));
+        return itemRepository.findAll(spec, effectivePage).map(this::toItemDto);
     }
 
     @AuditRequired(action = "WAREHOUSE_ITEM_CREATED", resourceType = "WAREHOUSE_ITEM", logGroup = "INVENTORY", scope = "ORGANIZATION", category = "INFRASTRUCTURE")
@@ -229,9 +251,28 @@ public class WarehouseService {
     @Transactional(readOnly = true)
     public Page<CpeOntAssetDto> listOntAssets(String status, String search, Pageable pageable) {
         UUID orgId = requireOrgId();
-        String st = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status) ? status.trim() : null;
-        String q = StringUtils.hasText(search) ? search.trim() : null;
-        return ontAssetRepository.findFiltered(orgId, st, q, pageable).map(this::toOntDto);
+        String st = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status)
+                ? status.trim().toUpperCase(Locale.ROOT)
+                : null;
+        String q = StringUtils.hasText(search) ? search.trim().toLowerCase(Locale.ROOT) : null;
+        Specification<CpeOntAsset> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("organization").get("id"), orgId));
+            if (st != null) {
+                predicates.add(cb.equal(cb.upper(root.get("status")), st));
+            }
+            if (q != null) {
+                String pattern = "%" + q + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("serialNumber")), pattern),
+                        cb.like(cb.lower(root.get("model")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("assignedTechnician"), "")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable effectivePage = withDefaultSort(pageable, Sort.by(Sort.Direction.DESC, "updatedAt"));
+        return ontAssetRepository.findAll(spec, effectivePage).map(this::toOntDto);
     }
 
     @AuditRequired(action = "CPE_ONT_REGISTERED", resourceType = "CPE_ONT_ASSET", logGroup = "INVENTORY", scope = "ORGANIZATION", category = "INFRASTRUCTURE")
@@ -426,8 +467,19 @@ public class WarehouseService {
     @Transactional(readOnly = true)
     public Page<CpeStockMovementDto> listMovements(String movementType, Pageable pageable) {
         UUID orgId = requireOrgId();
-        String type = StringUtils.hasText(movementType) && !"ALL".equalsIgnoreCase(movementType) ? movementType.trim() : null;
-        return movementRepository.findFiltered(orgId, type, pageable).map(this::toMovementDto);
+        String type = StringUtils.hasText(movementType) && !"ALL".equalsIgnoreCase(movementType)
+                ? movementType.trim().toUpperCase(Locale.ROOT)
+                : null;
+        Specification<CpeStockMovement> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("organization").get("id"), orgId));
+            if (type != null) {
+                predicates.add(cb.equal(cb.upper(root.get("movementType")), type));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable effectivePage = withDefaultSort(pageable, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return movementRepository.findAll(spec, effectivePage).map(this::toMovementDto);
     }
 
     private void clearSubscriberOntIfMatches(CpeOntAsset asset) {
@@ -546,6 +598,16 @@ public class WarehouseService {
             if (StringUtils.hasText(username)) return username.trim();
         }
         return StringUtils.hasText(auth.getName()) ? auth.getName() : "system";
+    }
+
+    private Pageable withDefaultSort(Pageable pageable, Sort defaultSort) {
+        if (pageable == null || pageable.isUnpaged()) {
+            return PageRequest.of(0, 50, defaultSort);
+        }
+        if (pageable.getSort().isUnsorted()) {
+            return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), defaultSort);
+        }
+        return pageable;
     }
 
     private UUID requireOrgId() {

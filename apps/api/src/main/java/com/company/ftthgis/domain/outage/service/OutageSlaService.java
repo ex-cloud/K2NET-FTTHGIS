@@ -23,11 +23,15 @@ import com.company.ftthgis.domain.tenant.repository.ProjectRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -132,8 +136,22 @@ public class OutageSlaService {
         if (projectId != null) {
             resolveAndAuthorizeProject(orgId, projectId, "outage.view");
         }
-        String filterStatus = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status) ? status.trim() : null;
-        return outageRepository.findFiltered(orgId, projectId, filterStatus, pageable).map(this::toOutageDto);
+        String filterStatus = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status)
+                ? status.trim().toUpperCase(Locale.ROOT)
+                : null;
+        Specification<NetworkOutage> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("organization").get("id"), orgId));
+            if (projectId != null) {
+                predicates.add(cb.equal(root.get("project").get("id"), projectId));
+            }
+            if (filterStatus != null) {
+                predicates.add(cb.equal(cb.upper(root.get("status")), filterStatus));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable effectivePage = withDefaultSort(pageable, Sort.by(Sort.Direction.DESC, "startedAt"));
+        return outageRepository.findAll(spec, effectivePage).map(this::toOutageDto);
     }
 
     @AuditRequired(action = "NETWORK_OUTAGE_CREATED", resourceType = "NETWORK_OUTAGE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
@@ -386,7 +404,16 @@ public class OutageSlaService {
         if (projectId != null) {
             resolveAndAuthorizeProject(orgId, projectId, "outage.view");
         }
-        return maintenanceRepository.findFiltered(orgId, projectId, pageable).map(this::toMaintenanceDto);
+        Specification<PlannedMaintenance> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("organization").get("id"), orgId));
+            if (projectId != null) {
+                predicates.add(cb.equal(root.get("project").get("id"), projectId));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable effectivePage = withDefaultSort(pageable, Sort.by(Sort.Direction.DESC, "scheduledStart"));
+        return maintenanceRepository.findAll(spec, effectivePage).map(this::toMaintenanceDto);
     }
 
     @AuditRequired(action = "PLANNED_MAINTENANCE_CREATED", resourceType = "PLANNED_MAINTENANCE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
@@ -752,6 +779,16 @@ public class OutageSlaService {
             if (StringUtils.hasText(username)) return username.trim();
         }
         return StringUtils.hasText(auth.getName()) ? auth.getName() : "system";
+    }
+
+    private Pageable withDefaultSort(Pageable pageable, Sort defaultSort) {
+        if (pageable == null || pageable.isUnpaged()) {
+            return PageRequest.of(0, 50, defaultSort);
+        }
+        if (pageable.getSort().isUnsorted()) {
+            return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), defaultSort);
+        }
+        return pageable;
     }
 
     private UUID requireOrgId() {
