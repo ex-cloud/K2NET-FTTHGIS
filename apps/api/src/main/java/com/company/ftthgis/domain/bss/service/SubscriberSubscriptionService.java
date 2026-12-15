@@ -181,10 +181,10 @@ public class SubscriberSubscriptionService {
         }
 
         String cleanPppoe = StringUtils.hasText(dto.getPppoeUsername()) ? dto.getPppoeUsername().trim() : null;
-        if (cleanPppoe != null && subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCase(orgId, cleanPppoe)) {
+        if (cleanPppoe != null && subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndStatusNot(orgId, cleanPppoe, "TERMINATED")) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "PPPoE username '" + cleanPppoe + "' is already used by another subscriber in this organization."
+                    "PPPoE username '" + cleanPppoe + "' is already used by an active or pending subscriber in this organization."
             );
         }
 
@@ -260,7 +260,7 @@ public class SubscriberSubscriptionService {
         if (dto.getPppoeUsername() != null) {
             String cleanPppoe = dto.getPppoeUsername().trim();
             if (StringUtils.hasText(cleanPppoe)
-                    && subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndIdNot(orgId, cleanPppoe, id)) {
+                    && subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndIdNotAndStatusNot(orgId, cleanPppoe, id, "TERMINATED")) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "PPPoE username already exists in this organization: " + cleanPppoe);
             }
             sub.setPppoeUsername(StringUtils.hasText(cleanPppoe) ? cleanPppoe : null);

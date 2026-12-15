@@ -258,11 +258,14 @@ export function ServicePlanFormModal({
               <Input
                 type="number"
                 min={0}
+                step={1000}
+                placeholder="250000"
                 value={monthlyPrice}
                 onChange={(e) => setMonthlyPrice(e.target.value)}
                 className="h-8 text-xs font-mono"
                 required
               />
+              <p className="text-[10px] text-muted-foreground leading-tight">{t("billing.bss_plan_price_hint")}</p>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t("billing.bss_plan_cycle")}</Label>

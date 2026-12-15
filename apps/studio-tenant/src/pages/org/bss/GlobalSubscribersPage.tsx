@@ -9,6 +9,12 @@ import {
   Card,
   DataTable,
   DataTableColumnHeader,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EnterpriseCommandCenterShell,
   EnterpriseKpiGrid,
   EnterpriseToolbar,
@@ -19,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { Coins, Lock, PauseCircle, Pencil, PlayCircle, Plus, ShieldAlert, Users, XCircle } from "lucide-react";
+import { AlertTriangle, Coins, Loader2, Lock, PauseCircle, Pencil, PlayCircle, Plus, RefreshCw, ShieldAlert, Users, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { usePermissions } from "../../../hooks/use-permissions";
@@ -57,8 +63,11 @@ function buildSubscriptionColumns(opts: {
   formatCurrency: (val: number) => string;
   canManage: boolean;
   isTransitioning: boolean;
+  activeCustomerIds: Set<string>;
   onEdit: (sub: SubscriberSubscriptionRecord) => void;
   onTransition: (id: string, action: string) => void;
+  onRequestTerminate: (sub: SubscriberSubscriptionRecord) => void;
+  onReAssign: (sub: SubscriberSubscriptionRecord) => void;
 }): ColumnDef<SubscriberSubscriptionRecord>[] {
   return [
     {
@@ -127,8 +136,24 @@ function buildSubscriptionColumns(opts: {
       id: "actions",
       header: () => <div className="text-right">{opts.t("common.actions")}</div>,
       cell: ({ row }) => {
-        if (!opts.canManage || row.original.status === "TERMINATED") return null;
+        if (!opts.canManage) return null;
         const st = row.original.status;
+        if (st === "TERMINATED") {
+          if (opts.activeCustomerIds.has(row.original.customerId)) return null;
+          return (
+            <div className="flex items-center justify-end">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => opts.onReAssign(row.original)}
+                className="h-6 px-2 text-[11px] gap-1"
+              >
+                <RefreshCw className="size-3" />
+                {opts.t("billing.bss_action_reassign")}
+              </Button>
+            </div>
+          );
+        }
         return (
           <div className="flex items-center justify-end gap-1">
             {st === "ACTIVE" && (
@@ -155,15 +180,23 @@ function buildSubscriptionColumns(opts: {
                 {st === "PENDING_INSTALL" ? opts.t("billing.bss_action_activate") : opts.t("billing.bss_action_resume")}
               </Button>
             )}
-            <Button size="xs" variant="ghost" onClick={() => opts.onEdit(row.original)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              title={opts.t("billing.bss_subs_edit_btn")}
+              aria-label={opts.t("billing.bss_subs_edit_btn")}
+              onClick={() => opts.onEdit(row.original)}
+            >
               <Pencil className="size-3" />
             </Button>
             <Button
               size="xs"
               variant="ghost"
               className="text-destructive"
+              title={opts.t("billing.bss_action_terminate")}
+              aria-label={opts.t("billing.bss_action_terminate")}
               disabled={opts.isTransitioning}
-              onClick={() => opts.onTransition(row.original.id, "terminate")}
+              onClick={() => opts.onRequestTerminate(row.original)}
             >
               <XCircle className="size-3" />
             </Button>
@@ -241,6 +274,8 @@ export function GlobalSubscribersPage() {
   const [compactView, setCompactView] = React.useState(false);
   const [modalOpen, setModalOpen] = React.useState(false);
   const [editingSub, setEditingSub] = React.useState<SubscriberSubscriptionRecord | null>(null);
+  const [reAssignCustomerId, setReAssignCustomerId] = React.useState<string | undefined>(undefined);
+  const [terminateTarget, setTerminateTarget] = React.useState<SubscriberSubscriptionRecord | null>(null);
 
   const { data: subsPage, isLoading, isFetching, refetch } = useQuery<{ content?: SubscriberSubscriptionRecord[] }>({
     queryKey: ["bss-global-subscriptions", projectFilter],
@@ -275,6 +310,10 @@ export function GlobalSubscribersPage() {
   });
 
   const subscriptions = React.useMemo(() => subsPage?.content || [], [subsPage]);
+  const activeCustomerIds = React.useMemo(
+    () => new Set(subscriptions.filter((s) => s.status !== "TERMINATED").map((s) => s.customerId)),
+    [subscriptions]
+  );
   const projects = React.useMemo<ProjectOption[]>(
     () => orgProjects.map((p) => ({ id: p.id, name: p.name, code: p.code })),
     [orgProjects]
@@ -298,6 +337,7 @@ export function GlobalSubscribersPage() {
     onSuccess: (_, vars) => {
       setModalOpen(false);
       setEditingSub(null);
+      setReAssignCustomerId(undefined);
       toast.success(vars.editId ? t("billing.bss_sub_updated") : t("billing.bss_sub_created"));
       invalidateAll();
     },
@@ -308,6 +348,7 @@ export function GlobalSubscribersPage() {
     mutationFn: ({ id, action }: { id: string; action: string }) =>
       apiClient<SubscriberSubscriptionRecord>(`/api/v1/bss/subscriptions/${id}/${action}`, { method: "POST" }),
     onSuccess: (res) => {
+      setTerminateTarget(null);
       toast.success(t("billing.bss_sub_status_updated", { status: res.status }));
       invalidateAll();
     },
@@ -336,13 +377,21 @@ export function GlobalSubscribersPage() {
         formatCurrency,
         canManage: canManage && suiteUnlocked,
         isTransitioning: transitionMutation.isPending,
+        activeCustomerIds,
         onEdit: (sub) => {
+          setReAssignCustomerId(undefined);
           setEditingSub(sub);
           setModalOpen(true);
         },
         onTransition: (id, action) => transitionMutation.mutate({ id, action }),
+        onRequestTerminate: (sub) => setTerminateTarget(sub),
+        onReAssign: (sub) => {
+          setEditingSub(null);
+          setReAssignCustomerId(sub.customerId);
+          setModalOpen(true);
+        },
       }),
-    [canManage, formatCurrency, suiteUnlocked, t, transitionMutation]
+    [activeCustomerIds, canManage, formatCurrency, suiteUnlocked, t, transitionMutation]
   );
 
   return (
@@ -410,6 +459,7 @@ export function GlobalSubscribersPage() {
                   size="sm"
                   onClick={() => {
                     setEditingSub(null);
+                    setReAssignCustomerId(undefined);
                     setModalOpen(true);
                   }}
                   className="h-7 px-2.5 text-xs font-medium gap-1.5"
@@ -459,14 +509,62 @@ export function GlobalSubscribersPage() {
         open={modalOpen}
         onOpenChange={(o) => {
           setModalOpen(o);
-          if (!o) setEditingSub(null);
+          if (!o) {
+            setEditingSub(null);
+            setReAssignCustomerId(undefined);
+          }
         }}
         customers={customers}
         plans={plans}
+        fixedCustomerId={reAssignCustomerId}
         editingSub={editingSub}
         isSubmitting={saveMutation.isPending}
         onSubmit={(payload, editId) => saveMutation.mutate({ payload, editId })}
       />
+
+      <Dialog open={Boolean(terminateTarget)} onOpenChange={(o) => !o && setTerminateTarget(null)}>
+        <DialogContent className="sm:max-w-md border-border bg-card">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <AlertTriangle className="size-4 text-destructive" />
+              {t("billing.bss_terminate_confirm_title")}
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              {t("billing.bss_terminate_confirm_desc", {
+                contract: terminateTarget?.contractNumber || "",
+                customer: terminateTarget?.customerName || terminateTarget?.customerCode || "",
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 pt-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setTerminateTarget(null)}
+              disabled={transitionMutation.isPending}
+              className="h-7 px-2.5 text-xs font-medium"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={transitionMutation.isPending}
+              onClick={() => {
+                if (terminateTarget) {
+                  transitionMutation.mutate({ id: terminateTarget.id, action: "terminate" });
+                }
+              }}
+              className="h-7 px-2.5 text-xs font-medium gap-1.5"
+            >
+              {transitionMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
+              {t("billing.bss_action_terminate")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

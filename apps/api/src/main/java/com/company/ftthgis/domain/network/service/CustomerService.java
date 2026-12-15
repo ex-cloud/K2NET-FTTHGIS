@@ -232,6 +232,18 @@ public class CustomerService {
     public String deleteCustomer(UUID id) {
         Customer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Customer not found"));
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId != null && customer.getOrganization() != null && !orgId.equals(customer.getOrganization().getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Cross-tenant customer deletion forbidden.");
+        }
+        if (orgId != null && subscriberSubscriptionRepository != null
+                && subscriberSubscriptionRepository.findNonTerminatedByOrgAndCustomerId(orgId, customer.getId()).isPresent()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "Cannot delete subscriber '" + customer.getCode() + "' while an active or pending broadband subscription exists. Terminate the subscription first.");
+        }
         ODP parentOdp = customer.getOdp();
         if (parentOdp != null) {
             int used = parentOdp.getUsedPort() != null ? parentOdp.getUsedPort() : 0;

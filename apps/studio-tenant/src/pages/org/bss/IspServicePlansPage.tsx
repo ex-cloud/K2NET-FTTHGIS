@@ -106,10 +106,23 @@ function buildPlanColumns(opts: {
       cell: ({ row }) =>
         opts.canManage && opts.suiteUnlocked ? (
           <div className="flex items-center justify-end gap-1">
-            <Button size="xs" variant="ghost" onClick={() => opts.onEdit(row.original)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              title={opts.t("billing.bss_plans_edit_btn")}
+              aria-label={opts.t("billing.bss_plans_edit_btn")}
+              onClick={() => opts.onEdit(row.original)}
+            >
               <Pencil className="size-3" />
             </Button>
-            <Button size="xs" variant="ghost" className="text-destructive" onClick={() => opts.onDelete(row.original)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-destructive"
+              title={opts.t("common.delete")}
+              aria-label={opts.t("common.delete")}
+              onClick={() => opts.onDelete(row.original)}
+            >
               <Trash2 className="size-3" />
             </Button>
           </div>
@@ -329,7 +342,7 @@ export function IspServicePlansPage() {
       <ConfirmDeleteOspDialog
         open={Boolean(deleteTarget)}
         title={t("inventory.delete_confirm_title")}
-        description={t("inventory.delete_confirm_desc", { code: deleteTarget?.code || "" })}
+        description={t("billing.bss_plan_delete_confirm_desc", { code: deleteTarget?.code || "" })}
         isDeleting={deleteMutation.isPending}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {

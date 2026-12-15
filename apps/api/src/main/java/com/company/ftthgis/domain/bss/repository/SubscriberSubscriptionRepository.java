@@ -28,9 +28,9 @@ public interface SubscriberSubscriptionRepository
             @Param("orgId") UUID orgId,
             @Param("customerId") UUID customerId);
 
-    boolean existsByOrganizationIdAndPppoeUsernameIgnoreCase(UUID organizationId, String pppoeUsername);
+    boolean existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndStatusNot(UUID organizationId, String pppoeUsername, String excludedStatus);
 
-    boolean existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndIdNot(UUID organizationId, String pppoeUsername, UUID id);
+    boolean existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndIdNotAndStatusNot(UUID organizationId, String pppoeUsername, UUID id, String excludedStatus);
 
     boolean existsByOrganizationIdAndContractNumberIgnoreCase(UUID organizationId, String contractNumber);
 

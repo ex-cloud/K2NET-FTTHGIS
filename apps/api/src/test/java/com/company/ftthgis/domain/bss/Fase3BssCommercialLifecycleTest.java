@@ -146,7 +146,7 @@ class Fase3BssCommercialLifecycleTest {
         when(customerRepository.findById(custId)).thenReturn(Optional.of(customer));
         when(planRepository.findByIdAndOrganizationId(planId, orgAId)).thenReturn(Optional.of(plan));
         when(subscriptionRepository.findNonTerminatedByOrgAndCustomerId(orgAId, custId)).thenReturn(Optional.empty());
-        when(subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCase(orgAId, "budi@isp.net"))
+        when(subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndStatusNot(orgAId, "budi@isp.net", "TERMINATED"))
                 .thenReturn(false);
         when(subscriptionRepository.existsByOrganizationIdAndContractNumberIgnoreCase(eq(orgAId), anyString()))
                 .thenReturn(false);
@@ -290,5 +290,60 @@ class Fase3BssCommercialLifecycleTest {
 
         assertEquals(1500, realQuotaService.getEffectiveMaxCustomers(orgA));
         assertEquals(7500, realQuotaService.getEffectiveMaxHomepasses(orgA));
+    }
+
+    @Test
+    void subscriptionRejectsDuplicateActivePppoeButAllowsReuseAfterTerminate() {
+        UUID custId = UUID.randomUUID();
+        UUID planId = UUID.randomUUID();
+        Customer customer = new Customer();
+        customer.setId(custId);
+        customer.setOrganization(orgA);
+        customer.setProject(projectA);
+        customer.setCode("CUST-0001");
+        IspServicePlan plan = IspServicePlan.builder()
+                .id(planId)
+                .organization(orgA)
+                .code("HOME-30M")
+                .name("Home 30M")
+                .downloadMbps(30)
+                .uploadMbps(15)
+                .monthlyPrice(BigDecimal.valueOf(250000))
+                .isActive(true)
+                .build();
+
+        when(packageSubscriptionService.hasActiveFeature(orgAId, IspServicePlanService.BSS_BILLING_FEATURE_KEY))
+                .thenReturn(true);
+        when(customerRepository.findById(custId)).thenReturn(Optional.of(customer));
+        when(planRepository.findByIdAndOrganizationId(planId, orgAId)).thenReturn(Optional.of(plan));
+        when(subscriptionRepository.findNonTerminatedByOrgAndCustomerId(orgAId, custId)).thenReturn(Optional.empty());
+        when(subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndStatusNot(orgAId, "andi@kdua.net", "TERMINATED"))
+                .thenReturn(true);
+
+        SubscriberSubscriptionDto req = SubscriberSubscriptionDto.builder()
+                .customerId(custId)
+                .planId(planId)
+                .pppoeUsername("andi@kdua.net")
+                .status("ACTIVE")
+                .build();
+
+        ResponseStatusException conflict = assertThrows(ResponseStatusException.class,
+                () -> subscriptionService.createSubscription(req));
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatusCode());
+
+        // Once previous contract is TERMINATED, statusNot("TERMINATED") returns false -> reuse succeeds
+        when(subscriptionRepository.existsByOrganizationIdAndPppoeUsernameIgnoreCaseAndStatusNot(orgAId, "andi@kdua.net", "TERMINATED"))
+                .thenReturn(false);
+        when(subscriptionRepository.existsByOrganizationIdAndContractNumberIgnoreCase(eq(orgAId), anyString()))
+                .thenReturn(false);
+        when(subscriptionRepository.save(any(SubscriberSubscription.class))).thenAnswer(inv -> {
+            SubscriberSubscription s = inv.getArgument(0);
+            s.setId(UUID.randomUUID());
+            return s;
+        });
+
+        SubscriberSubscriptionDto created = subscriptionService.createSubscription(req);
+        assertEquals("andi@kdua.net", created.getPppoeUsername());
+        assertEquals("ACTIVE", created.getStatus());
     }
 }

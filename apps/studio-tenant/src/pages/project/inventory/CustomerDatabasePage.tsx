@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { networkApi } from "../../../lib/api/network";
 import { usePermissions } from "../../../hooks/use-permissions";
+import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
 import { AssetDialog } from "../../../components/inventory/AssetDialogs";
 import {
   InventoryDeleteDialog,
@@ -58,11 +59,13 @@ interface CustomerRecord {
   effectiveMonthlyPrice?: number;
 }
 
-type StatusFilter = "ALL" | "ACTIVE" | "ONLINE" | "INACTIVE" | "OFFLINE";
+type StatusFilter = "ALL" | "ACTIVE" | "ONLINE" | "ISOLATED" | "INACTIVE" | "OFFLINE";
 
 function buildCustomerColumns(opts: {
   t: ReturnType<typeof useTranslation>["t"];
+  formatCurrency: (val: number) => string;
   canManage: boolean;
+  canManageBss: boolean;
   hasPlans: boolean;
   isLifecyclePending: boolean;
   onAssignPlan: (item: CustomerRecord) => void;
@@ -112,7 +115,12 @@ function buildCustomerColumns(opts: {
       cell: ({ row }) =>
         row.original.activePlanName ? (
           <div className="font-mono text-xs">
-            <div className="font-medium text-foreground">{row.original.activePlanName}</div>
+            <div className="font-medium text-foreground">
+              {row.original.activePlanName}
+              {row.original.effectiveMonthlyPrice != null
+                ? ` · ${opts.formatCurrency(Number(row.original.effectiveMonthlyPrice))}`
+                : ""}
+            </div>
             <div className="text-[10px] text-muted-foreground">
               {row.original.pppoeUsername || row.original.activePlanCode}
             </div>
@@ -153,7 +161,7 @@ function buildCustomerColumns(opts: {
         const subStatus = row.original.subscriptionStatus;
         return (
           <div className="flex items-center justify-end gap-1">
-            {opts.canManage && !subId && opts.hasPlans && (
+            {opts.canManageBss && !subId && opts.hasPlans && (
               <Button
                 type="button"
                 variant="outline"
@@ -165,7 +173,7 @@ function buildCustomerColumns(opts: {
                 {opts.t("billing.bss_subs_assign_btn")}
               </Button>
             )}
-            {opts.canManage && subId && subStatus === "ACTIVE" && (
+            {opts.canManageBss && subId && subStatus === "ACTIVE" && (
               <Button
                 type="button"
                 variant="outline"
@@ -178,7 +186,7 @@ function buildCustomerColumns(opts: {
                 {opts.t("billing.bss_action_isolate")}
               </Button>
             )}
-            {opts.canManage && subId && (subStatus === "ISOLATED" || subStatus === "PENDING_INSTALL") && (
+            {opts.canManageBss && subId && (subStatus === "ISOLATED" || subStatus === "SUSPENDED" || subStatus === "PENDING_INSTALL") && (
               <Button
                 type="button"
                 variant="outline"
@@ -234,11 +242,14 @@ function buildCustomerColumns(opts: {
 }
 
 export function CustomerDatabasePage() {
-  const { t } = useTranslation();
+  const { t, formatCurrency } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
+  const { canAccessBssSuite } = useTenantSubscription();
   const canManage = canAccess("network.manage");
+  const canManageBss =
+    (canAccess("subscribers.billing.manage") || canAccess("billing.manage") || canManage) && canAccessBssSuite;
   const params = useParams({ strict: false }) as { projectId?: string };
   const projectId = params?.projectId || "";
 
@@ -266,6 +277,7 @@ export function CustomerDatabasePage() {
       toast.success(t("billing.bss_sub_created"));
       void queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["bss-global-subscriptions"] });
+      void queryClient.invalidateQueries({ queryKey: ["bss-global-subscriptions-summary"] });
     },
     onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
   });
@@ -277,6 +289,7 @@ export function CustomerDatabasePage() {
       toast.success(t("billing.bss_sub_status_updated", { status: res.status }));
       void queryClient.invalidateQueries({ queryKey: ["project-customers", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["bss-global-subscriptions"] });
+      void queryClient.invalidateQueries({ queryKey: ["bss-global-subscriptions-summary"] });
     },
     onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
   });
@@ -303,7 +316,8 @@ export function CustomerDatabasePage() {
   const filteredCustomers = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return customers.filter((item) => {
-      if (statusFilter !== "ALL" && (item.status || "").toUpperCase() !== statusFilter) {
+      const effectiveStatus = (item.subscriptionStatus || item.status || "").toUpperCase();
+      if (statusFilter !== "ALL" && effectiveStatus !== statusFilter) {
         return false;
       }
       if (!q) return true;
@@ -362,7 +376,9 @@ export function CustomerDatabasePage() {
     () =>
       buildCustomerColumns({
         t,
+        formatCurrency,
         canManage,
+        canManageBss,
         hasPlans: servicePlans.length > 0,
         isLifecyclePending: lifecycleMutation.isPending,
         onAssignPlan: (item) => setAssignPlanCustomer(item),
@@ -374,7 +390,7 @@ export function CustomerDatabasePage() {
         },
         onDelete: (item) => setDeleteTarget(item),
       }),
-    [canManage, handleViewMap, lifecycleMutation, servicePlans.length, t]
+    [canManage, canManageBss, formatCurrency, handleViewMap, lifecycleMutation, servicePlans.length, t]
   );
 
   const addButton = canManage ? (
@@ -457,6 +473,7 @@ export function CustomerDatabasePage() {
                   <SelectItem value="ALL">{t("inventory.core_all_statuses")}</SelectItem>
                   <SelectItem value="ACTIVE">{t("inventory.core_status_active")}</SelectItem>
                   <SelectItem value="ONLINE">{t("inventory.inv_status_online")}</SelectItem>
+                  <SelectItem value="ISOLATED">{t("billing.bss_status_isolated")}</SelectItem>
                   <SelectItem value="INACTIVE">{t("inventory.inv_status_inactive")}</SelectItem>
                   <SelectItem value="OFFLINE">{t("inventory.core_status_offline")}</SelectItem>
                 </SelectContent>
