@@ -210,6 +210,14 @@ public class IspServicePlanService {
         String cycle = StringUtils.hasText(dto.getBillingCycle()) ? dto.getBillingCycle().trim().toUpperCase(Locale.ROOT) : "MONTHLY";
         plan.setBillingCycle(ALLOWED_CYCLES.contains(cycle) ? cycle : "MONTHLY");
         plan.setGraceDays(dto.getGraceDays() != null ? dto.getGraceDays() : 7);
+        if (dto.getSlaTargetPercent() != null) {
+            plan.setSlaTargetPercent(dto.getSlaTargetPercent());
+        } else {
+            BigDecimal defaultSla = "DEDICATED".equals(plan.getPlanType())
+                    ? new BigDecimal("99.90")
+                    : ("BUSINESS".equals(plan.getPlanType()) ? new BigDecimal("99.50") : new BigDecimal("99.00"));
+            plan.setSlaTargetPercent(defaultSla);
+        }
         String defaultRadius = dto.getDownloadMbps() + "M/" + dto.getUploadMbps() + "M";
         plan.setRadiusProfileName(StringUtils.hasText(dto.getRadiusProfileName()) ? dto.getRadiusProfileName().trim() : defaultRadius);
         plan.setIsolationProfileName(StringUtils.hasText(dto.getIsolationProfileName()) ? dto.getIsolationProfileName().trim() : "ISOLIR_DEFAULT");
@@ -233,6 +241,7 @@ public class IspServicePlanService {
                 .currency(plan.getCurrency())
                 .billingCycle(plan.getBillingCycle())
                 .graceDays(plan.getGraceDays())
+                .slaTargetPercent(plan.getSlaTargetPercent())
                 .radiusProfileName(plan.getRadiusProfileName())
                 .isolationProfileName(plan.getIsolationProfileName())
                 .isActive(plan.getIsActive())

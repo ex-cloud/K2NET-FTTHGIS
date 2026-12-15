@@ -12,11 +12,13 @@ import (
 )
 
 type BlastPayload struct {
-	Phone        string `json:"phone"`
-	Message      string `json:"message,omitempty"`
-	TemplateName string `json:"templateName,omitempty"`
-	Language     string `json:"language,omitempty"` // language code, e.g., "id"
-	Components   []any  `json:"components,omitempty"`
+	Phone         string `json:"phone"`
+	Message       string `json:"message,omitempty"`
+	TemplateName  string `json:"templateName,omitempty"`
+	Language      string `json:"language,omitempty"` // language code, e.g., "id"
+	Components    []any  `json:"components,omitempty"`
+	PhoneNumberID string `json:"phoneNumberId,omitempty"`
+	AccessToken   string `json:"accessToken,omitempty"`
 }
 
 type BlastWorker struct {
@@ -108,16 +110,23 @@ func (w *BlastWorker) processQueue(ctx context.Context, queueKey string) {
 			sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 
+			var creds *CredentialsOverride
+			if p.PhoneNumberID != "" || p.AccessToken != "" {
+				creds = &CredentialsOverride{
+					PhoneNumberID: p.PhoneNumberID,
+					AccessToken:   p.AccessToken,
+				}
+			}
+
 			var err error
 			if p.TemplateName != "" {
-				err = w.client.SendTemplate(sendCtx, p.Phone, p.TemplateName, p.Language, p.Components)
+				err = w.client.SendTemplateWithCreds(sendCtx, p.Phone, p.TemplateName, p.Language, p.Components, creds)
 			} else {
-				err = w.client.SendText(sendCtx, p.Phone, p.Message)
+				_, err = w.client.SendTextWithCredsResult(sendCtx, p.Phone, p.Message, creds)
 			}
 
 			if err != nil {
 				logger.Error(sendCtx, "Failed to send blast message", zap.String("phone", p.Phone), zap.Error(err))
-				// Optionally enqueue to a failed queue or retry
 			}
 		}(payload)
 	}

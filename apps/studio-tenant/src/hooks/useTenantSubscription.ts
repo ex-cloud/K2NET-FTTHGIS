@@ -305,6 +305,8 @@ export function useTenantSubscription() {
       canAccessCoverageWidget: hasActiveFeature("feature.sales.coverage_checker") || features.isProOrEnterprise,
       canAccessBssSuite: hasActiveFeature("feature.bss.customer_billing") || features.isProOrEnterprise,
       canAccessRadiusAaa: hasActiveFeature("feature.network.radius_aaa") || features.isProOrEnterprise,
+      canAccessWaOutage: hasActiveFeature("feature.notification.wa_blast"),
+      canAccessWarehouseOnt: hasActiveFeature("feature.inventory.warehouse_ont") || features.isEnterprise,
     }),
     [features, hasActiveFeature, summary?.hasApiAccess, summary?.hasSso]
   );

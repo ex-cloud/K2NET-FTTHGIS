@@ -26,6 +26,7 @@ public class IspServicePlanDto {
     private String currency;
     private String billingCycle;
     private Integer graceDays;
+    private BigDecimal slaTargetPercent;
     private String radiusProfileName;
     private String isolationProfileName;
     private Boolean isActive;

@@ -1,5 +1,7 @@
 package com.company.ftthgis.domain.network.service;
 
+import com.company.ftthgis.domain.bss.entity.TenantPaymentConfig;
+import com.company.ftthgis.domain.bss.repository.TenantPaymentConfigRepository;
 import com.company.ftthgis.domain.network.dto.OutageBlastResultDto;
 import com.company.ftthgis.domain.network.entity.Customer;
 import com.company.ftthgis.domain.network.entity.ODC;
@@ -11,10 +13,13 @@ import com.company.ftthgis.domain.tenant.entity.Organization;
 import com.company.ftthgis.domain.tenant.repository.OrganizationRepository;
 import com.company.ftthgis.service.TenantPackageSubscriptionService;
 import com.company.ftthgis.service.WhatsAppGatewayClient;
+import com.company.ftthgis.util.SecretEncryptionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -40,6 +45,12 @@ public class WhatsAppOutageNotificationService {
     private final ODPRepository odpRepository;
     private final ODCRepository odcRepository;
     private final OrganizationRepository organizationRepository;
+
+    @Autowired(required = false)
+    private TenantPaymentConfigRepository paymentConfigRepository;
+
+    @Autowired(required = false)
+    private SecretEncryptionUtil secretEncryptionUtil;
 
     /**
      * Trigger an automated WhatsApp outage broadcast for a specified network asset (ODC or ODP).
@@ -120,7 +131,9 @@ public class WhatsAppOutageNotificationService {
             }
             String formattedPhone = cleanPhone.startsWith("+") ? cleanPhone : "+" + cleanPhone;
 
+            String ispBrand = StringUtils.hasText(org.getName()) ? org.getName().trim() : org.getSlug();
             String bodyText = formatOutageMessage(
+                    ispBrand,
                     c.getName() != null ? c.getName() : "Pelanggan Terhormat",
                     assetCode,
                     assetType,
@@ -146,11 +159,41 @@ public class WhatsAppOutageNotificationService {
                     .build();
         }
 
-        // 3. Dispatch to Gateway
+        // 3. Resolve optional per-tenant Meta WhatsApp Cloud API credentials (AES-256-GCM AAD)
+        String phoneNumberId = null;
+        String accessToken = null;
+        if (paymentConfigRepository != null) {
+            TenantPaymentConfig cfg = paymentConfigRepository.findFirstByOrganizationId(org.getId()).orElse(null);
+            if (cfg != null) {
+                phoneNumberId = cfg.getWaPhoneNumberId();
+                if (StringUtils.hasText(cfg.getWaAccessTokenEnc()) && secretEncryptionUtil != null) {
+                    try {
+                        accessToken = secretEncryptionUtil.decryptWithAad(cfg.getWaAccessTokenEnc(), org.getId().toString());
+                    } catch (Exception ex) {
+                        log.warn("⚠️ [WA-OUTAGE] Failed decrypting tenant WA token for org={}: {}", org.getSlug(), ex.getMessage());
+                    }
+                }
+            }
+        }
+
+        // 4. Dispatch to Gateway (use 2-arg overload when no per-tenant credentials override is set)
         Optional<WhatsAppGatewayClient.BlastResponseData> blastResult =
-                whatsAppGatewayClient.sendBlast(org.getSlug(), messages);
+                (StringUtils.hasText(phoneNumberId) || StringUtils.hasText(accessToken))
+                        ? whatsAppGatewayClient.sendBlast(org.getSlug(), messages, phoneNumberId, accessToken)
+                        : whatsAppGatewayClient.sendBlast(org.getSlug(), messages);
 
         if (blastResult.isPresent()) {
+            String gwStatus = blastResult.get().getStatus();
+            if ("skipped_unconfigured".equalsIgnoreCase(gwStatus)) {
+                log.info("ℹ️ [WA-OUTAGE] WhatsApp Cloud API not configured for tenant {}; {} recipients skipped honestly.", org.getSlug(), messages.size());
+                return OutageBlastResultDto.builder()
+                        .status("SKIPPED_UNCONFIGURED")
+                        .reason("WA_UNCONFIGURED")
+                        .message("Outage blast recorded, but WhatsApp Cloud API credentials are not configured in Billing Settings.")
+                        .affectedCustomersCount(totalAffected)
+                        .queuedCount(0)
+                        .build();
+            }
             int queuedCount = blastResult.get().getCount() > 0 ? blastResult.get().getCount() : messages.size();
             log.info("✅ [WA-OUTAGE] Successfully queued {} WhatsApp outage alerts for tenant {}", queuedCount, org.getSlug());
 
@@ -215,9 +258,9 @@ public class WhatsAppOutageNotificationService {
         return null;
     }
 
-    private String formatOutageMessage(String customerName, String assetCode, String assetType, String reason) {
+    private String formatOutageMessage(String ispBrand, String customerName, String assetCode, String assetType, String reason) {
         return String.format(
-                "⚠️ *Pemberitahuan Gangguan Fiber Optik (K2NET)*\n\n" +
+                "⚠️ *Pemberitahuan Gangguan Fiber Optik (%s)*\n\n" +
                 "Halo *%s*,\n\n" +
                 "Terdeteksi gangguan jaringan fiber optik yang berpotensi memengaruhi koneksi internet di lokasi Anda:\n" +
                 "• Klaster Node: *%s* (%s)\n" +
@@ -225,6 +268,7 @@ public class WhatsAppOutageNotificationService {
                 "Tim teknisi lapangan saat ini sedang dalam perjalanan untuk penanganan darurat dan splicing fiber.\n" +
                 "Layanan akan segera dipulihkan secepatnya.\n\n" +
                 "Terima kasih atas kesabaran dan pengertian Anda.",
+                ispBrand,
                 customerName,
                 assetCode,
                 assetType,

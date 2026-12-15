@@ -71,6 +71,14 @@ public class WhatsAppGatewayClient {
      * @return Optional containing BlastResponseData if queued, empty otherwise
      */
     public Optional<BlastResponseData> sendBlast(String tenantSlug, List<BlastMessageItem> messages) {
+        return sendBlast(tenantSlug, messages, null, null);
+    }
+
+    public Optional<BlastResponseData> sendBlast(
+            String tenantSlug,
+            List<BlastMessageItem> messages,
+            String phoneNumberIdOverride,
+            String accessTokenOverride) {
         if (messages == null || messages.isEmpty()) {
             return Optional.empty();
         }
@@ -90,6 +98,12 @@ public class WhatsAppGatewayClient {
             Map<String, Object> body = new HashMap<>();
             body.put("tenantSlug", tenantSlug);
             body.put("messages", messages);
+            if (phoneNumberIdOverride != null && !phoneNumberIdOverride.isBlank()) {
+                body.put("phoneNumberId", phoneNumberIdOverride.trim());
+            }
+            if (accessTokenOverride != null && !accessTokenOverride.isBlank()) {
+                body.put("accessToken", accessTokenOverride.trim());
+            }
 
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
 

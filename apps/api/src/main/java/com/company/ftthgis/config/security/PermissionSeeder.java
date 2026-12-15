@@ -116,6 +116,13 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("customer.view",   "View Customer Data",       "customer", SCOPE_TENANT),
             new PermissionData("approval.manage", "View Approval Requests",   "approval", SCOPE_TENANT),
 
+            // outage & warehouse — Outage Impact Radar, Corporate SLA & CPE/ONT Warehouse Lifecycle
+            new PermissionData("outage.view",      "View Network Outage Radar, Corporate SLA & Planned Maintenance", "network",   SCOPE_TENANT),
+            new PermissionData("outage.manage",    "Create, Update & Resolve Network Outages & Planned Maintenance", "network",   SCOPE_TENANT),
+            new PermissionData("outage.broadcast", "Dispatch Automated WhatsApp Outage Broadcasts to Subscribers",   "network",   SCOPE_TENANT),
+            new PermissionData("warehouse.view",   "View Warehouse Material Inventory, ONT Serials & Stock Ledger",  "inventory", SCOPE_TENANT),
+            new PermissionData("warehouse.manage", "Manage Warehouse Stock Adjustments & ONT/CPE Asset Lifecycle",   "inventory", SCOPE_TENANT),
+
             // report & audit — operational reporting & tenant audit trail
             new PermissionData("report.view",   "View Reports",    "report", SCOPE_TENANT),
             new PermissionData("report.export", "Export Reports",  "report", SCOPE_TENANT),
@@ -309,17 +316,19 @@ public class PermissionSeeder implements CommandLineRunner {
             "dashboard.view", "projects.view", "map.view", "map.edit", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "network.monitor", "network.manage", "network.nodes", "network.pop.manage", "network.osp.manage", "network.otdr.analyze", "network.audit",
             "radius.view", "radius.manage", "radius.coa.execute", "ipam.manage", "olt.provision", "olt.reboot",
-            "inventory.view", "inventory.edit",
+            "outage.view", "outage.manage", "outage.broadcast",
+            "inventory.view", "inventory.edit", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
             "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
-            "network.view", "radius.view", "olt.provision", "olt.reboot", "inventory.view",
+            "network.view", "radius.view", "olt.provision", "olt.reboot", "outage.view",
+            "inventory.view", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.update", "task.update");
         // Viewer is strictly a read-only operational GIS & project observer — NEVER granted org/billing/security/team/audit permissions
         syncSystemRole("viewer", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view",
-            "network.view", "radius.view", "inventory.view");
+            "network.view", "radius.view", "outage.view", "inventory.view", "warehouse.view");
 
         // 5. Evict Hibernate L2 Cache AFTER mutations so fresh role mappings are immediately visible
         evictSecondLevelCache();

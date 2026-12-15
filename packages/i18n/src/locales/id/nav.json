@@ -302,5 +302,12 @@
   "net_vlan_registry": "Registri VLAN (1–4094)",
   "sub_active_list": "Daftar Pelanggan Aktif",
   "sub_ont_provisioning": "Provisioning ONT & Optik",
-  "sub_pppoe_sessions": "Sesi PPPoE Area POP"
+  "sub_pppoe_sessions": "Sesi PPPoE Area POP",
+  "issues_outage_radar": "Radar Outage & SLA",
+  "tenant_warehouse": "Gudang & Aset CPE",
+  "wh_sec_stock": "Inventaris Material",
+  "wh_material_stock": "Stok Gudang Material",
+  "wh_sec_cpe": "Siklus Hidup Aset ONT/CPE",
+  "wh_ont_serials": "Serial Number ONT",
+  "wh_stock_movements": "Buku Besar Pergerakan Stok"
 }

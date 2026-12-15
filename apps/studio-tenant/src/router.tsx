@@ -166,6 +166,15 @@ const VlanRegistryPage = lazyWithRetry(() =>
 const OntProvisioningPage = lazyWithRetry(() =>
   import("./pages/project/subscribers/OntProvisioningPage").then((m) => ({ default: m.OntProvisioningPage }))
 );
+const WarehouseInventoryPage = lazyWithRetry(() =>
+  import("./pages/org/warehouse/WarehouseInventoryPage").then((m) => ({ default: m.WarehouseInventoryPage }))
+);
+const WarehouseOntSerialsPage = lazyWithRetry(() =>
+  import("./pages/org/warehouse/WarehouseOntSerialsPage").then((m) => ({ default: m.WarehouseOntSerialsPage }))
+);
+const WarehouseMovementsPage = lazyWithRetry(() =>
+  import("./pages/org/warehouse/WarehouseMovementsPage").then((m) => ({ default: m.WarehouseMovementsPage }))
+);
 const PublicInvoicePayPage = lazyWithRetry(() =>
   import("./pages/public/PublicInvoicePayPage").then((m) => ({ default: m.PublicInvoicePayPage }))
 );
@@ -238,6 +247,9 @@ const TroubleTicketsPage = lazyWithRetry(() =>
 );
 const DispatcherPage = lazyWithRetry(() =>
   import("./pages/project/issues/DispatcherPage").then((m) => ({ default: m.DispatcherPage }))
+);
+const OutageRadarSlaPage = lazyWithRetry(() =>
+  import("./pages/project/issues/OutageRadarSlaPage").then((m) => ({ default: m.OutageRadarSlaPage }))
 );
 // Project Settings
 const ProjectGeneralSettings = lazyWithRetry(() =>
@@ -586,6 +598,42 @@ const orgNetworkVlansRoute = createRoute({
   component: () => (
     <Lazy>
       <VlanRegistryPage />
+    </Lazy>
+  ),
+});
+
+const orgWarehouseFallbackRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/warehouse",
+  component: () => <Navigate to="/warehouse/inventory" />,
+});
+
+const orgWarehouseInventoryRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/warehouse/inventory",
+  component: () => (
+    <Lazy>
+      <WarehouseInventoryPage />
+    </Lazy>
+  ),
+});
+
+const orgWarehouseOntSerialsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/warehouse/ont-serials",
+  component: () => (
+    <Lazy>
+      <WarehouseOntSerialsPage />
+    </Lazy>
+  ),
+});
+
+const orgWarehouseMovementsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/warehouse/movements",
+  component: () => (
+    <Lazy>
+      <WarehouseMovementsPage />
     </Lazy>
   ),
 });
@@ -1157,6 +1205,18 @@ const projectDispatcherRoute = createRoute({
   ),
 });
 
+const projectOutagesRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/issues/outages",
+  component: () => (
+    <IssuesPageWrapper>
+      <Lazy>
+        <OutageRadarSlaPage />
+      </Lazy>
+    </IssuesPageWrapper>
+  ),
+});
+
 function ProjectIssuesRedirect() {
   const { projectId } = useParams({ strict: false }) as { projectId: string };
   return <Navigate to="/project/$projectId/issues/tickets" params={{ projectId }} />;
@@ -1296,6 +1356,10 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   orgNetworkFallbackRoute,
   orgNetworkIpamRoute,
   orgNetworkVlansRoute,
+  orgWarehouseFallbackRoute,
+  orgWarehouseInventoryRoute,
+  orgWarehouseOntSerialsRoute,
+  orgWarehouseMovementsRoute,
   teamRoute,
   teamMembersRoute,
   teamRolesRoute,
@@ -1357,6 +1421,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectUsersFallbackRoute,
   projectTicketsRoute,
   projectDispatcherRoute,
+  projectOutagesRoute,
   projectIssuesFallbackRoute,
   projectAuditLogsRoute,
   projectGeneralSettingsRoute,

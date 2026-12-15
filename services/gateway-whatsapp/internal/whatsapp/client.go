@@ -94,7 +94,25 @@ func (c *Client) SendTextWithCredsResult(ctx context.Context, to, body string, c
 	return c.sendWithCreds(ctx, payload, creds)
 }
 
+func (c *Client) HasCredentials(creds *CredentialsOverride) bool {
+	token := strings.TrimSpace(c.accessToken)
+	phoneID := strings.TrimSpace(c.phoneNumberID)
+	if creds != nil {
+		if strings.TrimSpace(creds.AccessToken) != "" {
+			token = strings.TrimSpace(creds.AccessToken)
+		}
+		if strings.TrimSpace(creds.PhoneNumberID) != "" {
+			phoneID = strings.TrimSpace(creds.PhoneNumberID)
+		}
+	}
+	return token != "" && phoneID != ""
+}
+
 func (c *Client) SendTemplate(ctx context.Context, to, name, langCode string, components []any) error {
+	return c.SendTemplateWithCreds(ctx, to, name, langCode, components, nil)
+}
+
+func (c *Client) SendTemplateWithCreds(ctx context.Context, to, name, langCode string, components []any, creds *CredentialsOverride) error {
 	payload := TemplateMessagePayload{
 		MessagingProduct: "whatsapp",
 		RecipientType:    "individual",
@@ -105,7 +123,7 @@ func (c *Client) SendTemplate(ctx context.Context, to, name, langCode string, co
 	payload.Template.Language.Code = langCode
 	payload.Template.Components = components
 
-	_, err := c.sendWithCreds(ctx, payload, nil)
+	_, err := c.sendWithCreds(ctx, payload, creds)
 	return err
 }
 

@@ -15,12 +15,14 @@ import {
   Plug,
   Radio,
   UserCheck,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 
 import type { TranslationKey } from "@k2net/i18n";
 import { TENANT_BSS_SIDEBAR_CONFIG } from "./tenant-bss-navigation";
 import { TENANT_NETWORK_SIDEBAR_CONFIG } from "./tenant-network-navigation";
+import { TENANT_WAREHOUSE_SIDEBAR_CONFIG } from "./tenant-warehouse-navigation";
 
 export interface SubMenuItem {
   id: string;
@@ -101,6 +103,20 @@ export const ORG_NAV_ITEMS: NavItem[] = [
       "radius.manage",
       "ipam.manage",
       "network.view",
+    ],
+  },
+  {
+    id: "warehouse",
+    title: "Warehouse & CPE",
+    translationKey: "nav.tenant_warehouse",
+    href: "/warehouse/inventory",
+    icon: Package,
+    shortcut: "G then W",
+    hasSecondarySidebar: true,
+    requiredPermission: [
+      "warehouse.view",
+      "warehouse.manage",
+      "inventory.view",
     ],
   },
   {
@@ -192,6 +208,7 @@ export const ORG_NAV_ITEMS: NavItem[] = [
 export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
   subscribers: TENANT_BSS_SIDEBAR_CONFIG,
   network: TENANT_NETWORK_SIDEBAR_CONFIG,
+  warehouse: TENANT_WAREHOUSE_SIDEBAR_CONFIG,
   billing: {
     headerTitle: "Plan & License",
     translationKey: "nav.tenant_billing",

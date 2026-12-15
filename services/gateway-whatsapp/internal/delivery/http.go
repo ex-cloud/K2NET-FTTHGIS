@@ -152,8 +152,10 @@ func (h *HTTPHandler) SendOTP(c *gin.Context) {
 }
 
 type BlastRequest struct {
-	TenantSlug string                  `json:"tenantSlug" binding:"required"`
-	Messages   []whatsapp.BlastPayload `json:"messages" binding:"required"`
+	TenantSlug    string                  `json:"tenantSlug" binding:"required"`
+	Messages      []whatsapp.BlastPayload `json:"messages" binding:"required"`
+	PhoneNumberID string                  `json:"phoneNumberId,omitempty"`
+	AccessToken   string                  `json:"accessToken,omitempty"`
 }
 
 func (h *HTTPHandler) SendBlast(c *gin.Context) {
@@ -164,9 +166,42 @@ func (h *HTTPHandler) SendBlast(c *gin.Context) {
 		return
 	}
 
+	var creds *whatsapp.CredentialsOverride
+	if strings.TrimSpace(req.PhoneNumberID) != "" || strings.TrimSpace(req.AccessToken) != "" {
+		creds = &whatsapp.CredentialsOverride{
+			PhoneNumberID: strings.TrimSpace(req.PhoneNumberID),
+			AccessToken:   strings.TrimSpace(req.AccessToken),
+		}
+	}
+
+	if !h.client.HasCredentials(creds) {
+		h.audit.LogSuccess(ctx,
+			req.TenantSlug, "whatsapp-gateway",
+			"WHATSAPP_BLAST_SKIPPED_UNCONFIGURED", "WHATSAPP", req.TenantSlug,
+			auditclient.GroupMessaging, "gateway-whatsapp",
+			map[string]any{"attemptedCount": len(req.Messages), "status": "skipped_unconfigured"},
+		)
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data": gin.H{
+				"status": "skipped_unconfigured",
+				"count":  0,
+			},
+		})
+		return
+	}
+
 	queueKey := "wa:blast:" + req.TenantSlug
 	pipe := h.rdb.Pipeline()
 	for _, msg := range req.Messages {
+		if creds != nil {
+			if msg.PhoneNumberID == "" {
+				msg.PhoneNumberID = creds.PhoneNumberID
+			}
+			if msg.AccessToken == "" {
+				msg.AccessToken = creds.AccessToken
+			}
+		}
 		jsonData, err := json.Marshal(msg)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "INTERNAL_ERROR", "message": "Failed to marshal message payload"}})

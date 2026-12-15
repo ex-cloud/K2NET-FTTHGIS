@@ -44,6 +44,7 @@ export function TenantSecondarySidebar({ projectId }: TenantSecondarySidebarProp
       // Layer 1: Org Scope
       if (pathname.startsWith("/subscribers") || pathname.startsWith("/customer-billing")) rawConfig = ORG_SECONDARY_CONFIGS.subscribers;
       else if (pathname.startsWith("/radius") || pathname.startsWith("/network")) rawConfig = ORG_SECONDARY_CONFIGS.network;
+      else if (pathname.startsWith("/warehouse")) rawConfig = ORG_SECONDARY_CONFIGS.warehouse;
       else if (pathname.startsWith("/team")) rawConfig = ORG_SECONDARY_CONFIGS.team;
       else if (pathname.startsWith("/settings")) rawConfig = ORG_SECONDARY_CONFIGS.settings;
       else if (pathname.startsWith("/billing")) rawConfig = ORG_SECONDARY_CONFIGS.billing;

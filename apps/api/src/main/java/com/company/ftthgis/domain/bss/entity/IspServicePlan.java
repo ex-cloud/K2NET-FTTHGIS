@@ -75,6 +75,10 @@ public class IspServicePlan extends OrganizationAwareEntity {
     @Builder.Default
     private Integer graceDays = 7;
 
+    @Column(name = "sla_target_percent", nullable = false, precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal slaTargetPercent = new BigDecimal("99.00");
+
     @Column(name = "radius_profile_name", length = 128)
     private String radiusProfileName;
 
