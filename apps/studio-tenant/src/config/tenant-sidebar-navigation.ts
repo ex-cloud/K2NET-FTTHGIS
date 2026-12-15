@@ -13,12 +13,14 @@ import {
   Receipt,
   ShoppingBag,
   Plug,
+  Radio,
   UserCheck,
   type LucideIcon,
 } from "lucide-react";
 
 import type { TranslationKey } from "@k2net/i18n";
 import { TENANT_BSS_SIDEBAR_CONFIG } from "./tenant-bss-navigation";
+import { TENANT_NETWORK_SIDEBAR_CONFIG } from "./tenant-network-navigation";
 
 export interface SubMenuItem {
   id: string;
@@ -83,6 +85,21 @@ export const ORG_NAV_ITEMS: NavItem[] = [
       "subscribers.billing.view",
       "subscribers.billing.manage",
       "billing.view",
+      "network.view",
+    ],
+  },
+  {
+    id: "network",
+    title: "Network & RADIUS",
+    translationKey: "nav.tenant_network_radius",
+    href: "/radius/nas",
+    icon: Radio,
+    shortcut: "G then N",
+    hasSecondarySidebar: true,
+    requiredPermission: [
+      "radius.view",
+      "radius.manage",
+      "ipam.manage",
       "network.view",
     ],
   },
@@ -174,6 +191,7 @@ export const ORG_NAV_ITEMS: NavItem[] = [
 
 export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
   subscribers: TENANT_BSS_SIDEBAR_CONFIG,
+  network: TENANT_NETWORK_SIDEBAR_CONFIG,
   billing: {
     headerTitle: "Plan & License",
     translationKey: "nav.tenant_billing",

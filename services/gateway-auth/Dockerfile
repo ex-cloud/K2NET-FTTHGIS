@@ -4,6 +4,7 @@ COPY go.work go.work.sum ./
 COPY shared/go.mod shared/go.sum ./shared/
 COPY gateway-audit/go.mod gateway-audit/go.sum ./gateway-audit/
 COPY gateway-auth/go.mod ./gateway-auth/
+COPY gateway-radius/go.mod ./gateway-radius/
 COPY gateway-export/go.mod gateway-export/go.sum ./gateway-export/
 COPY gateway-olt/go.mod gateway-olt/go.sum ./gateway-olt/
 COPY gateway-scheduler/go.mod gateway-scheduler/go.sum ./gateway-scheduler/

@@ -79,7 +79,7 @@ export function getProjectNavItems(projectId: string): NavItem[] {
       href: `/project/${projectId}/subscribers`,
       icon: UserCheck,
       shortcut: "G then S",
-      hasSecondarySidebar: false,
+      hasSecondarySidebar: true,
       requiredPermission: ["customer.view", "network.view"],
     },
     {
@@ -399,11 +399,57 @@ function getSettingsConfig(projectId: string): SecondarySidebarConfig {
   };
 }
 
+function getSubscribersConfig(projectId: string): SecondarySidebarConfig {
+  return {
+    headerTitle: "Subscribers",
+    translationKey: "nav.project_subscribers",
+    headerSubtitle: "POP subscribers, ONT provisioning & PPPoE sessions",
+    icon: UserCheck,
+    sections: [
+      {
+        items: [
+          {
+            id: "active-subscribers",
+            title: "Active Subscribers",
+            translationKey: "nav.sub_active_list",
+            href: `/project/${projectId}/subscribers`,
+            icon: UserCheck,
+            description: "Active broadband subscribers in this POP coverage area",
+            shortcut: "S then 1",
+            requiredPermission: ["customer.view", "network.view"],
+          },
+          {
+            id: "ont-provisioning",
+            title: "ONT Provisioning & Optical",
+            translationKey: "nav.sub_ont_provisioning",
+            href: `/project/${projectId}/subscribers/provisioning`,
+            icon: Cpu,
+            description: "Huawei/ZTE/Fiberhome CLI & SSH provisioning, optical RX/TX & reboot",
+            shortcut: "S then 2",
+            requiredPermission: ["network.view", "olt.provision", "olt.reboot"],
+          },
+          {
+            id: "pppoe-sessions",
+            title: "POP PPPoE Sessions",
+            translationKey: "nav.sub_pppoe_sessions",
+            href: `/project/${projectId}/subscribers/sessions`,
+            icon: Radio,
+            description: "Active PPPoE sessions in this POP & RFC 5176 CoA disconnect",
+            shortcut: "S then 3",
+            requiredPermission: ["radius.view", "radius.coa.execute", "network.view"],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export function getProjectSecondaryConfigs(projectId: string): Record<string, SecondarySidebarConfig> {
   return {
     infrastructure: getInfrastructureConfig(projectId),
     inventory: getInventoryConfig(projectId),
     core: getCoreConfig(projectId),
+    subscribers: getSubscribersConfig(projectId),
     issues: getIssuesConfig(projectId),
     settings: getSettingsConfig(projectId),
   };

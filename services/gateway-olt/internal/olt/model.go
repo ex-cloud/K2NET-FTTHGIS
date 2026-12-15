@@ -56,11 +56,15 @@ type ONTSignal struct {
 }
 
 type ProvisionONTRequest struct {
-	OltID      string `json:"oltId" binding:"required"`
-	PONPort    string `json:"ponPort" binding:"required"` // e.g., "1/1/1"
-	ONTIndex   string `json:"ontIndex" binding:"required"` // e.g., "1"
-	Serial     string `json:"serial" binding:"required"`
-	Profile    string `json:"profile" binding:"required"`
-	VlanID     int    `json:"vlanId" binding:"required"`
-	Subscriber string `json:"subscriber" binding:"required"`
+	OltID          string `json:"oltId" binding:"required"`
+	PONPort        string `json:"ponPort" binding:"required"` // e.g., "0/1/1" or "1/1/1"
+	ONTIndex       string `json:"ontIndex" binding:"required"` // e.g., "1"
+	Serial         string `json:"serial" binding:"required"`
+	Profile        string `json:"profile" binding:"required"`
+	ServiceProfile string `json:"serviceProfile,omitempty"`
+	VlanID         int    `json:"vlanId" binding:"required"`
+	Subscriber     string `json:"subscriber" binding:"required"`
+	SSHUsername    string `json:"sshUsername,omitempty"`
+	SSHPassword    string `json:"sshPassword,omitempty"`
+	DryRun         bool   `json:"dryRun,omitempty"`
 }

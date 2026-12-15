@@ -151,6 +151,21 @@ const CustomerPaymentsPage = lazyWithRetry(() =>
 const CustomerBillingSettingsPage = lazyWithRetry(() =>
   import("./pages/org/bss/CustomerBillingSettingsPage").then((m) => ({ default: m.CustomerBillingSettingsPage }))
 );
+const RadiusNasPage = lazyWithRetry(() =>
+  import("./pages/org/network/RadiusNasPage").then((m) => ({ default: m.RadiusNasPage }))
+);
+const RadiusSessionsPage = lazyWithRetry(() =>
+  import("./pages/org/network/RadiusSessionsPage").then((m) => ({ default: m.RadiusSessionsPage }))
+);
+const IpamPoolsPage = lazyWithRetry(() =>
+  import("./pages/org/network/IpamPoolsPage").then((m) => ({ default: m.IpamPoolsPage }))
+);
+const VlanRegistryPage = lazyWithRetry(() =>
+  import("./pages/org/network/VlanRegistryPage").then((m) => ({ default: m.VlanRegistryPage }))
+);
+const OntProvisioningPage = lazyWithRetry(() =>
+  import("./pages/project/subscribers/OntProvisioningPage").then((m) => ({ default: m.OntProvisioningPage }))
+);
 const PublicInvoicePayPage = lazyWithRetry(() =>
   import("./pages/public/PublicInvoicePayPage").then((m) => ({ default: m.PublicInvoicePayPage }))
 );
@@ -519,6 +534,58 @@ const orgCustomerBillingSettingsRoute = createRoute({
   component: () => (
     <Lazy>
       <CustomerBillingSettingsPage />
+    </Lazy>
+  ),
+});
+
+const orgRadiusFallbackRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/radius",
+  component: () => <Navigate to="/radius/nas" />,
+});
+
+const orgRadiusNasRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/radius/nas",
+  component: () => (
+    <Lazy>
+      <RadiusNasPage />
+    </Lazy>
+  ),
+});
+
+const orgRadiusSessionsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/radius/sessions",
+  component: () => (
+    <Lazy>
+      <RadiusSessionsPage />
+    </Lazy>
+  ),
+});
+
+const orgNetworkFallbackRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/network",
+  component: () => <Navigate to="/network/ipam" />,
+});
+
+const orgNetworkIpamRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/network/ipam",
+  component: () => (
+    <Lazy>
+      <IpamPoolsPage />
+    </Lazy>
+  ),
+});
+
+const orgNetworkVlansRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/network/vlans",
+  component: () => (
+    <Lazy>
+      <VlanRegistryPage />
     </Lazy>
   ),
 });
@@ -1033,6 +1100,26 @@ const projectSubscribersRoute = createRoute({
   component: ProjectSubscribersRedirect,
 });
 
+const projectSubscribersProvisioningRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/subscribers/provisioning",
+  component: () => (
+    <Lazy>
+      <OntProvisioningPage />
+    </Lazy>
+  ),
+});
+
+const projectSubscribersSessionsRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/subscribers/sessions",
+  component: () => (
+    <Lazy>
+      <RadiusSessionsPage />
+    </Lazy>
+  ),
+});
+
 const projectUserRolesRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
   path: "/users/roles",
@@ -1203,6 +1290,12 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   orgCustomerInvoicesRoute,
   orgCustomerPaymentsRoute,
   orgCustomerBillingSettingsRoute,
+  orgRadiusFallbackRoute,
+  orgRadiusNasRoute,
+  orgRadiusSessionsRoute,
+  orgNetworkFallbackRoute,
+  orgNetworkIpamRoute,
+  orgNetworkVlansRoute,
   teamRoute,
   teamMembersRoute,
   teamRolesRoute,
@@ -1257,6 +1350,8 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectServersRoute,
   projectCoreFallbackRoute,
   projectSubscribersCanonicalRoute,
+  projectSubscribersProvisioningRoute,
+  projectSubscribersSessionsRoute,
   projectSubscribersRoute,
   projectUserRolesRoute,
   projectUsersFallbackRoute,

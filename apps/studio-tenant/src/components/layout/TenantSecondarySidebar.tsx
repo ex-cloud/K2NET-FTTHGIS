@@ -37,11 +37,13 @@ export function TenantSecondarySidebar({ projectId }: TenantSecondarySidebarProp
       if (pathname.includes(`/project/${projectId}/infrastructure`)) rawConfig = configs.infrastructure;
       else if (pathname.includes(`/project/${projectId}/inventory`)) rawConfig = configs.inventory;
       else if (pathname.includes(`/project/${projectId}/core`)) rawConfig = configs.core;
+      else if (pathname.includes(`/project/${projectId}/subscribers`)) rawConfig = configs.subscribers;
       else if (pathname.includes(`/project/${projectId}/issues`)) rawConfig = configs.issues;
       else if (pathname.includes(`/project/${projectId}/settings`)) rawConfig = configs.settings;
     } else {
       // Layer 1: Org Scope
       if (pathname.startsWith("/subscribers") || pathname.startsWith("/customer-billing")) rawConfig = ORG_SECONDARY_CONFIGS.subscribers;
+      else if (pathname.startsWith("/radius") || pathname.startsWith("/network")) rawConfig = ORG_SECONDARY_CONFIGS.network;
       else if (pathname.startsWith("/team")) rawConfig = ORG_SECONDARY_CONFIGS.team;
       else if (pathname.startsWith("/settings")) rawConfig = ORG_SECONDARY_CONFIGS.settings;
       else if (pathname.startsWith("/billing")) rawConfig = ORG_SECONDARY_CONFIGS.billing;

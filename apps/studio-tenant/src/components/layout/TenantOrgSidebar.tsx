@@ -54,6 +54,9 @@ export function TenantOrgSidebar() {
     if (item.id === "subscribers") {
       return currentPath.startsWith("/subscribers") || currentPath.startsWith("/customer-billing");
     }
+    if (item.id === "network") {
+      return currentPath.startsWith("/radius") || currentPath.startsWith("/network");
+    }
     if (href === "/projects" || href === "/") {
       return currentPath === "/projects" || currentPath === "/" || currentPath.startsWith("/projects/");
     }

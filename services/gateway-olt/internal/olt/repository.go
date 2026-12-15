@@ -87,8 +87,23 @@ func (r *Repository) GetOlt(ctx context.Context, id string) (*OLT, error) {
 
 func (r *Repository) ListAllOlts(ctx context.Context) ([]*OLT, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_slug, name, host, port, vendor, community, write_community, username, password, created_at, updated_at
-		FROM olts ORDER BY created_at DESC
+		SELECT o.id,
+		       org.slug,
+		       COALESCE(NULLIF(o.name, ''), nn.code),
+		       COALESCE(o.ip_address, ''),
+		       COALESCE(o.snmp_port, 161),
+		       LOWER(COALESCE(NULLIF(o.vendor, ''), 'huawei')),
+		       COALESCE(NULLIF(o.snmp_community, ''), 'public'),
+		       COALESCE(o.snmp_write_community_enc, ''),
+		       COALESCE(o.ssh_username, ''),
+		       COALESCE(o.ssh_password_enc, ''),
+		       COALESCE(nn.created_at, NOW()),
+		       COALESCE(nn.updated_at, NOW())
+		FROM olt o
+		JOIN network_nodes nn ON nn.id = o.id
+		JOIN organizations org ON org.id = nn.organization_id
+		WHERE nn.deleted_at IS NULL
+		ORDER BY nn.created_at DESC
 	`)
 	if err != nil {
 		return nil, err
@@ -108,8 +123,23 @@ func (r *Repository) ListAllOlts(ctx context.Context) ([]*OLT, error) {
 
 func (r *Repository) ListTenantOlts(ctx context.Context, tenantSlug string) ([]*OLT, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_slug, name, host, port, vendor, community, write_community, username, password, created_at, updated_at
-		FROM olts WHERE tenant_slug = $1 ORDER BY created_at DESC
+		SELECT o.id,
+		       org.slug,
+		       COALESCE(NULLIF(o.name, ''), nn.code),
+		       COALESCE(o.ip_address, ''),
+		       COALESCE(o.snmp_port, 161),
+		       LOWER(COALESCE(NULLIF(o.vendor, ''), 'huawei')),
+		       COALESCE(NULLIF(o.snmp_community, ''), 'public'),
+		       COALESCE(o.snmp_write_community_enc, ''),
+		       COALESCE(o.ssh_username, ''),
+		       COALESCE(o.ssh_password_enc, ''),
+		       COALESCE(nn.created_at, NOW()),
+		       COALESCE(nn.updated_at, NOW())
+		FROM olt o
+		JOIN network_nodes nn ON nn.id = o.id
+		JOIN organizations org ON org.id = nn.organization_id
+		WHERE nn.deleted_at IS NULL AND LOWER(org.slug) = LOWER($1)
+		ORDER BY nn.created_at DESC
 	`, tenantSlug)
 	if err != nil {
 		return nil, err

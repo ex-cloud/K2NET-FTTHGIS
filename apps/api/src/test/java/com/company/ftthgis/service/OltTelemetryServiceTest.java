@@ -2,7 +2,9 @@ package com.company.ftthgis.service;
 
 import com.company.ftthgis.domain.network.dto.OltTelemetryStatusDto;
 import com.company.ftthgis.domain.network.entity.OLT;
+import com.company.ftthgis.domain.network.entity.OltPonPort;
 import com.company.ftthgis.domain.network.repository.OLTRepository;
+import com.company.ftthgis.domain.network.repository.OltPonPortRepository;
 import com.company.ftthgis.domain.network.service.OltTelemetryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
@@ -14,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.*;
 
@@ -25,6 +28,9 @@ class OltTelemetryServiceTest {
 
     @Mock
     private OLTRepository oltRepository;
+
+    @Mock
+    private OltPonPortRepository oltPonPortRepository;
 
     @Mock
     private RedisTemplate<String, Object> redisTemplate;
@@ -42,6 +48,7 @@ class OltTelemetryServiceTest {
     void setUp() {
         objectMapper = new ObjectMapper();
         telemetryService = new OltTelemetryService(oltRepository, redisTemplate, objectMapper);
+        ReflectionTestUtils.setField(telemetryService, "oltPonPortRepository", oltPonPortRepository);
 
         sampleOltId = UUID.randomUUID();
         sampleOlt = new OLT();
@@ -53,10 +60,28 @@ class OltTelemetryServiceTest {
     }
 
     @Test
-    @DisplayName("✅ getOltTelemetryStatus - Mengembalikan live status ketika data tersedia di Redis poller")
+    @DisplayName("✅ getOltTelemetryStatus - Mengembalikan live status & PON ports nyata dari DB + Redis poller")
     void getOltTelemetryStatus_whenRedisDataPresent_shouldReturnLiveStatus() {
         when(oltRepository.findById(sampleOltId)).thenReturn(Optional.of(sampleOlt));
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+
+        OltPonPort port1 = OltPonPort.builder()
+                .portIndex("0/1/1")
+                .portNumber(1)
+                .status("ACTIVE")
+                .activeOntCount(24)
+                .maxOntCapacity(64)
+                .txPowerDbm(3.5)
+                .build();
+        OltPonPort port2 = OltPonPort.builder()
+                .portIndex("0/1/2")
+                .portNumber(2)
+                .status("STANDBY")
+                .activeOntCount(0)
+                .maxOntCapacity(64)
+                .txPowerDbm(0.0)
+                .build();
+        when(oltPonPortRepository.findByOltIdOrderByPortIndexAsc(sampleOltId)).thenReturn(List.of(port1, port2));
 
         String cachedJson = "{\"code\":\"OLT-CICADAS-01\",\"status\":\"UP\",\"metrics\":{\".1.3.6.1.2.1.1.1.0\":\"Linux GPON OLT 2026\",\".1.3.6.1.2.1.1.3.0\":33000000},\"timestamp\":\"2026-10-13T04:00:00Z\"}";
         when(valueOperations.get("device:status:OLT-CICADAS-01")).thenReturn(cachedJson);
@@ -70,26 +95,29 @@ class OltTelemetryServiceTest {
         assertTrue(result.getIsLiveFromPoller());
         assertEquals("Linux GPON OLT 2026", result.getSysDescr());
         assertEquals(330000L, result.getUptimeSeconds());
-        assertEquals(16, result.getPonPortsTotal());
-        assertEquals(8, result.getPonPortsActive());
-        assertFalse(result.getPortMetrics().isEmpty());
+        assertEquals(2, result.getPonPortsTotal());
+        assertEquals(1, result.getPonPortsActive());
+        assertEquals(24, result.getActiveOnts());
+        assertEquals(2, result.getPortMetrics().size());
     }
 
     @Test
-    @DisplayName("✅ getOltTelemetryStatus - Mengembalikan fallback offline secara graceful ketika Redis kosong")
+    @DisplayName("✅ getOltTelemetryStatus - Mengembalikan status jujur UNPOLLED secara graceful ketika Redis kosong")
     void getOltTelemetryStatus_whenRedisEmpty_shouldReturnGracefulFallback() {
         when(oltRepository.findByCode("OLT-CICADAS-01")).thenReturn(Optional.of(sampleOlt));
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get("device:status:OLT-CICADAS-01")).thenReturn(null);
+        when(oltPonPortRepository.findByOltIdOrderByPortIndexAsc(sampleOltId)).thenReturn(Collections.emptyList());
 
         OltTelemetryStatusDto result = telemetryService.getOltTelemetryStatus("OLT-CICADAS-01");
 
         assertNotNull(result);
         assertEquals("OLT-CICADAS-01", result.getCode());
         assertEquals("OFFLINE", result.getStatus());
-        assertEquals("STANDBY", result.getSnmpStatus());
+        assertEquals("UNPOLLED", result.getSnmpStatus());
         assertFalse(result.getIsLiveFromPoller());
         assertEquals(0L, result.getUptimeSeconds());
+        assertEquals(0, result.getPonPortsTotal());
     }
 
     @Test

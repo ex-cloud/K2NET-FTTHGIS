@@ -292,5 +292,15 @@
   "bss_sec_billing": "Tagihan Pelanggan ISP",
   "bss_customer_invoices": "Faktur Pelanggan",
   "bss_payment_ledger": "Buku Besar Pembayaran",
-  "bss_billing_settings": "Payment Gateway & Kebijakan"
+  "bss_billing_settings": "Payment Gateway & Kebijakan",
+  "tenant_network_radius": "Jaringan & RADIUS",
+  "net_sec_radius": "RADIUS & PPPoE AAA",
+  "net_radius_nas": "Router NAS & Tunnel WireGuard",
+  "net_radius_sessions": "Sesi PPPoE Aktif & CoA",
+  "net_sec_ipam": "Registri IPAM & VLAN",
+  "net_ipam_pools": "Pool IP & Alokasi Statis",
+  "net_vlan_registry": "Registri VLAN (1–4094)",
+  "sub_active_list": "Daftar Pelanggan Aktif",
+  "sub_ont_provisioning": "Provisioning ONT & Optik",
+  "sub_pppoe_sessions": "Sesi PPPoE Area POP"
 }

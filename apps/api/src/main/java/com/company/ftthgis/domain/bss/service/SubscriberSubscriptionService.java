@@ -9,6 +9,7 @@ import com.company.ftthgis.domain.bss.repository.IspServicePlanRepository;
 import com.company.ftthgis.domain.bss.repository.SubscriberSubscriptionRepository;
 import com.company.ftthgis.domain.network.entity.Customer;
 import com.company.ftthgis.domain.network.repository.CustomerRepository;
+import com.company.ftthgis.domain.radius.service.RadiusService;
 import com.company.ftthgis.domain.tenant.entity.Organization;
 import com.company.ftthgis.domain.tenant.repository.OrganizationRepository;
 import com.company.ftthgis.service.ProjectQuotaService;
@@ -44,6 +45,9 @@ public class SubscriberSubscriptionService {
     private final SecretEncryptionUtil secretEncryptionUtil;
     private final ProjectQuotaService projectQuotaService;
     private final TenantPackageSubscriptionService packageSubscriptionService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RadiusService radiusService;
 
     @Transactional(readOnly = true)
     public Page<SubscriberSubscriptionDto> listSubscriptions(
@@ -227,7 +231,9 @@ public class SubscriberSubscriptionService {
             syncCustomerOperationalStatus(customer, "ACTIVE");
         }
 
-        return toDto(subscriptionRepository.save(sub));
+        SubscriberSubscription saved = subscriptionRepository.save(sub);
+        syncRadiusQuietly(saved);
+        return toDto(saved);
     }
 
     @AuditRequired(
@@ -286,7 +292,9 @@ public class SubscriberSubscriptionService {
             sub.setNotes(dto.getNotes());
         }
 
-        return toDto(subscriptionRepository.save(sub));
+        SubscriberSubscription saved = subscriptionRepository.save(sub);
+        syncRadiusQuietly(saved);
+        return toDto(saved);
     }
 
     @AuditRequired(
@@ -349,7 +357,18 @@ public class SubscriberSubscriptionService {
             sub.setNotes(prev + "[" + normalizedAction + "] " + reason.trim());
         }
 
-        return toDto(subscriptionRepository.save(sub));
+        SubscriberSubscription saved = subscriptionRepository.save(sub);
+        syncRadiusQuietly(saved);
+        return toDto(saved);
+    }
+
+    private void syncRadiusQuietly(SubscriberSubscription sub) {
+        if (radiusService == null || sub == null) return;
+        try {
+            radiusService.syncSubscriptionToRadius(sub);
+        } catch (Exception ignored) {
+            // Non-fatal: RADIUS accounts can also be batch-synced from /radius/nas
+        }
     }
 
     private void syncCustomerOperationalStatus(Customer customer, String newStatus) {

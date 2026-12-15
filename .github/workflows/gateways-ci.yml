@@ -18,6 +18,7 @@ on:
       - 'services/gateway-task/**'
       - 'services/observability-gateway/**'
       - 'services/gateway-auth/**'
+      - 'services/gateway-radius/**'
       - 'services/shared/**'
       - 'services/go.work'
       - 'docker-compose.gateways.yml'
@@ -39,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [map-gateway, notification-gateway, payment-gateway, storage-gateway, gateway-whatsapp, gateway-scheduler, gateway-export, gateway-olt, gateway-audit, poller, gateway-task, observability-gateway, gateway-auth]
+        service: [map-gateway, notification-gateway, payment-gateway, storage-gateway, gateway-whatsapp, gateway-scheduler, gateway-export, gateway-olt, gateway-audit, poller, gateway-task, observability-gateway, gateway-auth, gateway-radius]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

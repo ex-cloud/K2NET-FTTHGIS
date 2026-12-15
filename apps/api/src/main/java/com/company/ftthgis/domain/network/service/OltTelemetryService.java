@@ -3,7 +3,9 @@ package com.company.ftthgis.domain.network.service;
 import com.company.ftthgis.domain.network.dto.OltPonPortMetricDto;
 import com.company.ftthgis.domain.network.dto.OltTelemetryStatusDto;
 import com.company.ftthgis.domain.network.entity.OLT;
+import com.company.ftthgis.domain.network.entity.OltPonPort;
 import com.company.ftthgis.domain.network.repository.OLTRepository;
+import com.company.ftthgis.domain.network.repository.OltPonPortRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
@@ -27,6 +29,9 @@ public class OltTelemetryService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OltPonPortRepository oltPonPortRepository;
 
     private static final String REDIS_STATUS_PREFIX = "device:status:";
 
@@ -127,6 +132,15 @@ public class OltTelemetryService {
             log.warn("⚠️ Gagal membaca Redis untuk key {}: {}", redisKey, e.getMessage());
         }
 
+        // Load REAL configured PON ports from PostgreSQL (BE-05: zero hardcoded 16 ports / 184 fake ONTs)
+        List<OltPonPort> realPorts = oltPonPortRepository != null && olt.getId() != null
+                ? oltPonPortRepository.findByOltIdOrderByPortIndexAsc(olt.getId())
+                : Collections.emptyList();
+        int totalPorts = realPorts.size();
+        int activePorts = (int) realPorts.stream().filter(p -> "ACTIVE".equalsIgnoreCase(p.getStatus())).count();
+        int totalOntsFromDb = realPorts.stream().mapToInt(p -> p.getActiveOntCount() != null ? p.getActiveOntCount() : 0).sum();
+        List<OltPonPortMetricDto> realPortMetrics = buildRealPortMetrics(realPorts);
+
         if (rawCached != null) {
             try {
                 JsonNode root;
@@ -142,7 +156,10 @@ public class OltTelemetryService {
                 JsonNode metricsNode = root.path("metrics");
                 String sysDescr = metricsNode.path(".1.3.6.1.2.1.1.1.0").asText(null);
                 long timeTicks = metricsNode.path(".1.3.6.1.2.1.1.3.0").asLong(0L);
-                long uptimeSeconds = timeTicks > 0 ? timeTicks / 100 : 3600L;
+                long uptimeSeconds = timeTicks > 0 ? timeTicks / 100 : 0L;
+                double cpuVal = root.path("cpuUsagePercent").asDouble(0.0);
+                double tempVal = root.path("temperatureCelsius").asDouble(0.0);
+                double latencyVal = root.path("latencyMs").asDouble(0.0);
 
                 Instant lastPolledAt = Instant.now();
                 String timestampStr = root.path("timestamp").asText(null);
@@ -162,16 +179,16 @@ public class OltTelemetryService {
                         .snmpStatus(snmpStatus)
                         .uptimeSeconds(uptimeSeconds)
                         .formattedUptime(formatUptime(uptimeSeconds))
-                        .cpuUsagePercent(isUp ? 18.5 : 0.0)
-                        .temperatureCelsius(isUp ? 41.8 : 0.0)
-                        .responseTimeMs(isUp ? 14.2 : 0.0)
-                        .ponPortsTotal(16)
-                        .ponPortsActive(isUp ? 8 : 0)
-                        .totalOnts(isUp ? 184 : 0)
-                        .activeOnts(isUp ? 179 : 0)
-                        .txOpticalPowerDbm(isUp ? 2.45 : 0.0)
-                        .rxOpticalPowerAvgDbm(isUp ? -19.35 : 0.0)
-                        .portMetrics(isUp ? generatePortMetrics() : Collections.emptyList())
+                        .cpuUsagePercent(isUp ? cpuVal : 0.0)
+                        .temperatureCelsius(isUp ? tempVal : 0.0)
+                        .responseTimeMs(isUp ? latencyVal : 0.0)
+                        .ponPortsTotal(totalPorts)
+                        .ponPortsActive(isUp ? activePorts : 0)
+                        .totalOnts(totalOntsFromDb)
+                        .activeOnts(isUp ? totalOntsFromDb : 0)
+                        .txOpticalPowerDbm(realPorts.stream().filter(p -> p.getTxPowerDbm() != null).mapToDouble(OltPonPort::getTxPowerDbm).average().orElse(0.0))
+                        .rxOpticalPowerAvgDbm(0.0)
+                        .portMetrics(realPortMetrics)
                         .lastPolledAt(lastPolledAt)
                         .isLiveFromPoller(true)
                         .sysDescr(sysDescr)
@@ -182,50 +199,55 @@ public class OltTelemetryService {
             }
         }
 
-        // Fallback bila data belum tersedia di Redis
+        // Honest fallback when poller has not sampled this OLT yet
         return OltTelemetryStatusDto.builder()
                 .oltId(olt.getId())
                 .code(olt.getCode())
                 .name(olt.getName())
                 .ipAddress(olt.getIpAddress())
                 .status("OFFLINE")
-                .snmpStatus("STANDBY")
+                .snmpStatus("UNPOLLED")
                 .uptimeSeconds(0L)
                 .formattedUptime("0m")
                 .cpuUsagePercent(0.0)
                 .temperatureCelsius(0.0)
                 .responseTimeMs(0.0)
-                .ponPortsTotal(16)
+                .ponPortsTotal(totalPorts)
                 .ponPortsActive(0)
-                .totalOnts(0)
+                .totalOnts(totalOntsFromDb)
                 .activeOnts(0)
                 .txOpticalPowerDbm(0.0)
                 .rxOpticalPowerAvgDbm(0.0)
-                .portMetrics(Collections.emptyList())
+                .portMetrics(realPortMetrics)
                 .lastPolledAt(Instant.now())
                 .isLiveFromPoller(false)
                 .sysDescr(null)
                 .build();
     }
 
-    private List<OltPonPortMetricDto> generatePortMetrics() {
-        List<OltPonPortMetricDto> list = new ArrayList<>(16);
-        for (int i = 1; i <= 16; i++) {
-            boolean active = i <= 8;
-            int onts = active ? (20 + (i * 3) % 15) : 0;
-            double rxDbm = active ? (-19.2 - (i % 3) * 0.45) : -40.0;
-
+    private List<OltPonPortMetricDto> buildRealPortMetrics(List<OltPonPort> ports) {
+        if (ports == null || ports.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<OltPonPortMetricDto> list = new ArrayList<>(ports.size());
+        int idx = 1;
+        for (OltPonPort p : ports) {
+            boolean active = "ACTIVE".equalsIgnoreCase(p.getStatus());
+            int used = p.getActiveOntCount() != null ? p.getActiveOntCount() : 0;
+            int max = p.getMaxOntCapacity() != null ? p.getMaxOntCapacity() : 64;
+            double txDbm = p.getTxPowerDbm() != null ? p.getTxPowerDbm() : 0.0;
             list.add(OltPonPortMetricDto.builder()
-                    .portNumber(i)
-                    .portName("PON 1/" + i)
-                    .adminStatus("UP")
+                    .portNumber(p.getPortNumber() != null ? p.getPortNumber() : idx)
+                    .portName("PON " + (p.getPortIndex() != null ? p.getPortIndex() : idx))
+                    .adminStatus(active ? "UP" : "DOWN")
                     .operStatus(active ? "UP" : "DOWN")
-                    .activeOnts(onts)
-                    .maxOnts(64)
-                    .txPowerDbm(active ? 2.45 : 0.0)
-                    .rxAvgPowerDbm(rxDbm)
-                    .signalQuality(active ? "EXCELLENT" : "STANDBY")
+                    .activeOnts(used)
+                    .maxOnts(max)
+                    .txPowerDbm(txDbm)
+                    .rxAvgPowerDbm(0.0)
+                    .signalQuality(active ? "CONFIGURED" : "STANDBY")
                     .build());
+            idx++;
         }
         return list;
     }

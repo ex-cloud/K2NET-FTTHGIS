@@ -292,5 +292,15 @@
   "bss_sec_billing": "Customer Billing",
   "bss_customer_invoices": "Customer Invoices",
   "bss_payment_ledger": "Payment Ledger",
-  "bss_billing_settings": "Payment Gateway & Policies"
+  "bss_billing_settings": "Payment Gateway & Policies",
+  "tenant_network_radius": "Network & RADIUS",
+  "net_sec_radius": "RADIUS & PPPoE AAA",
+  "net_radius_nas": "NAS & WireGuard Tunnels",
+  "net_radius_sessions": "Live PPPoE Sessions & CoA",
+  "net_sec_ipam": "IPAM & VLAN Registry",
+  "net_ipam_pools": "IP Pools & Static IPAM",
+  "net_vlan_registry": "VLAN Registry (1–4094)",
+  "sub_active_list": "Active Subscribers",
+  "sub_ont_provisioning": "ONT Provisioning & Optical",
+  "sub_pppoe_sessions": "POP PPPoE Sessions"
 }

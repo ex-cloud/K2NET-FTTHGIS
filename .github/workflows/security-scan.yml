@@ -164,12 +164,13 @@ jobs:
           (cd services/shared && go test ./...)
           (cd services/gateway-audit && go test ./...)
           (cd services/gateway-auth && go test ./...)
+          (cd services/gateway-radius && go test ./...)
 
       - name: Install & Run govulncheck Across All Go Services (Advisory)
         continue-on-error: true
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          for svc in shared gateway-audit gateway-auth gateway-export gateway-olt gateway-scheduler gateway-task gateway-whatsapp map-gateway notification-gateway observability-gateway payment-gateway poller storage-gateway; do
+          for svc in shared gateway-audit gateway-auth gateway-export gateway-olt gateway-radius gateway-scheduler gateway-task gateway-whatsapp map-gateway notification-gateway observability-gateway payment-gateway poller storage-gateway; do
             echo "=== govulncheck: services/${svc} ==="
             (cd "services/${svc}" && govulncheck ./...) || true
           done

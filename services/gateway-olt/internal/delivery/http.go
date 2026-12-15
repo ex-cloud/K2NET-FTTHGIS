@@ -408,6 +408,7 @@ func (h *HTTPHandler) ProvisionOnt(c *gin.Context) {
 		return
 	}
 
+	cliScript := driver.BuildProvisionCLI(&req)
 	if err := driver.ProvisionOnt(ctx, &req); err != nil {
 		h.audit.LogError(ctx,
 			c.GetHeader("X-Tenant-ID"), c.GetHeader("X-Actor-ID"),
@@ -415,17 +416,30 @@ func (h *HTTPHandler) ProvisionOnt(c *gin.Context) {
 			auditclient.GroupNetwork, "gateway-olt",
 			err.Error(), map[string]any{"olt_id": req.OltID, "pon_port": req.PONPort, "ont_index": req.ONTIndex},
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "PROVISION_ERROR", "message": err.Error()}})
+		c.JSON(http.StatusBadGateway, gin.H{
+			"success":   false,
+			"cliScript": cliScript,
+			"error":     gin.H{"code": "PROVISION_UNREACHABLE", "message": err.Error()},
+		})
 		return
 	}
 
-	// Audit: ONT provisioned successfully
+	// Audit: ONT provisioned successfully (or dry-run CLI generated)
+	statusMsg := "ONT provisioning executed on OLT"
+	if req.DryRun {
+		statusMsg = "ONT vendor CLI script generated (dry-run)"
+	}
 	h.audit.LogSuccess(ctx,
 		c.GetHeader("X-Tenant-ID"), c.GetHeader("X-Actor-ID"),
 		"ONT_PROVISIONED", "ONT", req.Serial,
 		auditclient.GroupNetwork, "gateway-olt",
-		map[string]any{"olt_id": req.OltID, "pon_port": req.PONPort, "ont_index": req.ONTIndex, "serial": req.Serial},
+		map[string]any{"olt_id": req.OltID, "pon_port": req.PONPort, "ont_index": req.ONTIndex, "serial": req.Serial, "dry_run": req.DryRun},
 	)
 
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "ONT provisioning command successful"})
+	c.JSON(http.StatusOK, gin.H{
+		"success":   true,
+		"message":   statusMsg,
+		"cliScript": cliScript,
+		"dryRun":    req.DryRun,
+	})
 }

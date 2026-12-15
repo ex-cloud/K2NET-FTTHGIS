@@ -5,6 +5,7 @@ use (
 	./gateway-auth
 	./gateway-export
 	./gateway-olt
+	./gateway-radius
 	./gateway-scheduler
 	./gateway-task
 	./gateway-whatsapp

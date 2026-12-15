@@ -304,6 +304,7 @@ export function useTenantSubscription() {
       canAccessOtdrLocalizer: hasActiveFeature("feature.gis.ai_otdr_localizer") || features.isEnterprise,
       canAccessCoverageWidget: hasActiveFeature("feature.sales.coverage_checker") || features.isProOrEnterprise,
       canAccessBssSuite: hasActiveFeature("feature.bss.customer_billing") || features.isProOrEnterprise,
+      canAccessRadiusAaa: hasActiveFeature("feature.network.radius_aaa") || features.isProOrEnterprise,
     }),
     [features, hasActiveFeature, summary?.hasApiAccess, summary?.hasSso]
   );
