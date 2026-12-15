@@ -23,6 +23,7 @@ import { Coins, Lock, PauseCircle, Pencil, PlayCircle, Plus, ShieldAlert, Users,
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { usePermissions } from "../../../hooks/use-permissions";
+import { useProjects } from "../../../hooks/useProjects";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
 import {
   SubscriptionAssignModal,
@@ -259,11 +260,7 @@ export function GlobalSubscribersPage() {
     staleTime: 20 * 1000,
   });
 
-  const { data: projectsData } = useQuery<{ content?: ProjectOption[] } | ProjectOption[]>({
-    queryKey: ["bss-projects-lookup"],
-    queryFn: () => apiClient<{ content?: ProjectOption[] } | ProjectOption[]>("/api/v1/projects?size=100"),
-    staleTime: 60 * 1000,
-  });
+  const { projects: orgProjects = [] } = useProjects();
 
   const { data: customersData } = useQuery<{ content?: CustomerOption[] }>({
     queryKey: ["bss-customers-lookup"],
@@ -278,9 +275,9 @@ export function GlobalSubscribersPage() {
   });
 
   const subscriptions = React.useMemo(() => subsPage?.content || [], [subsPage]);
-  const projects = React.useMemo(
-    () => (Array.isArray(projectsData) ? projectsData : projectsData?.content || []),
-    [projectsData]
+  const projects = React.useMemo<ProjectOption[]>(
+    () => orgProjects.map((p) => ({ id: p.id, name: p.name, code: p.code })),
+    [orgProjects]
   );
   const customers = React.useMemo(() => customersData?.content || [], [customersData]);
   const plans = React.useMemo(() => plansData?.content || [], [plansData]);

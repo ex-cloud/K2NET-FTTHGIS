@@ -15,5 +15,6 @@ public enum PackageCategory {
     COMPLIANCE_ROW,
     CONTRACTOR_OPS,
     SALES_EXPANSION,
-    IOT_SENSORS
+    IOT_SENSORS,
+    BILLING_FINANCE
 }
