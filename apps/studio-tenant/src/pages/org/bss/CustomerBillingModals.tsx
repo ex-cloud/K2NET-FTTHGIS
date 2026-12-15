@@ -2,6 +2,7 @@ import * as React from "react";
 import { useTranslation } from "@k2net/i18n";
 import {
   Button,
+  DatePicker,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -10,6 +11,7 @@ import {
   DialogTitle,
   Input,
   Label,
+  MonthPicker,
   Select,
   SelectContent,
   SelectItem,
@@ -77,7 +79,7 @@ export function ManualInvoiceModal({
   isSubmitting: boolean;
   onSubmit: (payload: Record<string, unknown>) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const activeSubs = React.useMemo(
     () => subscriptions.filter((s) => s.status !== "TERMINATED"),
     [subscriptions]
@@ -138,21 +140,18 @@ export function ManualInvoiceModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs">{t("billing.bss_inv_period_label")}</Label>
-              <Input
-                type="month"
+              <MonthPicker
                 value={billingPeriod}
-                onChange={(e) => setBillingPeriod(e.target.value)}
-                className="h-8 text-xs font-mono"
-                required
+                onChange={setBillingPeriod}
+                locale={locale}
               />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t("billing.bss_inv_due_date_label")}</Label>
-              <Input
-                type="date"
+              <DatePicker
                 value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="h-8 text-xs font-mono"
+                onChange={setDueDate}
+                clearLabel={t("common.clear")}
               />
             </div>
           </div>

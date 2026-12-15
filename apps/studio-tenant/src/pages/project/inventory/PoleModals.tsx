@@ -2,6 +2,7 @@ import * as React from "react";
 import { useTranslation } from "@k2net/i18n";
 import {
   Button,
+  DatePicker,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -450,21 +451,17 @@ export function PermitFormModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs">{t("inventory.permits_issued")}</Label>
-              <Input
-                type="date"
+              <DatePicker
                 value={issuedDate}
-                onChange={(e) => setIssuedDate(e.target.value)}
-                className="h-8 text-xs font-mono"
+                onChange={setIssuedDate}
+                clearLabel={t("common.clear")}
               />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t("inventory.permits_expiry")}</Label>
-              <Input
-                type="date"
+              <DatePicker
                 value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="h-8 text-xs font-mono"
-                required
+                onChange={setExpiryDate}
               />
             </div>
           </div>
