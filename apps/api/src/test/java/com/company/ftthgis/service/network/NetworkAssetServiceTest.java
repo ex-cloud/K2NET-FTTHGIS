@@ -82,6 +82,7 @@ class NetworkAssetServiceTest {
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.clearContext();
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                 "test-user", null, List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN")));
         SecurityContextHolder.getContext().setAuthentication(auth);
@@ -90,6 +91,7 @@ class NetworkAssetServiceTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        com.company.ftthgis.config.tenant.OrganizationContext.clear();
     }
 
     @Test

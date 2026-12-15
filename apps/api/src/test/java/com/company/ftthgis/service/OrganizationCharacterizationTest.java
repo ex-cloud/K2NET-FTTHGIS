@@ -24,6 +24,7 @@ import com.company.ftthgis.util.RandomSlugGenerator;
 import jakarta.persistence.Cache;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -213,6 +214,12 @@ class OrganizationCharacterizationTest {
         organizationService = new OrganizationService(
                 directoryService, provisioningService, lifecycleService, dataExportService, quotaService
         );
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+        com.company.ftthgis.config.tenant.OrganizationContext.clear();
     }
 
     // =========================================================================
