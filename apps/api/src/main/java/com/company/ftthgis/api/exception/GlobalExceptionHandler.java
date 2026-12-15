@@ -115,6 +115,17 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(body, HttpStatus.FORBIDDEN);
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<ErrorResponse> handleResponseStatusException(org.springframework.web.server.ResponseStatusException ex) {
+        HttpStatus resolved = HttpStatus.resolve(ex.getStatusCode().value());
+        HttpStatus status = resolved != null ? resolved : HttpStatus.BAD_REQUEST;
+        String cleanMessage = ex.getReason() != null && !ex.getReason().isBlank()
+                ? ex.getReason()
+                : status.getReasonPhrase();
+        log.warn("HTTP {} response status violation: {}", status.value(), cleanMessage);
+        return buildResponse(status, cleanMessage, cleanMessage);
+    }
+
     /**
      * Handles business rule violations such as quota exceeded or geofencing violations.
      * Services throw RuntimeException directly for these cases.

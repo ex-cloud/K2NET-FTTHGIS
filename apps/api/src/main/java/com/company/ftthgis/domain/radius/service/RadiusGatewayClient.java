@@ -1,7 +1,7 @@
 package com.company.ftthgis.domain.radius.service;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -11,12 +11,15 @@ import java.security.SecureRandom;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class RadiusGatewayClient {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final RestTemplate restTemplate;
+
+    public RadiusGatewayClient(@Qualifier("networkGatewayRestTemplate") RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
 
     @Value("${app.gateway.radius-url:http://ftth-radius-gateway:5015}")
     private String radiusGatewayUrl;
@@ -71,7 +74,10 @@ public class RadiusGatewayClient {
             return new CoaExecutionResult("UNREACHABLE", 0, "Unexpected response from gateway-radius", System.currentTimeMillis() - start);
         } catch (Exception ex) {
             log.warn("⚠️ gateway-radius CoA call failed for target={}: {}", targetIp, ex.getMessage());
-            return new CoaExecutionResult("UNREACHABLE", 0, "gateway-radius unreachable: " + ex.getMessage(), System.currentTimeMillis() - start);
+            String cleanReason = ex.getMessage() != null && ex.getMessage().contains("Read timed out")
+                    ? "NAS " + targetIp + ":" + (coaPort > 0 ? coaPort : 3799) + " did not respond in time (verify WireGuard tunnel & /radius/incoming)."
+                    : "RADIUS gateway connection error for NAS " + targetIp + ".";
+            return new CoaExecutionResult("UNREACHABLE", 0, cleanReason, System.currentTimeMillis() - start);
         }
     }
 

@@ -27,6 +27,8 @@ public class HttpClientConfig {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration NETWORK_GATEWAY_CONNECT_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration NETWORK_GATEWAY_READ_TIMEOUT = Duration.ofSeconds(10);
 
     /**
      * Menyediakan Bean {@link RestTemplate} terkelola dengan pengaturan timeout eksplisit.
@@ -43,6 +45,24 @@ public class HttpClientConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) CONNECT_TIMEOUT.toMillis());
         factory.setReadTimeout((int) READ_TIMEOUT.toMillis());
+
+        return builder
+                .requestFactory(() -> factory)
+                .build();
+    }
+
+    /**
+     * Dedicated RestTemplate for physical network hardware gateways (RADIUS CoA UDP 3s, OLT SNMP 3s / SSH 6s)
+     * so Go gateways always finish and return structured diagnostic JSON before Spring HTTP read timeout expires.
+     */
+    @Bean("networkGatewayRestTemplate")
+    public RestTemplate networkGatewayRestTemplate(RestTemplateBuilder builder) {
+        log.info("[HttpClientConfig] Menginisialisasi Bean networkGatewayRestTemplate (Connect Timeout: {}s, Read Timeout: {}s)",
+                NETWORK_GATEWAY_CONNECT_TIMEOUT.toSeconds(), NETWORK_GATEWAY_READ_TIMEOUT.toSeconds());
+
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout((int) NETWORK_GATEWAY_CONNECT_TIMEOUT.toMillis());
+        factory.setReadTimeout((int) NETWORK_GATEWAY_READ_TIMEOUT.toMillis());
 
         return builder
                 .requestFactory(() -> factory)

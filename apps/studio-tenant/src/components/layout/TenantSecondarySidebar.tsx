@@ -67,6 +67,22 @@ export function TenantSecondarySidebar({ projectId }: TenantSecondarySidebarProp
     };
   }, [pathname, projectId, canAccess]);
 
+  const activeItemHref = React.useMemo(() => {
+    if (!activeConfig) return null;
+    const allItems = activeConfig.sections.flatMap((s) => s.items);
+    let best: string | null = null;
+    for (const item of allItems) {
+      const exact = pathname === item.href;
+      const prefix = item.href !== "/" && pathname.startsWith(`${item.href}/`);
+      if (exact || prefix) {
+        if (!best || item.href.length > best.length) {
+          best = item.href;
+        }
+      }
+    }
+    return best;
+  }, [activeConfig, pathname]);
+
   if (!activeConfig) return null;
 
   return (
@@ -95,7 +111,7 @@ export function TenantSecondarySidebar({ projectId }: TenantSecondarySidebarProp
                 )}
                 <CollapsibleContent className="space-y-0.5 mt-2">
                   {section.items.map((item: SubMenuItem) => {
-                    const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+                    const isActive = activeItemHref === item.href;
                     const Icon = item.icon;
                     const itemTitle = item.translationKey ? t(item.translationKey) : item.title;
 

@@ -14,10 +14,12 @@ import com.company.ftthgis.domain.network.repository.OLTRepository;
 import com.company.ftthgis.domain.network.repository.OltPonPortRepository;
 import com.company.ftthgis.domain.network.repository.OntProvisioningJobRepository;
 import com.company.ftthgis.util.SecretEncryptionUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityNotFoundException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -37,10 +39,11 @@ import java.math.BigDecimal;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 @Slf4j
 public class OntProvisioningService {
+
+    private static final ObjectMapper ERROR_JSON_MAPPER = new ObjectMapper();
 
     private final OntProvisioningJobRepository jobRepository;
     private final OLTRepository oltRepository;
@@ -48,6 +51,21 @@ public class OntProvisioningService {
     private final SubscriberSubscriptionRepository subscriptionRepository;
     private final SecretEncryptionUtil secretEncryptionUtil;
     private final RestTemplate restTemplate;
+
+    public OntProvisioningService(
+            OntProvisioningJobRepository jobRepository,
+            OLTRepository oltRepository,
+            OltPonPortRepository ponPortRepository,
+            SubscriberSubscriptionRepository subscriptionRepository,
+            SecretEncryptionUtil secretEncryptionUtil,
+            @Qualifier("networkGatewayRestTemplate") RestTemplate restTemplate) {
+        this.jobRepository = jobRepository;
+        this.oltRepository = oltRepository;
+        this.ponPortRepository = ponPortRepository;
+        this.subscriptionRepository = subscriptionRepository;
+        this.secretEncryptionUtil = secretEncryptionUtil;
+        this.restTemplate = restTemplate;
+    }
 
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
@@ -159,12 +177,12 @@ public class OntProvisioningService {
             }
         } catch (HttpStatusCodeException ex) {
             status = "UNREACHABLE";
-            gwResponse = "OLT hardware unreachable or credentials missing (" + ex.getStatusCode().value() + "): " + ex.getResponseBodyAsString();
+            gwResponse = extractGatewayErrorMessage(ex, "OLT provisioning failed for " + olt.getName());
         } catch (Exception ex) {
             status = dryRun ? "DRY_RUN_GENERATED" : "UNREACHABLE";
             gwResponse = dryRun
                     ? "Vendor CLI script generated locally (ready to paste or push via WireGuard SSH)."
-                    : "gateway-olt unreachable: " + ex.getMessage();
+                    : "OLT " + olt.getName() + " (" + olt.getIpAddress() + ") did not respond in time.";
         }
 
         OntProvisioningJob saved = jobRepository.save(OntProvisioningJob.builder()
@@ -215,8 +233,10 @@ public class OntProvisioningService {
             } else {
                 gwResponse = "OLT reboot returned HTTP " + resp.getStatusCode();
             }
+        } catch (HttpStatusCodeException ex) {
+            gwResponse = extractGatewayErrorMessage(ex, "OLT SSH reboot failed for " + olt.getName() + " (" + olt.getIpAddress() + ")");
         } catch (Exception ex) {
-            gwResponse = "OLT SSH unreachable for reboot (" + olt.getIpAddress() + "): " + ex.getMessage();
+            gwResponse = "OLT SSH unreachable for reboot (" + olt.getIpAddress() + "): connection timed out.";
         }
 
         OntProvisioningJob saved = jobRepository.save(OntProvisioningJob.builder()
@@ -265,8 +285,10 @@ public class OntProvisioningService {
             } else {
                 gwResponse = "Unexpected SNMP signal response from gateway-olt";
             }
+        } catch (HttpStatusCodeException ex) {
+            gwResponse = extractGatewayErrorMessage(ex, "OLT SNMP optical telemetry failed for " + olt.getName() + " (" + olt.getIpAddress() + ")");
         } catch (Exception ex) {
-            gwResponse = "OLT SNMP unreachable (" + olt.getIpAddress() + "): " + ex.getMessage();
+            gwResponse = "OLT SNMP unreachable (" + olt.getIpAddress() + "): no response within timeout.";
         }
 
         OntProvisioningJob saved = jobRepository.save(OntProvisioningJob.builder()
@@ -394,6 +416,22 @@ public class OntProvisioningService {
             if (StringUtils.hasText(username)) return username.trim();
         }
         return StringUtils.hasText(auth.getName()) ? auth.getName() : "system";
+    }
+
+    private String extractGatewayErrorMessage(HttpStatusCodeException ex, String fallback) {
+        String body = ex.getResponseBodyAsString();
+        if (StringUtils.hasText(body)) {
+            try {
+                JsonNode root = ERROR_JSON_MAPPER.readTree(body);
+                String nested = root.path("error").path("message").asText("");
+                if (StringUtils.hasText(nested)) return nested;
+                String top = root.path("message").asText("");
+                if (StringUtils.hasText(top)) return top;
+            } catch (Exception ignored) {
+                // fallback below
+            }
+        }
+        return fallback + " (HTTP " + ex.getStatusCode().value() + ")";
     }
 
     private UUID requireOrgId() {

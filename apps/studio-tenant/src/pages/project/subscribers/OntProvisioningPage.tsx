@@ -158,11 +158,11 @@ function OntProvisionFormModal({
             <DialogTitle className="text-sm font-semibold">{t("inventory.ont_prov_btn")}</DialogTitle>
             <DialogDescription className="text-xs">{t("inventory.ont_prov_subtitle")}</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.ont_field_olt")}</Label>
               <Select value={oltId} onValueChange={setOltId}>
-                <SelectTrigger className="h-8 text-xs font-mono"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue className="truncate" /></SelectTrigger>
                 <SelectContent>
                   {olts.map((o) => (
                     <SelectItem key={o.id} value={o.id} className="text-xs font-mono">{o.name || o.code} ({o.vendor || "—"})</SelectItem>
@@ -170,12 +170,12 @@ function OntProvisionFormModal({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.ont_field_serial")}</Label>
               <Input value={ontSerial} onChange={(e) => setOntSerial(e.target.value)} placeholder="HWTC11223344" className="h-8 text-xs font-mono" required />
             </div>
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <Label className="text-xs">{t("inventory.ont_field_sub")}</Label>
             <Select
               value={subscriptionId}
@@ -186,7 +186,7 @@ function OntProvisionFormModal({
                 if (sub?.vlanId) setVlanId(String(sub.vlanId));
               }}
             >
-              <SelectTrigger className="h-8 text-xs font-mono"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue className="truncate" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="NONE" className="text-xs">—</SelectItem>
                 {subscriptions.map((s) => (
@@ -196,7 +196,7 @@ function OntProvisionFormModal({
             </Select>
           </div>
           {oltPonPorts.length > 0 && (
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.ont_field_pon_select")}</Label>
               <Select
                 value={ponPortId}
@@ -209,7 +209,7 @@ function OntProvisionFormModal({
                   }
                 }}
               >
-                <SelectTrigger className="h-8 text-xs font-mono"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue className="truncate" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="MANUAL" className="text-xs">—</SelectItem>
                   {oltPonPorts.map((p) => (
@@ -222,10 +222,10 @@ function OntProvisionFormModal({
             </div>
           )}
           {popVlans.length > 0 && (
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.ont_field_vlan_select")}</Label>
               <Select value={vlanId} onValueChange={setVlanId}>
-                <SelectTrigger className="h-8 text-xs font-mono"><SelectValue placeholder="210" /></SelectTrigger>
+                <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue className="truncate" placeholder="210" /></SelectTrigger>
                 <SelectContent>
                   {popVlans.map((v) => (
                     <SelectItem key={v.id} value={String(v.vlanId)} className="text-xs font-mono">
@@ -492,18 +492,20 @@ export function OntProvisioningPage() {
       />
 
       <Dialog open={Boolean(cliPreview)} onOpenChange={(o) => !o && setCliPreview(null)}>
-        <DialogContent className="sm:max-w-2xl border-border bg-card">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Terminal className="size-4 text-muted-foreground" />
-              {t("inventory.ont_cli_title")} — {cliPreview?.oltName} ({cliPreview?.oltVendor})
+        <DialogContent className="sm:max-w-2xl border-border bg-card flex flex-col max-h-[85vh] overflow-hidden">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold pr-6">
+              <Terminal className="size-4 text-muted-foreground shrink-0" />
+              <span className="truncate">{t("inventory.ont_cli_title")} — {cliPreview?.oltName} ({cliPreview?.oltVendor})</span>
             </DialogTitle>
             <DialogDescription className="text-xs">{cliPreview?.gatewayResponse}</DialogDescription>
           </DialogHeader>
-          <pre className="rounded-md border border-border bg-muted/40 p-3 text-[11px] font-mono overflow-x-auto whitespace-pre text-foreground">
-            {cliPreview?.cliScript || ""}
-          </pre>
-          <DialogFooter className="gap-2 pt-2">
+          <div className="min-w-0 flex-1 overflow-y-auto">
+            <pre className="w-full max-w-full rounded-md border border-border bg-muted/40 p-3 text-[11px] font-mono overflow-x-auto whitespace-pre text-foreground">
+              {cliPreview?.cliScript || ""}
+            </pre>
+          </div>
+          <DialogFooter className="gap-2 pt-2 shrink-0 border-t border-border/60">
             <Button type="button" size="sm" variant="outline" onClick={() => setCliPreview(null)} className="h-7 px-2.5 text-xs font-medium">{t("common.close")}</Button>
             <Button
               type="button"

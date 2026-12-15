@@ -222,24 +222,24 @@ export function MikrotikScriptModal({
 
   return (
     <Dialog open={Boolean(scriptData)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-2xl border-border bg-card max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-            <Terminal className="size-4 text-muted-foreground" />
-            {t("inventory.radius_nas_script_title")} — {scriptData?.nasName}
+      <DialogContent className="sm:max-w-2xl border-border bg-card flex flex-col max-h-[85vh] overflow-hidden">
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="flex items-center gap-2 text-sm font-semibold pr-6">
+            <Terminal className="size-4 text-muted-foreground shrink-0" />
+            <span className="truncate">{t("inventory.radius_nas_script_title")} — {scriptData?.nasName}</span>
           </DialogTitle>
           <DialogDescription className="text-xs">{t("inventory.radius_nas_script_desc")}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground rounded-md border border-border/60 bg-muted/30 px-3 py-1.5">
-            <span>{t("inventory.radius_nas_wg_label")}: {scriptData?.wireguardIp}</span>
-            <span className="truncate">{t("inventory.radius_nas_pubkey_label")}: {scriptData?.wireguardPublicKey || "—"}</span>
+        <div className="space-y-2 min-w-0 flex-1 overflow-y-auto pr-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground rounded-md border border-border/60 bg-muted/30 px-3 py-1.5 min-w-0">
+            <span className="shrink-0">{t("inventory.radius_nas_wg_label")}: {scriptData?.wireguardIp}</span>
+            <span className="truncate min-w-0">{t("inventory.radius_nas_pubkey_label")}: {scriptData?.wireguardPublicKey || "—"}</span>
           </div>
-          <pre className="rounded-md border border-border bg-muted/40 p-3 text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre text-foreground">
+          <pre className="w-full max-w-full rounded-md border border-border bg-muted/40 p-3 text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre text-foreground">
             {scriptData?.routerOsV7Script || ""}
           </pre>
         </div>
-        <DialogFooter className="gap-2 pt-2">
+        <DialogFooter className="gap-2 pt-2 shrink-0 border-t border-border/60">
           <Button type="button" size="sm" variant="outline" onClick={onClose} className="h-7 px-2.5 text-xs font-medium">
             {t("common.close")}
           </Button>
