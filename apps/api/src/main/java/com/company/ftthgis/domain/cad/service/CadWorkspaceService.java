@@ -395,6 +395,7 @@ public class CadWorkspaceService {
                 odc.setCode(code);
                 odc.setName(name);
                 odc.setCapacity(n.getCapacity() != null ? n.getCapacity() : 48);
+                odc.setUsedCapacity(0);
                 odc.setStatus(status);
                 odc.setAddress(trimOrNull(n.getAddress()));
                 odc.setLng(n.getLng());
@@ -408,6 +409,7 @@ public class CadWorkspaceService {
                 odp.setOdcId(resolvedParentId);
                 odp.setCode(code);
                 odp.setTotalPort(n.getTotalPort() != null ? n.getTotalPort() : 16);
+                odp.setUsedPort(0);
                 odp.setStatus(status);
                 odp.setAddress(trimOrNull(n.getAddress()));
                 odp.setLng(n.getLng());

@@ -44,27 +44,23 @@ public class NetworkAnalyticsController {
                                 throw new org.springframework.security.access.AccessDeniedException("Tenant or project context is required for network statistics.");
                         }
 
-                        String filterWhereStr;
                         String filterAndStr;
                         Object[] args;
                         if (hasProject) {
-                                filterWhereStr = " WHERE project_id = ?";
                                 filterAndStr = " AND project_id = ?";
                                 args = new Object[] { java.util.UUID.fromString(tenantId) };
                         } else if (hasOrg) {
-                                filterWhereStr = " WHERE organization_id = ?";
                                 filterAndStr = " AND organization_id = ?";
                                 args = new Object[] { orgId };
                         } else {
-                                filterWhereStr = "";
                                 filterAndStr = "";
                                 args = new Object[] {};
                         }
 
-                        Long odcCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'ODC'" + filterAndStr, Long.class, args);
-                        Long odpCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'ODP'" + filterAndStr, Long.class, args);
-                        Long customerCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'CUSTOMER'" + filterAndStr, Long.class, args);
-                        Long oltCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE node_type = 'OLT'" + filterAndStr, Long.class, args);
+                        Long odcCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE deleted_at IS NULL AND node_type = 'ODC'" + filterAndStr, Long.class, args);
+                        Long odpCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE deleted_at IS NULL AND node_type = 'ODP'" + filterAndStr, Long.class, args);
+                        Long customerCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE deleted_at IS NULL AND node_type = 'CUSTOMER'" + filterAndStr, Long.class, args);
+                        Long oltCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE deleted_at IS NULL AND node_type = 'OLT'" + filterAndStr, Long.class, args);
 
                         long odcCount = odcCountObj != null ? odcCountObj : 0L;
                         long odpCount = odpCountObj != null ? odpCountObj : 0L;
@@ -73,7 +69,7 @@ public class NetworkAnalyticsController {
 
                         // Calculate total cable length in KM from PostGIS
                         Double totalLengthMeters = jdbcTemplate.queryForObject(
-                                        "SELECT SUM(length_meters) FROM network_edges" + filterWhereStr, Double.class,
+                                        "SELECT SUM(length_meters) FROM network_edges WHERE deleted_at IS NULL" + filterAndStr, Double.class,
                                         args);
                         double lengthKm = totalLengthMeters != null ? totalLengthMeters / 1000.0 : 0.0;
 
@@ -91,9 +87,9 @@ public class NetworkAnalyticsController {
                                                 return isPlatformAdmin;
                                         })
                                         .map(o -> {
-                                                double p = o.getCapacity() > 0
-                                                                ? (double) o.getUsedCapacity() / o.getCapacity() * 100
-                                                                : 0;
+                                                int cap = o.getCapacity() != null ? o.getCapacity() : 0;
+                                                int used = o.getUsedCapacity() != null ? o.getUsedCapacity() : 0;
+                                                double p = cap > 0 ? (double) used / cap * 100.0 : 0.0;
                                                 return NetworkStatsDto.CapacityItem.builder()
                                                                 .label(o.getCode())
                                                                 .percentage(Math.round(p * 10.0) / 10.0)
@@ -107,7 +103,7 @@ public class NetworkAnalyticsController {
                         // 2. Active Maintenance Monitoring (Nodes with status non-ACTIVE)
                         String mainQuery = "SELECT n.id, n.node_type, n.status, n.code " +
                                         "FROM network_nodes n " +
-                                        "WHERE n.status IN ('BROKEN', 'MAINTENANCE', 'UNDER_REPAIR')"
+                                        "WHERE n.deleted_at IS NULL AND n.status IN ('BROKEN', 'MAINTENANCE', 'UNDER_REPAIR')"
                                         + filterAndStr + " LIMIT 5";
 
                         List<NetworkStatsDto.MaintenanceItem> maintenances = jdbcTemplate.query(
