@@ -4,7 +4,7 @@ import {
   FTTH_VECTOR_LAYERS,
   MAP_COLORS,
 } from "@k2net/map";
-import type { CadDraftItem, SnapTarget } from "./cad-types";
+import type { CadDraftItem, RedlinePickTarget, SnapTarget } from "./cad-types";
 import type { MvtLayerToggleState } from "./CadStudioControls";
 
 export const CAD_SOURCES = {
@@ -293,6 +293,59 @@ export function findMagneticSnapTarget(
     }
   }
   return best;
+}
+
+export function findLiveMvtPointAtClick(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  radiusPx = 12
+): RedlinePickTarget | null {
+  const candidateLayers = [...MVT_SNAP_LAYER_IDS, FTTH_VECTOR_LAYERS.customer.id].filter((id) => Boolean(map.getLayer(id)));
+  if (candidateLayers.length === 0) return null;
+  const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
+    [point.x - radiusPx, point.y - radiusPx],
+    [point.x + radiusPx, point.y + radiusPx],
+  ];
+  const features = map.queryRenderedFeatures(bbox, { layers: candidateLayers });
+  for (const f of features) {
+    if (f.geometry.type !== "Point") continue;
+    const props = (f.properties || {}) as Record<string, unknown>;
+    const assetId = props.id ? String(props.id) : "";
+    const assetType = props.node_type ? String(props.node_type).toUpperCase() : "";
+    if (!assetId || !assetType) continue;
+    const coords = f.geometry.coordinates as [number, number];
+    return {
+      assetId,
+      assetType,
+      code: String(props.code || props.name || assetType),
+      oldCoords: [Number(coords[0].toFixed(6)), Number(coords[1].toFixed(6))],
+    };
+  }
+  return null;
+}
+
+export function findLiveMvtCableAtClick(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  radiusPx = 10
+): { cableId: string; cableCode: string } | null {
+  const layerId = FTTH_VECTOR_LAYERS.cables.id;
+  if (!map.getLayer(layerId)) return null;
+  const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
+    [point.x - radiusPx, point.y - radiusPx],
+    [point.x + radiusPx, point.y + radiusPx],
+  ];
+  const features = map.queryRenderedFeatures(bbox, { layers: [layerId] });
+  for (const f of features) {
+    const props = (f.properties || {}) as Record<string, unknown>;
+    const cableId = props.id ? String(props.id) : "";
+    if (!cableId) continue;
+    return {
+      cableId,
+      cableCode: String(props.code || "CABLE"),
+    };
+  }
+  return null;
 }
 
 export function refreshMvtSourceTiles(map: maplibregl.Map | null, projectId: string) {

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useParams, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CloudUpload, Loader2, PanelRightClose, PanelRightOpen, Save } from "lucide-react";
 import { Button, Badge, PageHeader, TierQuotaGuard } from "@k2net/ui";
 import { type maplibregl, getBasemapStyle, type BasemapMode } from "@k2net/map";
@@ -16,22 +16,30 @@ import {
   buildRubberBandGeoJson,
   buildVertexHandlesGeoJson,
   cableSpecForTier,
-  clearLocalDraftBackup,
   computeDraftMetrics,
   computeOpticalLinkBudget,
   exportDraftAsGeoJson,
   exportDraftAsKml,
+  generatePolesAlongCable,
   haversineMeters,
   isCableTool,
-  isNodeTool,
   loadLocalDraftBackup,
   polylineLengthMeters,
   saveLocalDraftBackup,
 } from "../../../components/gis/cad/cad-geometry";
-import { applyMvtLayerVisibility, CAD_SOURCES, refreshMvtSourceTiles } from "../../../components/gis/cad/cad-map-layers";
+import { applyMvtLayerVisibility, CAD_SOURCES } from "../../../components/gis/cad/cad-map-layers";
 import { createCadMapInstance } from "../../../components/gis/cad/cad-map-binding";
 import { CadDraftInspector, CadPreCommitModal } from "../../../components/gis/cad/CadDraftInspector";
+import { CadRedlineConfirmModal, CadSplitCableModal } from "../../../components/gis/cad/CadAutomationModals";
 import { CadMapHudOverlay, CadStudioToolbar, type MvtLayerToggleState } from "../../../components/gis/cad/CadStudioControls";
+import {
+  buildUnitPriceRates,
+  parseDraftJson,
+  resolveCadHint,
+  resolveMapCursor,
+  type MaterialPriceCatalogItem,
+} from "../../../components/gis/cad/cad-studio-helpers";
+import { useCadWorkspaceMutations } from "../../../components/gis/cad/useCadWorkspaceMutations";
 import {
   enumToBasemapMode,
   type CadDraftCable,
@@ -39,85 +47,16 @@ import {
   type CadDraftNode,
   type CadTool,
   type CadWorkspaceRecord,
-  type MaterialPriceUnitRates,
+  type PendingRedlineMove,
+  type PendingSplitCable,
+  type RedlinePickTarget,
   type SnapTarget,
 } from "../../../components/gis/cad/cad-types";
-
-interface MaterialPriceCatalogItem {
-  id: string;
-  materialName: string;
-  price: number;
-}
 
 const DEFAULT_LAYERS: MvtLayerToggleState = {
   cables: true, pop: true, olt: true, odc: true, odp: true,
   pole: true, closure: true, homepass: true, customer: true,
 };
-
-function parseDraftJson(raw?: string | null): CadDraftItem[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CadDraftItem[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function buildUnitPriceRates(catalog: MaterialPriceCatalogItem[]): MaterialPriceUnitRates {
-  const findPrice = (needle: string): number => {
-    const hit = catalog.find((p) => (p.materialName || "").toLowerCase().includes(needle.toLowerCase()));
-    return hit && Number.isFinite(hit.price) ? hit.price : 0;
-  };
-  const std = findPrice("fiber cable standard");
-  return {
-    feeder: findPrice("fiber cable feeder") || std,
-    distribution: findPrice("fiber cable distribution") || std,
-    drop: findPrice("fiber cable drop") || std,
-    odc: findPrice("odc"),
-    odp: findPrice("odp"),
-    pole: findPrice("pole") || findPrice("tiang"),
-    closure: findPrice("closure") || findPrice("joint"),
-    pop: findPrice("pop"),
-  };
-}
-
-function buildCommitRequestPayload(items: CadDraftItem[]) {
-  const nodes = items
-    .filter((i): i is CadDraftNode => i.kind !== "cable")
-    .map((n) => ({
-      clientTempId: n.id, kind: n.kind.toUpperCase(), code: n.code, name: n.name || n.code,
-      lng: n.coordinates[0], lat: n.coordinates[1],
-      parentRefId: n.parentRefId || null, parentRefCode: n.parentRefCode || null,
-      capacity: n.capacity ?? null, totalPort: n.totalPort ?? null,
-      ownershipType: n.ownershipType || null, heightMeters: n.heightMeters ?? null,
-      closureType: n.closureType || null, coreCapacity: n.coreCapacity ?? null,
-      buildingType: n.buildingType || null, notes: n.notes || null,
-    }));
-  const cables = items
-    .filter((i): i is CadDraftCable => i.kind === "cable")
-    .map((c) => ({
-      clientTempId: c.id, code: c.code, cableType: c.cableTier.toUpperCase(),
-      fiberCount: c.fiberCount, lengthMeters: c.lengthMeters,
-      fromRefCode: c.fromRefCode || null, toRefCode: c.toRefCode || null,
-      notes: c.notes || null, coordinates: c.coordinates,
-    }));
-  return { nodes, cables };
-}
-
-function resolveCadHint(tool: CadTool, t: ReturnType<typeof useTranslation>["t"]): string {
-  if (tool === "select") return t("gis.cad_hint_select");
-  if (tool === "measure") return t("gis.cad_hint_measure");
-  if (tool === "pan") return t("gis.cad_click_hint_pan");
-  if (isNodeTool(tool)) return t("gis.cad_hint_draw_point", { kind: tool.toUpperCase() });
-  return t("gis.cad_hint_draw_line");
-}
-
-function resolveMapCursor(tool: CadTool): string {
-  if (tool === "pan") return "grab";
-  if (tool === "select") return "pointer";
-  return "crosshair";
-}
 
 function CadStudioHeader({
   projectId,
@@ -186,7 +125,6 @@ export function CanvasBuilderPage() {
   const { t } = useTranslation();
   const params = useParams({ strict: false }) as { projectId?: string; workspaceId?: string };
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const projectId = params?.projectId || "";
   const workspaceId = params?.workspaceId || "";
   const { canAccessCadBuilder, tier } = useTenantSubscription();
@@ -197,6 +135,7 @@ export function CanvasBuilderPage() {
 
   const [selectedTool, setSelectedTool] = React.useState<CadTool>("distribution");
   const [snapEnabled, setSnapEnabled] = React.useState(true);
+  const [followRoad, setFollowRoad] = React.useState(false);
   const [showOdpRings, setShowOdpRings] = React.useState(true);
   const [inspectorOpen, setInspectorOpen] = React.useState(true);
   const [basemapMode, setBasemapMode] = React.useState<BasemapMode>("satellite-hybrid");
@@ -211,6 +150,9 @@ export function CanvasBuilderPage() {
   const [measurePoints, setMeasurePoints] = React.useState<[number, number][]>([]);
   const [cursorCoord, setCursorCoord] = React.useState<[number, number] | null>(null);
   const [snapTarget, setSnapTarget] = React.useState<SnapTarget | null>(null);
+  const [redlineTarget, setRedlineTarget] = React.useState<RedlinePickTarget | null>(null);
+  const [pendingRedline, setPendingRedline] = React.useState<PendingRedlineMove | null>(null);
+  const [pendingSplit, setPendingSplit] = React.useState<PendingSplitCable | null>(null);
   const [commitModalOpen, setCommitModalOpen] = React.useState(false);
   const [hydratedWsId, setHydratedWsId] = React.useState("");
   const [styleVersion, setStyleVersion] = React.useState(0);
@@ -218,17 +160,21 @@ export function CanvasBuilderPage() {
   const appliedBasemapRef = React.useRef<BasemapMode>(basemapMode);
   const toolRef = React.useRef(selectedTool);
   const snapEnabledRef = React.useRef(snapEnabled);
+  const followRoadRef = React.useRef(followRoad);
   const draftRef = React.useRef(draftItems);
   const activeLineRef = React.useRef(activeLine);
   const activeStartSnapRef = React.useRef(activeLineStartSnap);
   const layersRef = React.useRef(layers);
+  const redlineTargetRef = React.useRef(redlineTarget);
 
   toolRef.current = selectedTool;
   snapEnabledRef.current = snapEnabled;
+  followRoadRef.current = followRoad;
   draftRef.current = draftItems;
   activeLineRef.current = activeLine;
   activeStartSnapRef.current = activeLineStartSnap;
   layersRef.current = layers;
+  redlineTargetRef.current = redlineTarget;
 
   const { data: workspace } = useQuery<CadWorkspaceRecord>({
     queryKey: ["cad-workspace-detail", workspaceId],
@@ -273,6 +219,30 @@ export function CanvasBuilderPage() {
     setDraftItems(next);
   }, []);
 
+  const {
+    snapRouteMutation,
+    saveDraftMutation,
+    commitMutation,
+    redlineMutation,
+    splitCableMutation,
+  } = useCadWorkspaceMutations({
+    projectId,
+    workspaceId,
+    draftItems,
+    metrics,
+    mapRef,
+    setDraftItems,
+    setUndoStack,
+    setRedoStack,
+    setActiveLine,
+    setSelectedId,
+    setCommitModalOpen,
+    setRedlineTarget,
+    setPendingRedline,
+    setPendingSplit,
+    t,
+  });
+
   const finishCurrentLine = React.useCallback((endSnap?: SnapTarget | null) => {
     const coords = activeLineRef.current;
     if (coords.length < 2) {
@@ -294,7 +264,10 @@ export function CanvasBuilderPage() {
     setSelectedId(id);
     setActiveLine([]);
     setActiveLineStartSnap(null);
-  }, [commitSnapshot]);
+    if (followRoadRef.current) {
+      snapRouteMutation.mutate({ cableId: id, coordinates: coords });
+    }
+  }, [commitSnapshot, snapRouteMutation]);
 
   const handleUndo = React.useCallback(() => {
     if (activeLineRef.current.length > 0) {
@@ -321,7 +294,7 @@ export function CanvasBuilderPage() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "Enter" && activeLineRef.current.length >= 2) { e.preventDefault(); finishCurrentLine(null); }
-      else if (e.key === "Escape") { setActiveLine([]); setActiveLineStartSnap(null); setMeasurePoints([]); }
+      else if (e.key === "Escape") { setActiveLine([]); setActiveLineStartSnap(null); setMeasurePoints([]); setRedlineTarget(null); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) handleRedo(); else handleUndo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); handleRedo(); }
       else if (e.key === "Delete" && selectedId) { e.preventDefault(); commitSnapshot(draftRef.current.filter((i) => i.id !== selectedId)); setSelectedId(null); }
@@ -338,10 +311,11 @@ export function CanvasBuilderPage() {
       center: [projectCoords.lng, projectCoords.lat],
       zoom: Math.max(projectCoords.zoom, 15),
       initialBasemap: appliedBasemapRef.current,
-      refs: { toolRef, snapEnabledRef, draftRef, activeLineRef, layersRef },
+      refs: { toolRef, snapEnabledRef, draftRef, activeLineRef, layersRef, redlineTargetRef },
       callbacks: {
         setStyleVersion, setCursorCoord, setSnapTarget, setDraftItems,
         setSelectedId, setActiveLine, setActiveLineStartSnap, setMeasurePoints,
+        setRedlineTarget, setPendingRedline, setPendingSplit,
         commitSnapshot, finishCurrentLine,
       },
     });
@@ -379,48 +353,39 @@ export function CanvasBuilderPage() {
     map.getCanvas().style.cursor = resolveMapCursor(selectedTool);
   }, [draftItems, activeLine, selectedId, selectedTool, cursorCoord, snapTarget, measurePoints, showOdpRings, workspace?.odpCoverageRadiusM, styleVersion]);
 
-  const saveDraftMutation = useMutation({
-    mutationFn: () =>
-      apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${workspaceId}/draft`, {
-        method: "PUT",
-        body: JSON.stringify({
-          draftJson: JSON.stringify(draftItems),
-          plannedNodesCount: metrics.nodesCount,
-          plannedCablesCount: metrics.cablesCount,
-          plannedLengthMeters: metrics.totalMeters,
-          estimatedBoqIdr: metrics.totalCost,
-        }),
-      }),
-    onSuccess: () => {
-      toast.success(t("gis.cad_ws_toast_draft_saved", { nodes: metrics.nodesCount, cables: metrics.cablesCount }));
-      void queryClient.invalidateQueries({ queryKey: ["cad-workspaces", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["cad-workspaces-summary", projectId] });
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
+  const handleConvertMeasureToCable = React.useCallback(() => {
+    if (measurePoints.length < 2) return;
+    const spec = cableSpecForTier("distribution");
+    const len = polylineLengthMeters(measurePoints);
+    const id = `cad-cable-${Date.now()}`;
+    const cable: CadDraftCable = {
+      id,
+      kind: "cable",
+      code: `${spec.prefix}-${String(Date.now()).slice(-4)}`,
+      cableTier: "distribution",
+      fiberCount: spec.fiberCount,
+      coordinates: measurePoints,
+      lengthMeters: len,
+    };
+    commitSnapshot([...draftRef.current, cable]);
+    setSelectedId(id);
+    setMeasurePoints([]);
+    setSelectedTool("select");
+    toast.success(t("gis.cad_measure_converted", { meters: len.toFixed(1) }));
+  }, [measurePoints, commitSnapshot, t]);
 
-  const commitMutation = useMutation({
-    mutationFn: () =>
-      apiClient<{ committedCount: number; workspace: CadWorkspaceRecord }>(`/api/v1/network/cad/workspaces/${workspaceId}/commit`, {
-        method: "POST",
-        body: JSON.stringify(buildCommitRequestPayload(draftItems)),
-      }),
-    onSuccess: (res) => {
-      toast.success(t("gis.cad_commit_success", { count: res.committedCount }));
-      setCommitModalOpen(false);
-      setDraftItems([]);
-      setUndoStack([]);
-      setRedoStack([]);
-      setActiveLine([]);
-      setSelectedId(null);
-      void clearLocalDraftBackup(workspaceId);
-      refreshMvtSourceTiles(mapRef.current, projectId);
-      void queryClient.invalidateQueries({ queryKey: ["cad-workspace-detail", workspaceId] });
-      void queryClient.invalidateQueries({ queryKey: ["cad-workspaces", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["cad-workspaces-summary", projectId] });
+  const handleGeneratePoles = React.useCallback(
+    (cable: CadDraftCable, spacingM: number, ownership: CadDraftNode["ownershipType"]) => {
+      const generated = generatePolesAlongCable(cable, spacingM, ownership);
+      if (generated.length === 0) {
+        toast.info(t("gis.cad_gen_poles_too_short", { meters: spacingM }));
+        return;
+      }
+      commitSnapshot([...draftRef.current, ...generated]);
+      toast.success(t("gis.cad_gen_poles_success", { count: generated.length, meters: spacingM, code: cable.code }));
     },
-    onError: (err: Error) => toast.error(err.message),
-  });
+    [commitSnapshot, t]
+  );
 
   const activeEndCoord = snapTarget?.coordinates || cursorCoord;
   const liveSegmentMeters = activeLine.length > 0 && activeEndCoord ? haversineMeters(activeLine[activeLine.length - 1], activeEndCoord) : 0;
@@ -456,8 +421,15 @@ export function CanvasBuilderPage() {
       >
         <CadStudioToolbar
           selectedTool={selectedTool}
-          onSelectTool={(next) => { if (activeLine.length >= 2) finishCurrentLine(null); else if (activeLine.length > 0) setActiveLine([]); setSelectedTool(next); }}
+          onSelectTool={(next) => {
+            if (activeLine.length >= 2) finishCurrentLine(null);
+            else if (activeLine.length > 0) setActiveLine([]);
+            if (next !== "redline") setRedlineTarget(null);
+            setSelectedTool(next);
+          }}
           snapEnabled={snapEnabled} onToggleSnap={() => setSnapEnabled((v) => !v)}
+          followRoad={followRoad} onToggleFollowRoad={() => setFollowRoad((v) => !v)}
+          isSnappingRoad={snapRouteMutation.isPending}
           showOdpRings={showOdpRings} onToggleOdpRings={() => setShowOdpRings((v) => !v)}
           odpRadiusM={workspace?.odpCoverageRadiusM || 150}
           basemapMode={basemapMode} onChangeBasemap={setBasemapMode}
@@ -477,12 +449,16 @@ export function CanvasBuilderPage() {
           <div className="relative flex-1 min-w-0 bg-muted/20">
             <div ref={mapContainer} className="absolute inset-0 w-full h-full" />
             <CadMapHudOverlay
-              hintText={resolveCadHint(selectedTool, t)}
+              hintText={resolveCadHint(selectedTool, redlineTarget, t)}
               cursorCoord={cursorCoord}
               snapTarget={snapTarget}
+              redlineTarget={redlineTarget}
+              onCancelRedline={() => setRedlineTarget(null)}
               liveSegmentMeters={liveSegmentMeters}
               liveTotalMeters={liveTotalMeters}
               measureMeters={measureMeters}
+              canConvertMeasure={measurePoints.length >= 2}
+              onConvertMeasure={handleConvertMeasureToCable}
               onClearMeasure={() => setMeasurePoints([])}
             />
           </div>
@@ -495,6 +471,8 @@ export function CanvasBuilderPage() {
               onFlyTo={(coords) => mapRef.current?.flyTo({ center: coords, zoom: Math.max(mapRef.current.getZoom(), 17), duration: 600 })}
               onUpdateItem={(id, patch) => setDraftItems((prev) => prev.map((item) => (item.id === id ? ({ ...item, ...patch } as CadDraftItem) : item)))}
               onDeleteItem={(id) => { commitSnapshot(draftItems.filter((i) => i.id !== id)); if (selectedId === id) setSelectedId(null); }}
+              defaultPoleSpacingM={workspace?.defaultPoleSpacingM || 50}
+              onGeneratePoles={handleGeneratePoles}
               opticalBudget={opticalBudget}
               totalMeters={metrics.totalMeters}
               totalCost={metrics.totalCost}
@@ -512,6 +490,22 @@ export function CanvasBuilderPage() {
         totalCost={metrics.totalCost}
         isCommitting={commitMutation.isPending}
         onConfirm={() => commitMutation.mutate()}
+      />
+
+      <CadRedlineConfirmModal
+        pending={pendingRedline}
+        isPending={redlineMutation.isPending}
+        onClose={() => setPendingRedline(null)}
+        onConfirm={() => { if (pendingRedline) redlineMutation.mutate(pendingRedline); }}
+      />
+
+      <CadSplitCableModal
+        pending={pendingSplit}
+        isPending={splitCableMutation.isPending}
+        onClose={() => setPendingSplit(null)}
+        onConfirm={(closureCode, closureType) => {
+          if (pendingSplit) splitCableMutation.mutate({ req: pendingSplit, closureCode, closureType });
+        }}
       />
     </div>
   );

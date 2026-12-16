@@ -3,20 +3,83 @@ import { useParams, useNavigate } from "@tanstack/react-router";
 import {
   Flame,
   Info,
+  Map as MapIcon,
 } from "lucide-react";
-import { Badge, PageHeader, TierQuotaGuard, useTheme } from "@k2net/ui";
+import {
+  Badge,
+  PageHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  TierQuotaGuard,
+  useTheme,
+} from "@k2net/ui";
 import {
   maplibregl,
   MAP_COLORS,
   getBasemapStyle,
   createTenantMvtSource,
   FTTH_HEATMAP_LAYERS,
+  type BasemapMode,
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
 import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
 import { useTranslation } from "@k2net/i18n";
+
+function buildHeatmapPopupElement(
+  code: string,
+  address: string,
+  signalDb: string,
+  status: string,
+  statusColor: string
+): HTMLDivElement {
+  const root = document.createElement("div");
+  root.className = "min-w-[160px] space-y-1.5 text-[11px] font-sans text-foreground";
+
+  const codeEl = document.createElement("div");
+  codeEl.className = "font-mono text-xs font-semibold text-foreground";
+  codeEl.textContent = code;
+  root.appendChild(codeEl);
+
+  if (address) {
+    const addrEl = document.createElement("div");
+    addrEl.className = "text-[10px] text-muted-foreground truncate";
+    addrEl.textContent = address;
+    root.appendChild(addrEl);
+  }
+
+  const rxRow = document.createElement("div");
+  rxRow.className = "flex items-center justify-between gap-3 border-t border-border pt-1.5 text-[10px]";
+  const rxLbl = document.createElement("span");
+  rxLbl.className = "text-muted-foreground";
+  rxLbl.textContent = "Optical Rx";
+  const rxVal = document.createElement("span");
+  rxVal.className = "font-mono font-semibold";
+  rxVal.style.color = statusColor;
+  rxVal.textContent = `${signalDb} dBm`;
+  rxRow.appendChild(rxLbl);
+  rxRow.appendChild(rxVal);
+  root.appendChild(rxRow);
+
+  const stRow = document.createElement("div");
+  stRow.className = "flex items-center justify-between gap-3 text-[10px]";
+  const stLbl = document.createElement("span");
+  stLbl.className = "text-muted-foreground";
+  stLbl.textContent = "Status";
+  const stVal = document.createElement("span");
+  stVal.className = "font-mono font-semibold";
+  stVal.style.color = statusColor;
+  stVal.textContent = status;
+  stRow.appendChild(stLbl);
+  stRow.appendChild(stVal);
+  root.appendChild(stRow);
+
+  return root;
+}
 
 export function HeatmapPage() {
   const { t } = useTranslation();
@@ -32,19 +95,22 @@ export function HeatmapPage() {
   const mapInstance = React.useRef<maplibregl.Map | null>(null);
   const popupRef = React.useRef<maplibregl.Popup | null>(null);
   const { mapCenter, setMapCenter } = useMapStore();
+  const [basemapMode, setBasemapMode] = React.useState<BasemapMode>(isDark ? "dark" : "light");
+  const appliedBasemapRef = React.useRef<BasemapMode>(basemapMode);
+  const initialCenterRef = React.useRef(mapCenter);
 
   React.useEffect(() => {
     if (!canAccessHeatmap || !mapContainer.current || mapInstance.current) return;
 
     const basemapStyle = getBasemapStyle({
-      theme: isDark ? "dark" : "light",
+      mode: appliedBasemapRef.current,
     });
 
     const map = new maplibregl.Map({
       container: mapContainer.current,
       style: basemapStyle,
-      center: [mapCenter.lng, mapCenter.lat],
-      zoom: mapCenter.zoom,
+      center: [initialCenterRef.current.lng, initialCenterRef.current.lat],
+      zoom: initialCenterRef.current.zoom,
       transformRequest: (url) => {
         const isSameOrigin =
           url.startsWith("/") ||
@@ -76,72 +142,55 @@ export function HeatmapPage() {
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
 
-    map.on("load", () => {
-      // Add dynamic Martin MVT Vector Source scoped to tenant & project
+    map.on("style.load", () => {
+      // Re-attach Martin MVT Vector Source & Heatmap Layers on initial load and basemap switch
       if (!map.getSource("martin-mvt")) {
         map.addSource("martin-mvt", createTenantMvtSource({
           projectId,
         }));
       }
-
-      // Add Optical Attenuation Heatmap Layer
       if (!map.getLayer(FTTH_HEATMAP_LAYERS.heatmap.id)) {
         map.addLayer(FTTH_HEATMAP_LAYERS.heatmap);
       }
-
-      // Add Individual Customer ONT Circle Points for High-Zoom Inspection
       if (!map.getLayer(FTTH_HEATMAP_LAYERS.points.id)) {
         map.addLayer(FTTH_HEATMAP_LAYERS.points);
       }
+    });
 
-      // Interactive popup inspector on customer ONT points
-      map.on("mouseenter", FTTH_HEATMAP_LAYERS.points.id, () => {
-        map.getCanvas().style.cursor = "pointer";
-      });
-      map.on("mouseleave", FTTH_HEATMAP_LAYERS.points.id, () => {
-        map.getCanvas().style.cursor = "";
-      });
-      map.on("click", FTTH_HEATMAP_LAYERS.points.id, (e) => {
-        if (!e.features || e.features.length === 0) return;
-        const f = e.features[0];
-        const props = f.properties || {};
-        const coordinates = e.lngLat;
+    // Interactive popup inspector on customer ONT points
+    map.on("mouseenter", FTTH_HEATMAP_LAYERS.points.id, () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", FTTH_HEATMAP_LAYERS.points.id, () => {
+      map.getCanvas().style.cursor = "";
+    });
+    map.on("click", FTTH_HEATMAP_LAYERS.points.id, (e) => {
+      if (!e.features || e.features.length === 0) return;
+      const f = e.features[0];
+      const props = f.properties || {};
+      const coordinates = e.lngLat;
 
-        if (popupRef.current) popupRef.current.remove();
+      if (popupRef.current) popupRef.current.remove();
 
-        const code = props.code || f.id || "ONT-NODE";
-        const signalDb = props.signal_db !== undefined && props.signal_db !== null
-          ? Number(props.signal_db).toFixed(1)
-          : "-19.5";
-        const address = props.address || "";
-        const numericDb = Number(signalDb);
-        const status = numericDb >= -20 ? "OPTIMAL" : numericDb >= -25 ? "WARNING" : "CRITICAL";
-        const statusColor = status === "OPTIMAL"
-          ? MAP_COLORS.signalGood
-          : status === "WARNING"
-          ? MAP_COLORS.signalWarning
-          : MAP_COLORS.signalCritical;
+      const code = String(props.code || f.id || "ONT-NODE");
+      const signalDb = props.signal_db !== undefined && props.signal_db !== null
+        ? Number(props.signal_db).toFixed(1)
+        : "-19.5";
+      const address = props.address ? String(props.address) : "";
+      const numericDb = Number(signalDb);
+      const status = numericDb >= -20 ? "OPTIMAL" : numericDb >= -25 ? "WARNING" : "CRITICAL";
+      const statusColor = status === "OPTIMAL"
+        ? MAP_COLORS.signalGood
+        : status === "WARNING"
+        ? MAP_COLORS.signalWarning
+        : MAP_COLORS.signalCritical;
 
-        const popupContent = `
-          <div style="font-family: system-ui, sans-serif; font-size: 11px; padding: 4px; min-width: 150px; color: #09090b;">
-            <div style="font-weight: 700; color: #2563eb; font-family: monospace;">${code}</div>
-            ${address ? `<div style="font-size: 10px; color: #71717a; margin-top: 2px;">${address}</div>` : ""}
-            <div style="display: flex; justify-content: space-between; margin-top: 6px; padding-top: 4px; border-top: 1px solid #e4e4e7;">
-              <span style="color: #71717a;">Optical Rx:</span>
-              <span style="font-weight: 700; font-family: monospace; color: ${statusColor};">${signalDb} dBm</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-              <span style="color: #71717a;">Status:</span>
-              <span style="font-weight: 700; color: ${statusColor}; font-size: 10px;">${status}</span>
-            </div>
-          </div>
-        `;
+      const popupEl = buildHeatmapPopupElement(code, address, signalDb, status, statusColor);
 
-        popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: "240px" })
-          .setLngLat(coordinates)
-          .setHTML(popupContent)
-          .addTo(map);
-      });
+      popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: "240px", className: "k2-map-popup" })
+        .setLngLat(coordinates)
+        .setDOMContent(popupEl)
+        .addTo(map);
     });
 
     map.on("moveend", () => {
@@ -156,7 +205,14 @@ export function HeatmapPage() {
       map.remove();
       mapInstance.current = null;
     };
-  }, [canAccessHeatmap, isDark, mapCenter.lat, mapCenter.lng, mapCenter.zoom, projectId, setMapCenter]);
+  }, [canAccessHeatmap, projectId, setMapCenter]);
+
+  React.useEffect(() => {
+    const map = mapInstance.current;
+    if (!map || appliedBasemapRef.current === basemapMode) return;
+    appliedBasemapRef.current = basemapMode;
+    map.setStyle(getBasemapStyle({ mode: basemapMode }));
+  }, [basemapMode]);
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
@@ -171,6 +227,20 @@ export function HeatmapPage() {
           <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono text-[10px] font-medium">
             dBm RX LIVE
           </Badge>
+        }
+        actions={
+          <Select value={basemapMode} onValueChange={(v) => setBasemapMode(v as BasemapMode)}>
+            <SelectTrigger className="h-7 w-36 text-xs font-medium gap-1">
+              <MapIcon className="size-3.5 shrink-0" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="satellite-hybrid" className="text-xs">{t("gis.cad_basemap_sat_hybrid")}</SelectItem>
+              <SelectItem value="satellite" className="text-xs">{t("gis.cad_basemap_satellite")}</SelectItem>
+              <SelectItem value="dark" className="text-xs">{t("gis.cad_basemap_dark")}</SelectItem>
+              <SelectItem value="light" className="text-xs">{t("gis.cad_basemap_light")}</SelectItem>
+            </SelectContent>
+          </Select>
         }
       />
 

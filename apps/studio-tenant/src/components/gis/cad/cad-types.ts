@@ -38,7 +38,25 @@ export interface CadWorkspaceRecord {
 
 export type CadNodeKind = "pop" | "pole" | "closure" | "odc" | "odp" | "homepass";
 export type CadCableTier = "feeder" | "distribution" | "drop";
-export type CadTool = "select" | "pan" | "measure" | CadCableTier | CadNodeKind;
+export type CadTool = "select" | "pan" | "measure" | "redline" | "split" | CadCableTier | CadNodeKind;
+
+export interface RedlinePickTarget {
+  assetId: string;
+  assetType: string;
+  code: string;
+  oldCoords: [number, number];
+}
+
+export interface PendingRedlineMove {
+  target: RedlinePickTarget;
+  newCoords: [number, number];
+}
+
+export interface PendingSplitCable {
+  cableId: string;
+  cableCode: string;
+  splitCoords: [number, number];
+}
 
 export interface CadDraftNode {
   id: string;

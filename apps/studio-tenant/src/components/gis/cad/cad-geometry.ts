@@ -32,6 +32,56 @@ export function polylineLengthMeters(coords: [number, number][]): number {
   return Math.round(total * 10) / 10;
 }
 
+/**
+ * Generates drafted utility poles at regular Haversine intervals (e.g. 40m or 50m) along a drafted cable polyline.
+ */
+export function generatePolesAlongCable(
+  cable: CadDraftCable,
+  spacingMeters: number,
+  ownershipType: CadDraftNode["ownershipType"] = "OWN"
+): CadDraftNode[] {
+  const step = Math.max(10, Math.min(200, spacingMeters || 50));
+  const coords = cable.coordinates;
+  if (coords.length < 2) return [];
+
+  const totalLen = polylineLengthMeters(coords);
+  if (totalLen < step) return [];
+
+  const poles: CadDraftNode[] = [];
+  let nextDist = step;
+  let traversed = 0;
+  const baseTs = Date.now();
+  let seq = 1;
+
+  for (let i = 1; i < coords.length; i += 1) {
+    const start = coords[i - 1];
+    const end = coords[i];
+    const segLen = haversineMeters(start, end);
+    if (segLen <= 0.1) continue;
+
+    while (traversed + segLen >= nextDist && nextDist <= totalLen - 8) {
+      const ratio = (nextDist - traversed) / segLen;
+      const lng = Number((start[0] + (end[0] - start[0]) * ratio).toFixed(6));
+      const lat = Number((start[1] + (end[1] - start[1]) * ratio).toFixed(6));
+      const code = `${cable.code}-P${String(seq).padStart(2, "0")}`;
+      poles.push({
+        id: `cad-pole-${baseTs}-${seq}`,
+        kind: "pole",
+        code,
+        name: code,
+        coordinates: [lng, lat],
+        ownershipType,
+        heightMeters: 7,
+      });
+      seq += 1;
+      nextDist += step;
+    }
+    traversed += segLen;
+  }
+
+  return poles;
+}
+
 export function cableSpecForTier(tier: CadCableTier): { fiberCount: number; prefix: string } {
   if (tier === "feeder") return { fiberCount: 48, prefix: "CAB-FDR" };
   if (tier === "drop") return { fiberCount: 2, prefix: "CAB-DRP" };

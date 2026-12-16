@@ -31,6 +31,7 @@ import {
   Trash2,
   Send,
   Archive,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
@@ -182,9 +183,14 @@ function buildWorkspaceColumns({
                 <Button size="xs" variant="ghost" onClick={() => onEdit(w)} title={t("common.edit")} className="h-6 px-1.5">
                   <Pencil className="size-3" />
                 </Button>
-                {w.status !== "ARCHIVED" && (
+                {w.status !== "ARCHIVED" ? (
                   <Button size="xs" variant="ghost" onClick={() => onTransition(w.id, "ARCHIVED")} title={t("gis.cad_ws_status_archive")} className="h-6 px-1.5">
                     <Archive className="size-3" />
+                  </Button>
+                ) : (
+                  <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "DRAFT")} title={t("gis.cad_ws_status_reopen")} className="h-6 px-2 text-[11px] gap-1">
+                    <RotateCcw className="size-3" />
+                    {t("gis.cad_ws_status_reopen")}
                   </Button>
                 )}
                 <Button size="xs" variant="ghost" onClick={() => onDelete(w)} title={t("common.delete")} className="h-6 px-1.5 text-destructive hover:text-destructive">

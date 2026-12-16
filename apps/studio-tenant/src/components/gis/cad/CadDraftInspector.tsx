@@ -16,9 +16,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@k2net/ui";
-import { Activity, Crosshair, Loader2, Save, Trash2 } from "lucide-react";
+import { Activity, Crosshair, Loader2, Milestone, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import type {
+  CadDraftCable,
   CadDraftItem,
   CadDraftNode,
   OpticalBudgetSummary,
@@ -35,6 +36,8 @@ export function CadDraftInspector({
   onFlyTo,
   onUpdateItem,
   onDeleteItem,
+  defaultPoleSpacingM = 50,
+  onGeneratePoles,
   opticalBudget,
   totalMeters,
   totalCost,
@@ -45,11 +48,22 @@ export function CadDraftInspector({
   onFlyTo: (coords: [number, number]) => void;
   onUpdateItem: (id: string, patch: Partial<CadDraftItem>) => void;
   onDeleteItem: (id: string) => void;
+  defaultPoleSpacingM?: number;
+  onGeneratePoles?: (cable: CadDraftCable, spacingM: number, ownership: CadDraftNode["ownershipType"]) => void;
   opticalBudget: OpticalBudgetSummary;
   totalMeters: number;
   totalCost: number;
 }) {
   const { t, formatCurrency } = useTranslation();
+  const [poleSpacing, setPoleSpacing] = React.useState(defaultPoleSpacingM || 50);
+  const [poleOwnership, setPoleOwnership] = React.useState<CadDraftNode["ownershipType"]>("OWN");
+
+  React.useEffect(() => {
+    if (defaultPoleSpacingM && defaultPoleSpacingM >= 10) {
+      setPoleSpacing(defaultPoleSpacingM);
+    }
+  }, [defaultPoleSpacingM]);
+
   const selected = items.find((i) => i.id === selectedId) || null;
   const candidateParents = items.filter((i): i is CadDraftNode => i.kind !== "cable" && i.id !== selectedId);
 
@@ -99,25 +113,73 @@ export function CadDraftInspector({
             </div>
 
             {selected.kind === "cable" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label className="text-[11px]">{t("gis.cad_inspector_cores")}</Label>
-                  <Select
-                    value={String(selected.fiberCount)}
-                    onValueChange={(v) => onUpdateItem(selected.id, { fiberCount: Number.parseInt(v, 10) })}
-                  >
-                    <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {FIBER_CORE_OPTIONS.map((c) => <SelectItem key={c} value={String(c)} className="text-xs font-mono">{c} Core</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px]">Length</Label>
-                  <div className="h-7 px-2 rounded-md border border-border bg-muted/30 flex items-center text-xs font-mono text-foreground">
-                    {selected.lengthMeters} m
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">{t("gis.cad_inspector_cores")}</Label>
+                    <Select
+                      value={String(selected.fiberCount)}
+                      onValueChange={(v) => onUpdateItem(selected.id, { fiberCount: Number.parseInt(v, 10) })}
+                    >
+                      <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {FIBER_CORE_OPTIONS.map((c) => <SelectItem key={c} value={String(c)} className="text-xs font-mono">{c} Core</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Length</Label>
+                    <div className="h-7 px-2 rounded-md border border-border bg-muted/30 flex items-center text-xs font-mono text-foreground">
+                      {selected.lengthMeters} m
+                    </div>
                   </div>
                 </div>
+                {onGeneratePoles && (
+                  <div className="rounded-md border border-border bg-background/60 p-2 space-y-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+                      <Milestone className="size-3" />
+                      {t("gis.cad_gen_poles_title")}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="space-y-0.5">
+                        <Label className="text-[10px]">{t("gis.cad_gen_poles_spacing")}</Label>
+                        <Input
+                          type="number"
+                          min={10}
+                          max={200}
+                          step={5}
+                          value={poleSpacing}
+                          onChange={(e) => setPoleSpacing(Number.parseInt(e.target.value, 10) || 50)}
+                          className="h-6 text-[11px] font-mono"
+                        />
+                      </div>
+                      <div className="space-y-0.5">
+                        <Label className="text-[10px]">{t("gis.cad_inspector_ownership")}</Label>
+                        <Select
+                          value={poleOwnership || "OWN"}
+                          onValueChange={(v) => setPoleOwnership(v as CadDraftNode["ownershipType"])}
+                        >
+                          <SelectTrigger className="h-6 text-[11px] font-mono"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {POLE_OWNERSHIP_OPTIONS.map((ow) => (
+                              <SelectItem key={ow} value={ow} className="text-[11px] font-mono">{ow}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => onGeneratePoles(selected, poleSpacing, poleOwnership)}
+                      className="w-full h-6 px-2 text-[11px] font-medium gap-1"
+                    >
+                      <Milestone className="size-3" />
+                      {t("gis.cad_gen_poles_btn")}
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : (
               <>

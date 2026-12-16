@@ -28,10 +28,14 @@ import {
   Download,
   Map as MapIcon,
   Eye,
+  Route,
+  Move,
+  Scissors,
+  Loader2,
 } from "lucide-react";
 import type { BasemapMode } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
-import type { CadTool, SnapTarget } from "./cad-types";
+import type { CadTool, RedlinePickTarget, SnapTarget } from "./cad-types";
 
 export interface MvtLayerToggleState {
   cables: boolean;
@@ -50,6 +54,9 @@ export function CadStudioToolbar({
   onSelectTool,
   snapEnabled,
   onToggleSnap,
+  followRoad,
+  onToggleFollowRoad,
+  isSnappingRoad,
   showOdpRings,
   onToggleOdpRings,
   odpRadiusM,
@@ -72,6 +79,9 @@ export function CadStudioToolbar({
   onSelectTool: (t: CadTool) => void;
   snapEnabled: boolean;
   onToggleSnap: () => void;
+  followRoad: boolean;
+  onToggleFollowRoad: () => void;
+  isSnappingRoad: boolean;
   showOdpRings: boolean;
   onToggleOdpRings: () => void;
   odpRadiusM: number;
@@ -106,6 +116,8 @@ export function CadStudioToolbar({
     { id: "odc", label: t("gis.cad_tool_odc"), icon: <Layers className="size-3.5" /> },
     { id: "odp", label: t("gis.cad_tool_odp"), icon: <Radio className="size-3.5" /> },
     { id: "homepass", label: t("gis.cad_tool_homepass"), icon: <Home className="size-3.5" /> },
+    { id: "redline", label: t("gis.cad_tool_redline"), icon: <Move className="size-3.5" /> },
+    { id: "split", label: t("gis.cad_tool_split"), icon: <Scissors className="size-3.5" /> },
   ];
 
   const layerLabels: Array<{ key: keyof MvtLayerToggleState; label: string }> = [
@@ -147,6 +159,10 @@ export function CadStudioToolbar({
         <Button size="sm" variant={snapEnabled ? "secondary" : "outline"} onClick={onToggleSnap} className="h-7 px-2 text-xs font-medium gap-1">
           <Magnet className="size-3.5" />
           {snapEnabled ? t("gis.cad_snap_on") : t("gis.cad_snap_off")}
+        </Button>
+        <Button size="sm" variant={followRoad ? "secondary" : "outline"} onClick={onToggleFollowRoad} className="h-7 px-2 text-xs font-medium gap-1">
+          {isSnappingRoad ? <Loader2 className="size-3.5 animate-spin" /> : <Route className="size-3.5" />}
+          {followRoad ? t("gis.cad_follow_road_on") : t("gis.cad_follow_road_off")}
         </Button>
         <Button size="sm" variant={showOdpRings ? "secondary" : "outline"} onClick={onToggleOdpRings} className="h-7 px-2 text-xs font-medium gap-1">
           <CircleDot className="size-3.5" />
@@ -214,17 +230,25 @@ export function CadMapHudOverlay({
   hintText,
   cursorCoord,
   snapTarget,
+  redlineTarget,
+  onCancelRedline,
   liveSegmentMeters,
   liveTotalMeters,
   measureMeters,
+  canConvertMeasure,
+  onConvertMeasure,
   onClearMeasure,
 }: {
   hintText: string;
   cursorCoord: [number, number] | null;
   snapTarget: SnapTarget | null;
+  redlineTarget: RedlinePickTarget | null;
+  onCancelRedline: () => void;
   liveSegmentMeters: number;
   liveTotalMeters: number;
   measureMeters: number;
+  canConvertMeasure: boolean;
+  onConvertMeasure: () => void;
   onClearMeasure: () => void;
 }) {
   const { t } = useTranslation();
@@ -234,6 +258,15 @@ export function CadMapHudOverlay({
         <div className="rounded-md border border-border/80 bg-card/90 px-3 py-1.5 text-[11px] text-muted-foreground backdrop-blur-md">
           {hintText}
         </div>
+        {redlineTarget && (
+          <div className="inline-flex items-center gap-2 self-start rounded-md border border-foreground/40 bg-card/95 px-2.5 py-1 text-[11px] font-mono text-foreground backdrop-blur-md pointer-events-auto">
+            <Move className="size-3" />
+            <span>{redlineTarget.code} ({redlineTarget.assetType})</span>
+            <button type="button" onClick={onCancelRedline} className="underline text-muted-foreground hover:text-foreground">
+              {t("common.cancel")}
+            </button>
+          </div>
+        )}
         {snapTarget && (
           <div className="inline-flex items-center gap-1.5 self-start rounded-md border border-foreground/40 bg-card/95 px-2.5 py-1 text-[11px] font-mono text-foreground backdrop-blur-md">
             <Magnet className="size-3" />
@@ -251,6 +284,11 @@ export function CadMapHudOverlay({
           <div className="inline-flex items-center gap-2 self-start rounded-md border border-border bg-card/95 px-2.5 py-1 text-[11px] font-mono text-foreground backdrop-blur-md pointer-events-auto">
             <Ruler className="size-3" />
             <span>{(measureMeters / 1000).toFixed(3)} km ({measureMeters.toFixed(1)} m)</span>
+            {canConvertMeasure && (
+              <button type="button" onClick={onConvertMeasure} className="underline font-medium text-foreground hover:opacity-80">
+                {t("gis.cad_convert_measure")}
+              </button>
+            )}
             <button type="button" onClick={onClearMeasure} className="underline text-muted-foreground hover:text-foreground">
               {t("gis.cad_measure_clear")}
             </button>

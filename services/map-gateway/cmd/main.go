@@ -41,6 +41,7 @@ func main() {
 	logger.Info(ctx, "Connected to Redis successfully")
 
 	geoService := service.NewGeocodingService(rdb, cfg.GoogleMapKey, cfg.HereMapKey)
+	routingService := service.NewRoutingService(cfg.RoutingEngineURL)
 
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
@@ -81,6 +82,19 @@ func main() {
 				return
 			}
 			
+			c.JSON(http.StatusOK, result)
+		})
+		api.POST("/route/snap", func(c *gin.Context) {
+			var req service.SnapRouteRequest
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload"})
+				return
+			}
+			result, err := routingService.SnapRoute(c.Request.Context(), req)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
 			c.JSON(http.StatusOK, result)
 		})
 	}

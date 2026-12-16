@@ -2,6 +2,8 @@ package com.company.ftthgis.api.network;
 
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
+import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
+import com.company.ftthgis.domain.cad.service.CadSpatialAutomationService;
 import com.company.ftthgis.domain.cad.service.CadWorkspaceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -21,6 +23,7 @@ import java.util.UUID;
 public class CadWorkspaceController {
 
     private final CadWorkspaceService cadWorkspaceService;
+    private final CadSpatialAutomationService cadSpatialAutomationService;
 
     @GetMapping("/workspaces/summary")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
@@ -94,5 +97,26 @@ public class CadWorkspaceController {
     public ResponseEntity<Void> deleteWorkspace(@PathVariable UUID id) {
         cadWorkspaceService.deleteWorkspace(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/snap-route")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<CadSpatialAutomationDto.SnapRouteResponse> snapRoute(
+            @RequestBody CadSpatialAutomationDto.SnapRouteRequest req) {
+        return ResponseEntity.ok(cadSpatialAutomationService.snapRoute(req));
+    }
+
+    @PutMapping("/geometry")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadSpatialAutomationDto.RedlineGeometryResponse> updateGeometry(
+            @RequestBody CadSpatialAutomationDto.RedlineGeometryRequest req) {
+        return ResponseEntity.ok(cadSpatialAutomationService.updateAssetGeometry(req));
+    }
+
+    @PostMapping("/split-cable")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadSpatialAutomationDto.SplitCableResponse> splitCable(
+            @RequestBody CadSpatialAutomationDto.SplitCableRequest req) {
+        return ResponseEntity.ok(cadSpatialAutomationService.splitCableAtClosure(req));
     }
 }

@@ -11,10 +11,20 @@ import {
 import {
   attachMvtAndCadLayers,
   CAD_INTERACTIVE_LAYERS,
+  findLiveMvtCableAtClick,
+  findLiveMvtPointAtClick,
   findMagneticSnapTarget,
 } from "./cad-map-layers";
 import type { MvtLayerToggleState } from "./CadStudioControls";
-import type { CadDraftItem, CadDraftNode, CadTool, SnapTarget } from "./cad-types";
+import type {
+  CadDraftItem,
+  CadDraftNode,
+  CadTool,
+  PendingRedlineMove,
+  PendingSplitCable,
+  RedlinePickTarget,
+  SnapTarget,
+} from "./cad-types";
 
 interface CadMapRefs {
   toolRef: React.MutableRefObject<CadTool>;
@@ -22,6 +32,7 @@ interface CadMapRefs {
   draftRef: React.MutableRefObject<CadDraftItem[]>;
   activeLineRef: React.MutableRefObject<[number, number][]>;
   layersRef: React.MutableRefObject<MvtLayerToggleState>;
+  redlineTargetRef: React.MutableRefObject<RedlinePickTarget | null>;
 }
 
 interface CadMapCallbacks {
@@ -33,6 +44,9 @@ interface CadMapCallbacks {
   setActiveLine: React.Dispatch<React.SetStateAction<[number, number][]>>;
   setActiveLineStartSnap: React.Dispatch<React.SetStateAction<SnapTarget | null>>;
   setMeasurePoints: React.Dispatch<React.SetStateAction<[number, number][]>>;
+  setRedlineTarget: React.Dispatch<React.SetStateAction<RedlinePickTarget | null>>;
+  setPendingRedline: React.Dispatch<React.SetStateAction<PendingRedlineMove | null>>;
+  setPendingSplit: React.Dispatch<React.SetStateAction<PendingSplitCable | null>>;
   commitSnapshot: (next: CadDraftItem[]) => void;
   finishCurrentLine: (endSnap?: SnapTarget | null) => void;
 }
@@ -197,6 +211,22 @@ export function createCadMapInstance({
       return;
     }
     const rawPt: [number, number] = [Number(e.lngLat.lng.toFixed(6)), Number(e.lngLat.lat.toFixed(6))];
+    if (tool === "redline") {
+      if (!refs.redlineTargetRef.current) {
+        const picked = findLiveMvtPointAtClick(map, e.point);
+        if (picked) callbacks.setRedlineTarget(picked);
+      } else {
+        callbacks.setPendingRedline({ target: refs.redlineTargetRef.current, newCoords: rawPt });
+      }
+      return;
+    }
+    if (tool === "split") {
+      const hitCable = findLiveMvtCableAtClick(map, e.point);
+      if (hitCable) {
+        callbacks.setPendingSplit({ cableId: hitCable.cableId, cableCode: hitCable.cableCode, splitCoords: rawPt });
+      }
+      return;
+    }
     if (tool === "measure") {
       callbacks.setMeasurePoints((prev) => [...prev, rawPt]);
       return;

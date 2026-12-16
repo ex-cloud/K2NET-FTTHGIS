@@ -6,8 +6,19 @@ import {
   Calculator,
   Eye,
   EyeOff,
+  Map as MapIcon,
 } from "lucide-react";
-import { Button, Badge, PageHeader, useTheme } from "@k2net/ui";
+import {
+  Button,
+  Badge,
+  PageHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  useTheme,
+} from "@k2net/ui";
 import {
   maplibregl,
   MAP_COLORS,
@@ -15,6 +26,7 @@ import {
   getBasemapStyle,
   createTenantMvtSource,
   FTTH_VECTOR_LAYERS,
+  type BasemapMode,
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
 import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
@@ -118,6 +130,10 @@ export function TopologyPage() {
   const { layerVisibility, setLayerVisibility, mapCenter, setMapCenter } = useMapStore();
   const [showSimModal, setShowSimModal] = React.useState(false);
   const [simKm, setSimKm] = React.useState(4.5);
+  const [basemapMode, setBasemapMode] = React.useState<BasemapMode>(isDark ? "dark" : "light");
+  const [styleVersion, setStyleVersion] = React.useState(0);
+  const appliedBasemapRef = React.useRef<BasemapMode>(basemapMode);
+  const initialCenterRef = React.useRef(mapCenter);
 
   const attenuationResult = calculateOpticalAttenuation({
     fiberLengthKm: simKm,
@@ -131,14 +147,14 @@ export function TopologyPage() {
     if (!mapContainer.current || mapInstance.current) return;
 
     const basemapStyle = getBasemapStyle({
-      theme: isDark ? "dark" : "light",
+      mode: appliedBasemapRef.current,
     });
 
     const map = new maplibregl.Map({
       container: mapContainer.current,
       style: basemapStyle,
-      center: [mapCenter.lng, mapCenter.lat],
-      zoom: mapCenter.zoom,
+      center: [initialCenterRef.current.lng, initialCenterRef.current.lat],
+      zoom: initialCenterRef.current.zoom,
       transformRequest: (url) => {
         const isSameOrigin =
           url.startsWith("/") ||
@@ -170,83 +186,71 @@ export function TopologyPage() {
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
 
-    map.on("load", () => {
-      // Add dynamic Martin MVT Vector Source scoped to tenant & project
+    const interactiveLayers = [
+      FTTH_VECTOR_LAYERS.pop.id,
+      FTTH_VECTOR_LAYERS.olt.id,
+      FTTH_VECTOR_LAYERS.odc.id,
+      FTTH_VECTOR_LAYERS.odp.id,
+      FTTH_VECTOR_LAYERS.closure.id,
+      FTTH_VECTOR_LAYERS.pole.id,
+      FTTH_VECTOR_LAYERS.homepass.id,
+      FTTH_VECTOR_LAYERS.customer.id,
+      FTTH_VECTOR_LAYERS.cables.id,
+    ];
+
+    map.on("style.load", () => {
+      // Re-attach Martin MVT Vector Source & PostGIS Layers on initial load and every basemap switch
       if (!map.getSource("martin-mvt")) {
         map.addSource("martin-mvt", createTenantMvtSource({
           projectId,
         }));
       }
 
-      // Add PostGIS Vector Layers (Edges first, then Nodes)
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.cables.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.cables);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.pole.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.pole);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.closure.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.closure);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.homepass.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.homepass);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.customer.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.customer);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.odp.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.odp);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.odc.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.odc);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.olt.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.olt);
-      }
-      if (!map.getLayer(FTTH_VECTOR_LAYERS.pop.id)) {
-        map.addLayer(FTTH_VECTOR_LAYERS.pop);
-      }
-
-      // Interactive hover & click popup inspector
-      const interactiveLayers = [
-        FTTH_VECTOR_LAYERS.pop.id,
-        FTTH_VECTOR_LAYERS.olt.id,
-        FTTH_VECTOR_LAYERS.odc.id,
-        FTTH_VECTOR_LAYERS.odp.id,
-        FTTH_VECTOR_LAYERS.closure.id,
-        FTTH_VECTOR_LAYERS.pole.id,
-        FTTH_VECTOR_LAYERS.homepass.id,
-        FTTH_VECTOR_LAYERS.customer.id,
-        FTTH_VECTOR_LAYERS.cables.id,
+      const layerSpecs = [
+        FTTH_VECTOR_LAYERS.cables,
+        FTTH_VECTOR_LAYERS.pole,
+        FTTH_VECTOR_LAYERS.closure,
+        FTTH_VECTOR_LAYERS.homepass,
+        FTTH_VECTOR_LAYERS.customer,
+        FTTH_VECTOR_LAYERS.odp,
+        FTTH_VECTOR_LAYERS.odc,
+        FTTH_VECTOR_LAYERS.olt,
+        FTTH_VECTOR_LAYERS.pop,
       ];
-
-      interactiveLayers.forEach((layerId) => {
-        map.on("mouseenter", layerId, () => {
-          map.getCanvas().style.cursor = "pointer";
-        });
-        map.on("mouseleave", layerId, () => {
-          map.getCanvas().style.cursor = "";
-        });
+      layerSpecs.forEach((spec) => {
+        if (!map.getLayer(spec.id)) {
+          map.addLayer(spec);
+        }
       });
+      setStyleVersion((v) => v + 1);
+    });
 
-      // Unified multi-feature inspector so co-located assets (e.g. Pole + ODP + JC + Homepass) all show cleanly
-      map.on("click", (e) => {
-        const activeLayerIds = interactiveLayers.filter((id) => Boolean(map.getLayer(id)));
-        const rendered = map.queryRenderedFeatures(e.point, { layers: activeLayerIds });
-        if (!rendered || rendered.length === 0) return;
-
-        if (popupRef.current) popupRef.current.remove();
-        const popupEl = buildMultiFeaturePopupElement(rendered);
-
-        popupRef.current = new maplibregl.Popup({
-          closeButton: true,
-          maxWidth: "280px",
-          className: "k2-map-popup",
-        })
-          .setLngLat(e.lngLat)
-          .setDOMContent(popupEl)
-          .addTo(map);
+    interactiveLayers.forEach((layerId) => {
+      map.on("mouseenter", layerId, () => {
+        map.getCanvas().style.cursor = "pointer";
       });
+      map.on("mouseleave", layerId, () => {
+        map.getCanvas().style.cursor = "";
+      });
+    });
+
+    // Unified multi-feature inspector so co-located assets (e.g. Pole + ODP + JC + Homepass) all show cleanly
+    map.on("click", (e) => {
+      const activeLayerIds = interactiveLayers.filter((id) => Boolean(map.getLayer(id)));
+      const rendered = map.queryRenderedFeatures(e.point, { layers: activeLayerIds });
+      if (!rendered || rendered.length === 0) return;
+
+      if (popupRef.current) popupRef.current.remove();
+      const popupEl = buildMultiFeaturePopupElement(rendered);
+
+      popupRef.current = new maplibregl.Popup({
+        closeButton: true,
+        maxWidth: "280px",
+        className: "k2-map-popup",
+      })
+        .setLngLat(e.lngLat)
+        .setDOMContent(popupEl)
+        .addTo(map);
     });
 
     map.on("moveend", () => {
@@ -261,7 +265,14 @@ export function TopologyPage() {
       map.remove();
       mapInstance.current = null;
     };
-  }, [projectId, isDark, mapCenter.lat, mapCenter.lng, mapCenter.zoom, setMapCenter]);
+  }, [projectId, setMapCenter]);
+
+  React.useEffect(() => {
+    const map = mapInstance.current;
+    if (!map || appliedBasemapRef.current === basemapMode) return;
+    appliedBasemapRef.current = basemapMode;
+    map.setStyle(getBasemapStyle({ mode: basemapMode }));
+  }, [basemapMode]);
 
   // 2. Synchronize Layer Visibility Control with MapLibre
   React.useEffect(() => {
@@ -283,7 +294,7 @@ export function TopologyPage() {
     toggle(FTTH_VECTOR_LAYERS.closure.id, layerVisibility.CLOSURE ?? true);
     toggle(FTTH_VECTOR_LAYERS.homepass.id, layerVisibility.HOMEPASS ?? true);
     toggle(FTTH_VECTOR_LAYERS.customer.id, layerVisibility.CUSTOMER);
-  }, [layerVisibility]);
+  }, [layerVisibility, styleVersion]);
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
@@ -302,6 +313,18 @@ export function TopologyPage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            <Select value={basemapMode} onValueChange={(v) => setBasemapMode(v as BasemapMode)}>
+              <SelectTrigger className="h-7 w-36 text-xs font-medium gap-1">
+                <MapIcon className="size-3.5 shrink-0" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="satellite-hybrid" className="text-xs">{t("gis.cad_basemap_sat_hybrid")}</SelectItem>
+                <SelectItem value="satellite" className="text-xs">{t("gis.cad_basemap_satellite")}</SelectItem>
+                <SelectItem value="dark" className="text-xs">{t("gis.cad_basemap_dark")}</SelectItem>
+                <SelectItem value="light" className="text-xs">{t("gis.cad_basemap_light")}</SelectItem>
+              </SelectContent>
+            </Select>
             <Button
               size="sm"
               variant="outline"
