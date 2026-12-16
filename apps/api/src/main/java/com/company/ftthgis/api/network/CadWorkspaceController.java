@@ -1,0 +1,98 @@
+package com.company.ftthgis.api.network;
+
+import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
+import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
+import com.company.ftthgis.domain.cad.service.CadWorkspaceService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/network/cad")
+@RequiredArgsConstructor
+public class CadWorkspaceController {
+
+    private final CadWorkspaceService cadWorkspaceService;
+
+    @GetMapping("/workspaces/summary")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<Map<String, Object>> getSummary(@RequestParam UUID projectId) {
+        return ResponseEntity.ok(cadWorkspaceService.getProjectSummary(projectId));
+    }
+
+    @GetMapping("/workspaces")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<Page<CadDesignWorkspaceDto>> listWorkspaces(
+            @RequestParam UUID projectId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String designStage,
+            @RequestParam(required = false) String search,
+            @PageableDefault(size = 50) Pageable pageable) {
+        return ResponseEntity.ok(cadWorkspaceService.listWorkspaces(projectId, status, designStage, search, pageable));
+    }
+
+    @GetMapping("/workspaces/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<CadDesignWorkspaceDto> getWorkspace(@PathVariable UUID id) {
+        return ResponseEntity.ok(cadWorkspaceService.getWorkspace(id));
+    }
+
+    @PostMapping("/workspaces")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadDesignWorkspaceDto> createWorkspace(@RequestBody CadDesignWorkspaceDto dto) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(cadWorkspaceService.createWorkspace(dto));
+    }
+
+    @PutMapping("/workspaces/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadDesignWorkspaceDto> updateWorkspace(
+            @PathVariable UUID id,
+            @RequestBody CadDesignWorkspaceDto dto) {
+        return ResponseEntity.ok(cadWorkspaceService.updateWorkspace(id, dto));
+    }
+
+    @PutMapping("/workspaces/{id}/draft")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadDesignWorkspaceDto> saveDraft(
+            @PathVariable UUID id,
+            @RequestBody CadCommitRequestDto.CadDraftSaveRequest req) {
+        return ResponseEntity.ok(cadWorkspaceService.saveDraft(id, req));
+    }
+
+    @PutMapping("/workspaces/{id}/status")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadDesignWorkspaceDto> transitionStatus(
+            @PathVariable UUID id,
+            @RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(cadWorkspaceService.transitionStatus(id, body.get("status")));
+    }
+
+    @PostMapping("/workspaces/{id}/clone")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadDesignWorkspaceDto> cloneWorkspace(@PathVariable UUID id) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(cadWorkspaceService.cloneWorkspace(id));
+    }
+
+    @PostMapping("/workspaces/{id}/commit")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadCommitRequestDto.CadCommitResultDto> commitWorkspace(
+            @PathVariable UUID id,
+            @RequestBody CadCommitRequestDto req) {
+        return ResponseEntity.ok(cadWorkspaceService.commitWorkspace(id, req));
+    }
+
+    @DeleteMapping("/workspaces/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<Void> deleteWorkspace(@PathVariable UUID id) {
+        cadWorkspaceService.deleteWorkspace(id);
+        return ResponseEntity.noContent().build();
+    }
+}

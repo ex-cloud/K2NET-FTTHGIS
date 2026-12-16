@@ -1,0 +1,420 @@
+import * as React from "react";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  RichKpiCard,
+  EnterpriseToolbar,
+  DataTable,
+  DataTableColumnHeader,
+  TierQuotaGuard,
+  Badge,
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  type ColumnDef,
+} from "@k2net/ui";
+import {
+  Compass,
+  FolderKanban,
+  FileEdit,
+  CheckCircle2,
+  Wallet,
+  Plus,
+  ExternalLink,
+  Copy,
+  Pencil,
+  Trash2,
+  Send,
+  Archive,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useTranslation } from "@k2net/i18n";
+import { apiClient } from "../../../lib/api-client";
+import { usePermissions } from "../../../hooks/use-permissions";
+import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
+import {
+  CadWorkspaceWizardModal,
+  DeleteCadWorkspaceDialog,
+} from "../../../components/gis/cad/CadWorkspaceWizardModal";
+import type { CadWorkspaceRecord } from "../../../components/gis/cad/cad-types";
+
+const STATUS_FILTERS = ["ALL", "DRAFT", "IN_REVIEW", "APPROVED", "COMMITTED", "AS_BUILT", "ARCHIVED"] as const;
+const STAGE_FILTERS = ["ALL", "HLD", "LLD", "AS_BUILT", "EXPANSION"] as const;
+
+type TranslateFn = ReturnType<typeof useTranslation>["t"];
+
+function formatIdr(v: number): string {
+  return `IDR ${Math.round(v || 0).toLocaleString("en-US")}`;
+}
+
+function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "COMMITTED" || status === "AS_BUILT") return "secondary";
+  if (status === "APPROVED") return "default";
+  if (status === "ARCHIVED") return "destructive";
+  return "outline";
+}
+
+function buildWorkspaceColumns({
+  t,
+  canManage,
+  onOpenStudio,
+  onTransition,
+  onEdit,
+  onClone,
+  onDelete,
+}: {
+  t: TranslateFn;
+  canManage: boolean;
+  onOpenStudio: (ws: CadWorkspaceRecord) => void;
+  onTransition: (id: string, status: string) => void;
+  onEdit: (ws: CadWorkspaceRecord) => void;
+  onClone: (id: string) => void;
+  onDelete: (ws: CadWorkspaceRecord) => void;
+}): ColumnDef<CadWorkspaceRecord>[] {
+  return [
+    {
+      accessorKey: "code",
+      header: ({ column }) => <DataTableColumnHeader column={column} title={t("gis.cad_ws_col_design")} />,
+      cell: ({ row }) => (
+        <div>
+          <div className="text-xs font-medium text-foreground">{row.original.name}</div>
+          <div className="text-[11px] font-mono text-muted-foreground">{row.original.code}</div>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "designStage",
+      header: t("gis.cad_ws_col_survey"),
+      cell: ({ row }) => (
+        <div className="space-y-0.5">
+          <Badge variant="outline" className="text-[10px] font-medium font-mono">{row.original.designStage}</Badge>
+          <div className="text-[11px] text-muted-foreground">
+            {row.original.surveyorName || "—"}{row.original.surveyDate ? ` · ${row.original.surveyDate}` : ""}
+          </div>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "targetPopCode",
+      header: t("gis.cad_ws_col_scope"),
+      cell: ({ row }) => (
+        <div className="text-[11px] font-mono text-muted-foreground space-y-0.5">
+          <div>
+            POP: {row.original.targetPopCode || "—"} · OLT: {row.original.targetOltCode || "—"}
+          </div>
+          <div>
+            {row.original.defaultBasemap} · ODP {row.original.odpCoverageRadiusM}m
+          </div>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "plannedLengthMeters",
+      header: t("gis.cad_ws_col_metrics"),
+      cell: ({ row }) => {
+        const w = row.original;
+        const km = ((w.plannedLengthMeters || 0) / 1000).toFixed(2);
+        return (
+          <div className="text-[11px] font-mono space-y-0.5">
+            <div className="text-foreground">
+              {w.status === "COMMITTED" || w.status === "AS_BUILT"
+                ? `${w.committedAssetsCount} committed assets`
+                : `${w.plannedNodesCount} nodes · ${w.plannedCablesCount} cables (${km} km)`}
+            </div>
+            <div className="text-muted-foreground">{formatIdr(w.estimatedBoqIdr)}</div>
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "status",
+      header: t("gis.cad_ws_col_status"),
+      cell: ({ row }) => (
+        <div className="space-y-0.5">
+          <Badge variant={statusBadgeVariant(row.original.status)} className="text-[10px] font-medium font-mono">
+            {row.original.status}
+          </Badge>
+          {row.original.committedAt && (
+            <div className="text-[10px] font-mono text-muted-foreground">
+              {new Date(row.original.committedAt).toLocaleDateString()}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <div className="text-right">{t("common.actions")}</div>,
+      cell: ({ row }) => {
+        const w = row.original;
+        return (
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              size="xs"
+              variant="default"
+              disabled={w.status === "ARCHIVED"}
+              onClick={() => onOpenStudio(w)}
+              className="h-6 px-2 text-[11px] font-medium gap-1"
+            >
+              <ExternalLink className="size-3" />
+              {t("gis.cad_ws_btn_open")}
+            </Button>
+            {canManage && w.status === "DRAFT" && (
+              <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "IN_REVIEW")} title={t("gis.cad_ws_status_submit")} className="h-6 px-2 text-[11px] gap-1">
+                <Send className="size-3" />
+              </Button>
+            )}
+            {canManage && w.status === "IN_REVIEW" && (
+              <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "APPROVED")} title={t("gis.cad_ws_status_approve")} className="h-6 px-2 text-[11px] gap-1">
+                <CheckCircle2 className="size-3" />
+              </Button>
+            )}
+            {canManage && (
+              <>
+                <Button size="xs" variant="ghost" onClick={() => onClone(w.id)} title={t("gis.cad_ws_btn_clone")} className="h-6 px-1.5">
+                  <Copy className="size-3" />
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => onEdit(w)} title={t("common.edit")} className="h-6 px-1.5">
+                  <Pencil className="size-3" />
+                </Button>
+                {w.status !== "ARCHIVED" && (
+                  <Button size="xs" variant="ghost" onClick={() => onTransition(w.id, "ARCHIVED")} title={t("gis.cad_ws_status_archive")} className="h-6 px-1.5">
+                    <Archive className="size-3" />
+                  </Button>
+                )}
+                <Button size="xs" variant="ghost" onClick={() => onDelete(w)} title={t("common.delete")} className="h-6 px-1.5 text-destructive hover:text-destructive">
+                  <Trash2 className="size-3" />
+                </Button>
+              </>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+}
+
+export function CadWorkspacesPage() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { projectId } = useParams({ strict: false }) as { projectId: string };
+  const { canAccess } = usePermissions();
+  const canManage = canAccess("network.manage");
+  const { canAccessCadBuilder, tier } = useTenantSubscription();
+
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const [stageFilter, setStageFilter] = React.useState("ALL");
+  const [compactView, setCompactView] = React.useState(false);
+
+  const [wizardOpen, setWizardOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<CadWorkspaceRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<CadWorkspaceRecord | null>(null);
+
+  const { data: summary } = useQuery<{
+    totalWorkspaces: number;
+    activeDrafts: number;
+    committedPlans: number;
+    totalPlannedLengthMeters: number;
+    totalEstimatedBoqIdr: number;
+    totalCommittedAssets: number;
+  }>({
+    queryKey: ["cad-workspaces-summary", projectId],
+    queryFn: () => apiClient(`/api/v1/network/cad/workspaces/summary?projectId=${encodeURIComponent(projectId)}`),
+    enabled: Boolean(projectId) && canAccessCadBuilder,
+    staleTime: 15 * 1000,
+  });
+
+  const { data: pageData, isLoading, isFetching, refetch } = useQuery<{ content?: CadWorkspaceRecord[] }>({
+    queryKey: ["cad-workspaces", projectId, statusFilter, stageFilter, searchQuery],
+    queryFn: () => {
+      const qs = new URLSearchParams({ projectId, size: "100" });
+      if (statusFilter !== "ALL") qs.set("status", statusFilter);
+      if (stageFilter !== "ALL") qs.set("designStage", stageFilter);
+      if (searchQuery.trim()) qs.set("search", searchQuery.trim());
+      return apiClient(`/api/v1/network/cad/workspaces?${qs.toString()}`);
+    },
+    enabled: Boolean(projectId) && canAccessCadBuilder,
+    staleTime: 15 * 1000,
+  });
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["cad-workspaces-summary", projectId] });
+    void queryClient.invalidateQueries({ queryKey: ["cad-workspaces", projectId] });
+  };
+
+  const openStudio = React.useCallback(
+    (ws: CadWorkspaceRecord) => {
+      void navigate({
+        to: "/project/$projectId/infrastructure/canvas/$workspaceId",
+        params: { projectId, workspaceId: ws.id },
+      });
+    },
+    [navigate, projectId]
+  );
+
+  const saveMutation = useMutation({
+    mutationFn: ({ payload }: { payload: Record<string, unknown>; launch: boolean }) =>
+      editing
+        ? apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${editing.id}`, {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          })
+        : apiClient<CadWorkspaceRecord>("/api/v1/network/cad/workspaces", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }),
+    onSuccess: (res, vars) => {
+      toast.success(editing ? t("gis.cad_ws_toast_updated") : t("gis.cad_ws_toast_created"));
+      setWizardOpen(false);
+      setEditing(null);
+      invalidateAll();
+      if (vars.launch && res?.id) {
+        openStudio(res);
+      }
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const transitionMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${id}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: (res) => {
+      toast.success(t("gis.cad_ws_toast_status", { status: res.status }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const cloneMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${id}/clone`, { method: "POST" }),
+    onSuccess: () => {
+      toast.success(t("gis.cad_ws_toast_cloned"));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiClient<void>(`/api/v1/network/cad/workspaces/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success(t("gis.cad_ws_toast_deleted"));
+      setDeleteTarget(null);
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const rows = pageData?.content || [];
+  const totalKm = (((summary?.totalPlannedLengthMeters ?? 0) as number) / 1000).toFixed(2);
+
+  const columns = React.useMemo(
+    () =>
+      buildWorkspaceColumns({
+        t,
+        canManage,
+        onOpenStudio: openStudio,
+        onTransition: (id, status) => transitionMutation.mutate({ id, status }),
+        onEdit: (ws) => {
+          setEditing(ws);
+          setWizardOpen(true);
+        },
+        onClone: (id) => cloneMutation.mutate(id),
+        onDelete: (ws) => setDeleteTarget(ws),
+      }),
+    [t, canManage, openStudio, transitionMutation, cloneMutation]
+  );
+
+  return (
+    <TierQuotaGuard
+      featureName={t("gis.cad_ws_title")}
+      featureDescription={t("billing.upgrade_prompt")}
+      isAllowed={canAccessCadBuilder}
+      requiredTier="pro"
+      currentTier={tier}
+      onUpgradeClick={() => void navigate({ to: "/billing/plans" })}
+      className="flex-1 flex flex-col min-h-0"
+    >
+      <EnterpriseCommandCenterShell
+        icon={<Compass className="size-5" />}
+        title={t("gis.cad_ws_title")}
+        description={t("gis.cad_ws_subtitle")}
+        compactView={compactView}
+        metaChips={[
+          { label: t("gis.cad_ws_kpi_active"), count: summary?.activeDrafts ?? 0 },
+          { label: t("gis.cad_ws_kpi_committed"), count: summary?.committedPlans ?? 0, variant: "muted" },
+        ]}
+        kpiGrid={
+          <EnterpriseKpiGrid columns={4}>
+            <RichKpiCard title={t("gis.cad_ws_kpi_total")} value={String(summary?.totalWorkspaces ?? rows.length)} description={t("gis.cad_ws_kpi_total_sub")} icon={<FolderKanban className="size-4" />} />
+            <RichKpiCard title={t("gis.cad_ws_kpi_active")} value={String(summary?.activeDrafts ?? 0)} description={t("gis.cad_ws_kpi_active_sub")} icon={<FileEdit className="size-4" />} />
+            <RichKpiCard title={t("gis.cad_ws_kpi_committed")} value={String(summary?.committedPlans ?? 0)} description={t("gis.cad_ws_kpi_committed_sub", { assets: summary?.totalCommittedAssets ?? 0 })} icon={<CheckCircle2 className="size-4" />} />
+            <RichKpiCard title={t("gis.cad_ws_kpi_boq")} value={formatIdr(summary?.totalEstimatedBoqIdr ?? 0)} description={t("gis.cad_ws_kpi_boq_sub", { km: totalKm })} icon={<Wallet className="size-4" />} />
+          </EnterpriseKpiGrid>
+        }
+        toolbar={
+          <EnterpriseToolbar
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder={t("common.search")}
+            compactView={compactView}
+            onToggleCompactView={() => setCompactView((v) => !v)}
+            onRefresh={() => void refetch()}
+            isRefreshing={isFetching}
+            filters={
+              <div className="flex items-center gap-1.5">
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="h-7 w-36 text-xs font-mono"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {STATUS_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={stageFilter} onValueChange={setStageFilter}>
+                  <SelectTrigger className="h-7 w-32 text-xs font-mono"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {STAGE_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            }
+            primaryAction={
+              canManage ? (
+                <Button size="sm" onClick={() => { setEditing(null); setWizardOpen(true); }} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+                  <Plus className="size-3.5" />
+                  {t("gis.cad_ws_btn_new")}
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+      >
+        <DataTable columns={columns} data={rows} isLoading={isLoading} density="compact" containerClassName="border-0 rounded-none shadow-none bg-transparent" />
+      </EnterpriseCommandCenterShell>
+
+      <CadWorkspaceWizardModal
+        open={wizardOpen}
+        onOpenChange={(o) => { setWizardOpen(o); if (!o) setEditing(null); }}
+        projectId={projectId}
+        editing={editing}
+        isSubmitting={saveMutation.isPending}
+        onSubmit={(payload, launch) => saveMutation.mutate({ payload, launch })}
+      />
+      <DeleteCadWorkspaceDialog
+        workspace={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        isSubmitting={deleteMutation.isPending}
+        onConfirm={(id) => deleteMutation.mutate(id)}
+      />
+    </TierQuotaGuard>
+  );
+}

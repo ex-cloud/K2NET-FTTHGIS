@@ -33,6 +33,15 @@ export const ESRI_BASEMAP_URLS = {
   dark: [
     "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
   ],
+  satellite: [
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  ],
+  hybridLabels: [
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+  ],
+  hybridRoads: [
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+  ],
 };
 
 export const CARTO_BASEMAP_URLS = {
@@ -59,8 +68,11 @@ export const OSM_ATTRIBUTION =
 export const PROTOMAPS_ATTRIBUTION =
   '&copy; <a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
+export type BasemapMode = "dark" | "light" | "satellite" | "satellite-hybrid";
+
 export interface BasemapOptions {
   theme?: "light" | "dark";
+  mode?: BasemapMode;
   provider?: "esri" | "carto" | "pmtiles";
   cartoApiKey?: string;
   pmtilesUrl?: string;
@@ -70,19 +82,79 @@ export interface BasemapOptions {
 
 /**
  * Returns a robust, production-grade MapLibre StyleSpecification.
- * Defaults to Esri World Dark/Light Gray Canvas which provides high-contrast
- * styling for FTTH fiber cables with zero watermarks and zero 403 blocks.
- * Supports CARTO (with optional API key) and self-hosted PMTiles archives.
+ * Supports Esri World Dark/Light Gray Canvas, Esri World Imagery (Satellite),
+ * Satellite Hybrid (Imagery + Roads + Boundaries/Places), CARTO, and PMTiles.
  */
 export function getBasemapStyle(options: BasemapOptions = {}): StyleSpecification {
   const {
     theme = "dark",
+    mode,
     provider = "esri",
     cartoApiKey,
     pmtilesUrl,
     glyphsUrl = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
     spriteUrl = "https://demotiles.maplibre.org/sprites/osm-liberty",
   } = options;
+
+  const effectiveMode: BasemapMode = mode ?? theme;
+
+  if (effectiveMode === "satellite" || effectiveMode === "satellite-hybrid") {
+    const sources: StyleSpecification["sources"] = {
+      "esri-satellite": {
+        type: "raster",
+        tiles: ESRI_BASEMAP_URLS.satellite,
+        tileSize: 256,
+        attribution: ESRI_ATTRIBUTION,
+        maxzoom: 19,
+      },
+    };
+    const layers: StyleSpecification["layers"] = [
+      {
+        id: "esri-satellite-tiles",
+        type: "raster",
+        source: "esri-satellite",
+        minzoom: 0,
+        maxzoom: 22,
+      },
+    ];
+    if (effectiveMode === "satellite-hybrid") {
+      sources["esri-hybrid-roads"] = {
+        type: "raster",
+        tiles: ESRI_BASEMAP_URLS.hybridRoads,
+        tileSize: 256,
+        maxzoom: 19,
+      };
+      sources["esri-hybrid-labels"] = {
+        type: "raster",
+        tiles: ESRI_BASEMAP_URLS.hybridLabels,
+        tileSize: 256,
+        maxzoom: 19,
+      };
+      layers.push(
+        {
+          id: "esri-hybrid-roads-tiles",
+          type: "raster",
+          source: "esri-hybrid-roads",
+          minzoom: 0,
+          maxzoom: 22,
+          paint: { "raster-opacity": 0.78 },
+        },
+        {
+          id: "esri-hybrid-labels-tiles",
+          type: "raster",
+          source: "esri-hybrid-labels",
+          minzoom: 0,
+          maxzoom: 22,
+        }
+      );
+    }
+    return {
+      version: 8,
+      name: effectiveMode === "satellite-hybrid" ? "Esri Satellite Hybrid" : "Esri World Imagery",
+      sources,
+      layers,
+    };
+  }
 
   if (provider === "pmtiles" && pmtilesUrl) {
     initPMTilesProtocol();
@@ -142,11 +214,11 @@ export function getBasemapStyle(options: BasemapOptions = {}): StyleSpecificatio
   }
 
   // Default: Esri World Dark / Light Gray Canvas (Zero Watermark, High Performance)
-  const tiles = theme === "dark" ? ESRI_BASEMAP_URLS.dark : ESRI_BASEMAP_URLS.light;
+  const tiles = effectiveMode === "dark" ? ESRI_BASEMAP_URLS.dark : ESRI_BASEMAP_URLS.light;
 
   return {
     version: 8,
-    name: theme === "dark" ? "Esri World Dark Gray Canvas" : "Esri World Light Gray Canvas",
+    name: effectiveMode === "dark" ? "Esri World Dark Gray Canvas" : "Esri World Light Gray Canvas",
     sources: {
       "esri-basemap": {
         type: "raster",

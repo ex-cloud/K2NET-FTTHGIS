@@ -1,0 +1,309 @@
+import {
+  type maplibregl,
+  createTenantMvtSource,
+  FTTH_VECTOR_LAYERS,
+  MAP_COLORS,
+} from "@k2net/map";
+import type { CadDraftItem, SnapTarget } from "./cad-types";
+import type { MvtLayerToggleState } from "./CadStudioControls";
+
+export const CAD_SOURCES = {
+  draft: "k2-cad-draft-source",
+  rubberband: "k2-cad-rubberband-source",
+  handles: "k2-cad-handles-source",
+  measure: "k2-cad-measure-source",
+  odpRings: "k2-cad-odp-rings-source",
+} as const;
+
+export const CAD_INTERACTIVE_LAYERS = [
+  "k2-cad-draft-lines",
+  "k2-cad-draft-points",
+];
+
+export const MVT_SNAP_LAYER_IDS = [
+  FTTH_VECTOR_LAYERS.pop.id,
+  FTTH_VECTOR_LAYERS.olt.id,
+  FTTH_VECTOR_LAYERS.odc.id,
+  FTTH_VECTOR_LAYERS.odp.id,
+  FTTH_VECTOR_LAYERS.pole.id,
+  FTTH_VECTOR_LAYERS.closure.id,
+  FTTH_VECTOR_LAYERS.homepass.id,
+];
+
+const EMPTY_FC = { type: "FeatureCollection" as const, features: [] };
+
+export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, layers: MvtLayerToggleState) {
+  if (!map.getSource("martin-mvt")) {
+    map.addSource("martin-mvt", createTenantMvtSource({ projectId }));
+  }
+
+  const mvtPairs: Array<[keyof MvtLayerToggleState, maplibregl.LayerSpecification]> = [
+    ["cables", FTTH_VECTOR_LAYERS.cables],
+    ["pole", FTTH_VECTOR_LAYERS.pole],
+    ["closure", FTTH_VECTOR_LAYERS.closure],
+    ["homepass", FTTH_VECTOR_LAYERS.homepass],
+    ["customer", FTTH_VECTOR_LAYERS.customer],
+    ["odp", FTTH_VECTOR_LAYERS.odp],
+    ["odc", FTTH_VECTOR_LAYERS.odc],
+    ["olt", FTTH_VECTOR_LAYERS.olt],
+    ["pop", FTTH_VECTOR_LAYERS.pop],
+  ];
+
+  for (const [key, spec] of mvtPairs) {
+    if (!map.getLayer(spec.id)) {
+      map.addLayer(spec);
+    }
+    map.setLayoutProperty(spec.id, "visibility", layers[key] ? "visible" : "none");
+  }
+
+  // ODP Coverage Rings
+  if (!map.getSource(CAD_SOURCES.odpRings)) {
+    map.addSource(CAD_SOURCES.odpRings, { type: "geojson", data: EMPTY_FC });
+  }
+  if (!map.getLayer("k2-cad-odp-rings-fill")) {
+    map.addLayer({
+      id: "k2-cad-odp-rings-fill",
+      type: "fill",
+      source: CAD_SOURCES.odpRings,
+      paint: {
+        "fill-color": MAP_COLORS.odpFatBox,
+        "fill-opacity": 0.12,
+      },
+    });
+  }
+  if (!map.getLayer("k2-cad-odp-rings-outline")) {
+    map.addLayer({
+      id: "k2-cad-odp-rings-outline",
+      type: "line",
+      source: CAD_SOURCES.odpRings,
+      paint: {
+        "line-color": MAP_COLORS.odpFatBox,
+        "line-width": 1.5,
+        "line-dasharray": [3, 2],
+        "line-opacity": 0.75,
+      },
+    });
+  }
+
+  // Draft Features
+  if (!map.getSource(CAD_SOURCES.draft)) {
+    map.addSource(CAD_SOURCES.draft, { type: "geojson", data: EMPTY_FC });
+  }
+  if (!map.getLayer("k2-cad-draft-lines")) {
+    map.addLayer({
+      id: "k2-cad-draft-lines",
+      type: "line",
+      source: CAD_SOURCES.draft,
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: {
+        "line-color": [
+          "match",
+          ["get", "cableTier"],
+          "feeder", MAP_COLORS.backboneCable,
+          "drop", MAP_COLORS.dropCable,
+          MAP_COLORS.distributionCable,
+        ],
+        "line-width": ["case", ["boolean", ["get", "selected"], false], 5, 3.5],
+        "line-dasharray": [2, 1],
+      },
+    });
+  }
+  if (!map.getLayer("k2-cad-draft-points")) {
+    map.addLayer({
+      id: "k2-cad-draft-points",
+      type: "circle",
+      source: CAD_SOURCES.draft,
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: {
+        "circle-radius": ["case", ["boolean", ["get", "selected"], false], 8, 6],
+        "circle-color": [
+          "match",
+          ["get", "kind"],
+          "pop", MAP_COLORS.popSite,
+          "odc", MAP_COLORS.odcClosure,
+          "odp", MAP_COLORS.odpFatBox,
+          "pole", MAP_COLORS.pole,
+          "closure", MAP_COLORS.jointClosure,
+          "homepass", MAP_COLORS.homepass,
+          "#38bdf8",
+        ],
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+
+  // Rubberband & Magnetic Snap Ring
+  if (!map.getSource(CAD_SOURCES.rubberband)) {
+    map.addSource(CAD_SOURCES.rubberband, { type: "geojson", data: EMPTY_FC });
+  }
+  if (!map.getLayer("k2-cad-rubberband-line")) {
+    map.addLayer({
+      id: "k2-cad-rubberband-line",
+      type: "line",
+      source: CAD_SOURCES.rubberband,
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": "#38bdf8", "line-width": 2.5, "line-dasharray": [4, 3] },
+    });
+  }
+  if (!map.getLayer("k2-cad-snap-ring")) {
+    map.addLayer({
+      id: "k2-cad-snap-ring",
+      type: "circle",
+      source: CAD_SOURCES.rubberband,
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: {
+        "circle-radius": 12,
+        "circle-color": "rgba(56, 189, 248, 0.22)",
+        "circle-stroke-width": 2.5,
+        "circle-stroke-color": "#38bdf8",
+      },
+    });
+  }
+
+  // Vertex & Midpoint Edit Handles
+  if (!map.getSource(CAD_SOURCES.handles)) {
+    map.addSource(CAD_SOURCES.handles, { type: "geojson", data: EMPTY_FC });
+  }
+  if (!map.getLayer("k2-cad-midpoints")) {
+    map.addLayer({
+      id: "k2-cad-midpoints",
+      type: "circle",
+      source: CAD_SOURCES.handles,
+      filter: ["==", ["get", "handleType"], "midpoint"],
+      paint: {
+        "circle-radius": 5,
+        "circle-color": "#ffffff",
+        "circle-opacity": 0.65,
+        "circle-stroke-width": 1.5,
+        "circle-stroke-color": "#38bdf8",
+      },
+    });
+  }
+  if (!map.getLayer("k2-cad-vertices")) {
+    map.addLayer({
+      id: "k2-cad-vertices",
+      type: "circle",
+      source: CAD_SOURCES.handles,
+      filter: ["==", ["get", "handleType"], "vertex"],
+      paint: {
+        "circle-radius": 6.5,
+        "circle-color": "#ffffff",
+        "circle-stroke-width": 2.5,
+        "circle-stroke-color": "#0284c7",
+      },
+    });
+  }
+
+  // Measure Ruler
+  if (!map.getSource(CAD_SOURCES.measure)) {
+    map.addSource(CAD_SOURCES.measure, { type: "geojson", data: EMPTY_FC });
+  }
+  if (!map.getLayer("k2-cad-measure-line")) {
+    map.addLayer({
+      id: "k2-cad-measure-line",
+      type: "line",
+      source: CAD_SOURCES.measure,
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": "#f59e0b", "line-width": 2.5, "line-dasharray": [3, 2] },
+    });
+  }
+  if (!map.getLayer("k2-cad-measure-points")) {
+    map.addLayer({
+      id: "k2-cad-measure-points",
+      type: "circle",
+      source: CAD_SOURCES.measure,
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 4.5, "circle-color": "#f59e0b", "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff" },
+    });
+  }
+}
+
+export function applyMvtLayerVisibility(map: maplibregl.Map | null, layers: MvtLayerToggleState) {
+  if (!map || !map.isStyleLoaded()) return;
+  const mapping: Array<[keyof MvtLayerToggleState, string]> = [
+    ["cables", FTTH_VECTOR_LAYERS.cables.id],
+    ["pop", FTTH_VECTOR_LAYERS.pop.id],
+    ["olt", FTTH_VECTOR_LAYERS.olt.id],
+    ["odc", FTTH_VECTOR_LAYERS.odc.id],
+    ["odp", FTTH_VECTOR_LAYERS.odp.id],
+    ["pole", FTTH_VECTOR_LAYERS.pole.id],
+    ["closure", FTTH_VECTOR_LAYERS.closure.id],
+    ["homepass", FTTH_VECTOR_LAYERS.homepass.id],
+    ["customer", FTTH_VECTOR_LAYERS.customer.id],
+  ];
+  for (const [key, layerId] of mapping) {
+    if (map.getLayer(layerId)) {
+      map.setLayoutProperty(layerId, "visibility", layers[key] ? "visible" : "none");
+    }
+  }
+}
+
+export function findMagneticSnapTarget(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  draftItems: CadDraftItem[],
+  radiusPx = 15
+): SnapTarget | null {
+  // 1. Check drafted nodes first (highest priority for fresh topology linking)
+  let best: SnapTarget | null = null;
+  let bestDist = radiusPx;
+
+  for (const item of draftItems) {
+    if (item.kind === "cable") continue;
+    const projected = map.project(item.coordinates);
+    const dist = Math.hypot(projected.x - point.x, projected.y - point.y);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = {
+        coordinates: item.coordinates,
+        id: item.id,
+        code: item.code,
+        assetType: item.kind.toUpperCase(),
+        source: "draft",
+      };
+    }
+  }
+  if (best) return best;
+
+  // 2. Query rendered live MVT features within pixel bbox
+  const existingLayers = MVT_SNAP_LAYER_IDS.filter((id) => Boolean(map.getLayer(id)));
+  if (existingLayers.length === 0) return null;
+
+  const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
+    [point.x - radiusPx, point.y - radiusPx],
+    [point.x + radiusPx, point.y + radiusPx],
+  ];
+  const features = map.queryRenderedFeatures(bbox, { layers: existingLayers });
+  for (const f of features) {
+    if (f.geometry.type !== "Point") continue;
+    const coords = f.geometry.coordinates as [number, number];
+    const projected = map.project(coords);
+    const dist = Math.hypot(projected.x - point.x, projected.y - point.y);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      const props = (f.properties || {}) as Record<string, unknown>;
+      best = {
+        coordinates: [Number(coords[0].toFixed(6)), Number(coords[1].toFixed(6))],
+        id: props.id ? String(props.id) : undefined,
+        code: String(props.code || props.name || props.node_type || "NODE"),
+        assetType: String(props.node_type || "NODE"),
+        source: "mvt",
+      };
+    }
+  }
+  return best;
+}
+
+export function refreshMvtSourceTiles(map: maplibregl.Map | null, projectId: string) {
+  const mvtSrc = map?.getSource("martin-mvt") as
+    | (maplibregl.VectorTileSource & { setTiles?: (tiles: string[]) => void })
+    | undefined;
+  if (!mvtSrc || typeof mvtSrc.setTiles !== "function") return;
+  const freshSource = createTenantMvtSource({ projectId });
+  const cacheBust = Date.now();
+  const nextTiles = (freshSource.tiles || []).map(
+    (tileUrl) => `${tileUrl}${tileUrl.includes("?") ? "&" : "?"}_v=${cacheBust}`
+  );
+  mvtSrc.setTiles(nextTiles);
+}

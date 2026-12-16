@@ -202,6 +202,9 @@ const TopologyPage = lazyWithRetry(() =>
 const HeatmapPage = lazyWithRetry(() =>
   import("./pages/project/gis/HeatmapPage").then((m) => ({ default: m.HeatmapPage }))
 );
+const CadWorkspacesPage = lazyWithRetry(() =>
+  import("./pages/project/gis/CadWorkspacesPage").then((m) => ({ default: m.CadWorkspacesPage }))
+);
 const CanvasBuilderPage = lazyWithRetry(() =>
   import("./pages/project/gis/CanvasBuilderPage").then((m) => ({ default: m.CanvasBuilderPage }))
 );
@@ -970,6 +973,18 @@ const projectCanvasRoute = createRoute({
   component: () => (
     <GisPageWrapper>
       <Lazy>
+        <CadWorkspacesPage />
+      </Lazy>
+    </GisPageWrapper>
+  ),
+});
+
+const projectCanvasStudioRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/infrastructure/canvas/$workspaceId",
+  component: () => (
+    <GisPageWrapper>
+      <Lazy>
         <CanvasBuilderPage />
       </Lazy>
     </GisPageWrapper>
@@ -1454,6 +1469,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectTopologyRoute,
   projectHeatmapRoute,
   projectCanvasRoute,
+  projectCanvasStudioRoute,
   projectSplicingRoute,
   projectIotTelemetryRoute,
   projectInfraFallbackRoute,

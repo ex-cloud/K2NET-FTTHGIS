@@ -1,0 +1,579 @@
+package com.company.ftthgis.domain.cad.service;
+
+import com.company.ftthgis.config.logging.AuditRequired;
+import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
+import com.company.ftthgis.config.tenant.OrganizationContext;
+import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
+import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
+import com.company.ftthgis.domain.cad.entity.CadDesignWorkspace;
+import com.company.ftthgis.domain.cad.repository.CadDesignWorkspaceRepository;
+import com.company.ftthgis.domain.network.dto.*;
+import com.company.ftthgis.domain.network.entity.NetworkPop;
+import com.company.ftthgis.domain.network.entity.OLT;
+import com.company.ftthgis.domain.network.repository.NetworkPopRepository;
+import com.company.ftthgis.domain.network.repository.OLTRepository;
+import com.company.ftthgis.domain.network.service.*;
+import com.company.ftthgis.domain.tenant.entity.Project;
+import com.company.ftthgis.domain.tenant.repository.ProjectRepository;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+@Transactional
+@Slf4j
+public class CadWorkspaceService {
+
+    private static final Set<String> VALID_STAGES = Set.of("HLD", "LLD", "AS_BUILT", "EXPANSION");
+    private static final Set<String> VALID_STATUSES = Set.of("DRAFT", "IN_REVIEW", "APPROVED", "COMMITTED", "AS_BUILT", "ARCHIVED");
+    private static final Set<String> VALID_BASEMAPS = Set.of("SATELLITE_HYBRID", "SATELLITE", "DARK", "LIGHT");
+    private static final Set<String> VALID_BUDGETS = Set.of("CLASS_B_PLUS", "CLASS_C_PLUS");
+
+    private final CadDesignWorkspaceRepository workspaceRepository;
+    private final ProjectRepository projectRepository;
+    private final NetworkPopRepository popRepository;
+    private final OLTRepository oltRepository;
+    private final NetworkPopService networkPopService;
+    private final NetworkPoleService networkPoleService;
+    private final JointClosureService jointClosureService;
+    private final ODCService odcService;
+    private final ODPService odpService;
+    private final HomepassFeasibilityService homepassFeasibilityService;
+    private final FiberCableService fiberCableService;
+
+    @Autowired(required = false)
+    private SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getProjectSummary(UUID projectId) {
+        UUID orgId = requireOrgId();
+        Project project = resolveAndAuthorizeProject(orgId, projectId, "network.view");
+        List<CadDesignWorkspace> list = workspaceRepository.findByOrganizationIdAndProjectIdOrderByUpdatedAtDesc(orgId, project.getId());
+
+        long activeDrafts = list.stream()
+                .filter(w -> "DRAFT".equals(w.getStatus()) || "IN_REVIEW".equals(w.getStatus()) || "APPROVED".equals(w.getStatus()))
+                .count();
+        long committed = list.stream()
+                .filter(w -> "COMMITTED".equals(w.getStatus()) || "AS_BUILT".equals(w.getStatus()))
+                .count();
+        BigDecimal plannedMeters = list.stream()
+                .filter(w -> !"ARCHIVED".equals(w.getStatus()))
+                .map(w -> w.getPlannedLengthMeters() != null ? w.getPlannedLengthMeters() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal estBoq = list.stream()
+                .filter(w -> !"ARCHIVED".equals(w.getStatus()))
+                .map(w -> w.getEstimatedBoqIdr() != null ? w.getEstimatedBoqIdr() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        int totalCommittedAssets = list.stream()
+                .mapToInt(w -> w.getCommittedAssetsCount() != null ? w.getCommittedAssetsCount() : 0)
+                .sum();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("totalWorkspaces", list.size());
+        out.put("activeDrafts", activeDrafts);
+        out.put("committedPlans", committed);
+        out.put("totalPlannedLengthMeters", plannedMeters);
+        out.put("totalEstimatedBoqIdr", estBoq);
+        out.put("totalCommittedAssets", totalCommittedAssets);
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<CadDesignWorkspaceDto> listWorkspaces(
+            UUID projectId, String status, String designStage, String search, Pageable pageable) {
+        UUID orgId = requireOrgId();
+        Project project = resolveAndAuthorizeProject(orgId, projectId, "network.view");
+
+        String normStatus = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status)
+                ? status.trim().toUpperCase(Locale.ROOT) : null;
+        String normStage = StringUtils.hasText(designStage) && !"ALL".equalsIgnoreCase(designStage)
+                ? designStage.trim().toUpperCase(Locale.ROOT) : null;
+        String normSearch = StringUtils.hasText(search) ? search.trim().toLowerCase(Locale.ROOT) : null;
+
+        Specification<CadDesignWorkspace> spec = (root, query, cb) -> {
+            List<Predicate> p = new ArrayList<>();
+            p.add(cb.equal(root.get("organization").get("id"), orgId));
+            p.add(cb.equal(root.get("project").get("id"), project.getId()));
+            if (normStatus != null) p.add(cb.equal(cb.upper(root.get("status")), normStatus));
+            if (normStage != null) p.add(cb.equal(cb.upper(root.get("designStage")), normStage));
+            if (normSearch != null) {
+                String pattern = "%" + normSearch + "%";
+                p.add(cb.or(
+                        cb.like(cb.lower(root.get("code")), pattern),
+                        cb.like(cb.lower(root.get("name")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("surveyorName"), "")), pattern)
+                ));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
+
+        Pageable effective = pageable.getSort().isSorted()
+                ? pageable
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "updatedAt"));
+
+        return workspaceRepository.findAll(spec, effective).map(w -> toDto(w, false));
+    }
+
+    @Transactional(readOnly = true)
+    public CadDesignWorkspaceDto getWorkspace(UUID id) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.view");
+        return toDto(ws, true);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_CREATED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto createWorkspace(CadDesignWorkspaceDto dto) {
+        UUID orgId = requireOrgId();
+        if (dto == null || dto.getProjectId() == null || !StringUtils.hasText(dto.getCode()) || !StringUtils.hasText(dto.getName())) {
+            throw new IllegalArgumentException("Project, design code, and design name are required.");
+        }
+        Project project = resolveAndAuthorizeProject(orgId, dto.getProjectId(), "network.manage");
+        String code = dto.getCode().trim().toUpperCase(Locale.ROOT);
+        if (workspaceRepository.existsByOrganizationIdAndProjectIdAndCodeIgnoreCase(orgId, project.getId(), code)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Design workspace code '" + code + "' already exists in this project.");
+        }
+
+        validateHierarchyRefs(orgId, project.getId(), dto.getTargetPopId(), dto.getTargetOltId());
+
+        CadDesignWorkspace entity = CadDesignWorkspace.builder()
+                .organization(project.getOrganization())
+                .project(project)
+                .code(code)
+                .name(dto.getName().trim())
+                .designStage(normalizeEnum(dto.getDesignStage(), VALID_STAGES, "HLD"))
+                .status("DRAFT")
+                .surveyorName(trimOrNull(dto.getSurveyorName()))
+                .surveyDate(dto.getSurveyDate())
+                .surveyNotes(trimOrNull(dto.getSurveyNotes()))
+                .targetPopId(dto.getTargetPopId())
+                .targetOltId(dto.getTargetOltId())
+                .defaultBasemap(normalizeEnum(dto.getDefaultBasemap(), VALID_BASEMAPS, "SATELLITE_HYBRID"))
+                .odpCoverageRadiusM(clampInt(dto.getOdpCoverageRadiusM(), 50, 500, 150))
+                .opticalBudgetClass(normalizeEnum(dto.getOpticalBudgetClass(), VALID_BUDGETS, "CLASS_B_PLUS"))
+                .defaultPoleSpacingM(clampInt(dto.getDefaultPoleSpacingM(), 20, 100, 40))
+                .draftJson(StringUtils.hasText(dto.getDraftJson()) ? dto.getDraftJson() : "[]")
+                .build();
+
+        return toDto(workspaceRepository.save(entity), true);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_UPDATED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto updateWorkspace(UUID id, CadDesignWorkspaceDto dto) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+
+        if (StringUtils.hasText(dto.getName())) ws.setName(dto.getName().trim());
+        if (StringUtils.hasText(dto.getDesignStage())) ws.setDesignStage(normalizeEnum(dto.getDesignStage(), VALID_STAGES, ws.getDesignStage()));
+        ws.setSurveyorName(trimOrNull(dto.getSurveyorName()));
+        ws.setSurveyDate(dto.getSurveyDate());
+        ws.setSurveyNotes(trimOrNull(dto.getSurveyNotes()));
+        validateHierarchyRefs(orgId, ws.getProject().getId(), dto.getTargetPopId(), dto.getTargetOltId());
+        ws.setTargetPopId(dto.getTargetPopId());
+        ws.setTargetOltId(dto.getTargetOltId());
+        if (StringUtils.hasText(dto.getDefaultBasemap())) ws.setDefaultBasemap(normalizeEnum(dto.getDefaultBasemap(), VALID_BASEMAPS, ws.getDefaultBasemap()));
+        if (dto.getOdpCoverageRadiusM() != null) ws.setOdpCoverageRadiusM(clampInt(dto.getOdpCoverageRadiusM(), 50, 500, 150));
+        if (StringUtils.hasText(dto.getOpticalBudgetClass())) ws.setOpticalBudgetClass(normalizeEnum(dto.getOpticalBudgetClass(), VALID_BUDGETS, ws.getOpticalBudgetClass()));
+        if (dto.getDefaultPoleSpacingM() != null) ws.setDefaultPoleSpacingM(clampInt(dto.getDefaultPoleSpacingM(), 20, 100, 40));
+
+        return toDto(workspaceRepository.save(ws), true);
+    }
+
+    public CadDesignWorkspaceDto saveDraft(UUID id, CadCommitRequestDto.CadDraftSaveRequest req) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        if ("ARCHIVED".equals(ws.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Archived workspace cannot be modified.");
+        }
+        ws.setDraftJson(StringUtils.hasText(req.getDraftJson()) ? req.getDraftJson() : "[]");
+        ws.setPlannedNodesCount(req.getPlannedNodesCount() != null ? Math.max(0, req.getPlannedNodesCount()) : 0);
+        ws.setPlannedCablesCount(req.getPlannedCablesCount() != null ? Math.max(0, req.getPlannedCablesCount()) : 0);
+        ws.setPlannedLengthMeters(req.getPlannedLengthMeters() != null ? req.getPlannedLengthMeters() : BigDecimal.ZERO);
+        ws.setEstimatedBoqIdr(req.getEstimatedBoqIdr() != null ? req.getEstimatedBoqIdr() : BigDecimal.ZERO);
+        return toDto(workspaceRepository.save(ws), true);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_STATUS_CHANGED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto transitionStatus(UUID id, String nextStatus) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        String target = normalizeEnum(nextStatus, VALID_STATUSES, null);
+        if (target == null) {
+            throw new IllegalArgumentException("Invalid workspace status: " + nextStatus);
+        }
+        ws.setStatus(target);
+        return toDto(workspaceRepository.save(ws), false);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_CLONED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto cloneWorkspace(UUID id) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace src = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, src.getProject().getId(), "network.manage");
+
+        String suffix = String.valueOf(System.currentTimeMillis() % 10000);
+        String newCode = (src.getCode().length() > 65 ? src.getCode().substring(0, 65) : src.getCode()) + "-C" + suffix;
+        CadDesignWorkspace copy = CadDesignWorkspace.builder()
+                .organization(src.getOrganization())
+                .project(src.getProject())
+                .code(newCode)
+                .name(src.getName() + " (Copy)")
+                .designStage(src.getDesignStage())
+                .status("DRAFT")
+                .surveyorName(src.getSurveyorName())
+                .surveyDate(src.getSurveyDate())
+                .surveyNotes(src.getSurveyNotes())
+                .targetPopId(src.getTargetPopId())
+                .targetOltId(src.getTargetOltId())
+                .defaultBasemap(src.getDefaultBasemap())
+                .odpCoverageRadiusM(src.getOdpCoverageRadiusM())
+                .opticalBudgetClass(src.getOpticalBudgetClass())
+                .defaultPoleSpacingM(src.getDefaultPoleSpacingM())
+                .draftJson(src.getDraftJson())
+                .plannedNodesCount(src.getPlannedNodesCount())
+                .plannedCablesCount(src.getPlannedCablesCount())
+                .plannedLengthMeters(src.getPlannedLengthMeters())
+                .estimatedBoqIdr(src.getEstimatedBoqIdr())
+                .build();
+        return toDto(workspaceRepository.save(copy), true);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_DELETED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public void deleteWorkspace(UUID id) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        workspaceRepository.delete(ws);
+    }
+
+    /**
+     * Atomic all-or-nothing commit of CAD draft nodes and cables into live PostGIS tables.
+     * Resolves clientTempId -> real PostGIS UUID in topological order:
+     * POP -> POLE -> CLOSURE -> ODC -> ODP -> HOMEPASS -> CABLE.
+     */
+    @AuditRequired(action = "CAD_WORKSPACE_COMMITTED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadCommitRequestDto.CadCommitResultDto commitWorkspace(UUID id, CadCommitRequestDto req) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        Project project = resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        if ("ARCHIVED".equals(ws.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Archived workspace cannot be committed.");
+        }
+
+        List<CadCommitRequestDto.CadDraftNodePayload> nodes = req != null && req.getNodes() != null ? req.getNodes() : List.of();
+        List<CadCommitRequestDto.CadDraftCablePayload> cables = req != null && req.getCables() != null ? req.getCables() : List.of();
+        if (nodes.isEmpty() && cables.isEmpty()) {
+            throw new IllegalArgumentException("At least one draft node or cable is required to commit.");
+        }
+
+        Map<String, UUID> idMap = new LinkedHashMap<>();
+        Map<String, Integer> createdByType = new LinkedHashMap<>();
+        int totalCreated = 0;
+
+        List<String> order = List.of("POP", "POLE", "CLOSURE", "ODC", "ODP", "HOMEPASS");
+        for (String kind : order) {
+            for (CadCommitRequestDto.CadDraftNodePayload node : nodes) {
+                if (!kind.equalsIgnoreCase(node.getKind())) continue;
+                UUID createdId = createSingleNode(project.getId(), ws, node, idMap);
+                if (StringUtils.hasText(node.getClientTempId())) {
+                    idMap.put(node.getClientTempId(), createdId);
+                }
+                createdByType.merge(kind, 1, Integer::sum);
+                totalCreated++;
+            }
+        }
+
+        for (CadCommitRequestDto.CadDraftCablePayload cable : cables) {
+            UUID createdId = createSingleCable(project.getId(), ws, cable);
+            if (StringUtils.hasText(cable.getClientTempId())) {
+                idMap.put(cable.getClientTempId(), createdId);
+            }
+            createdByType.merge("CABLE", 1, Integer::sum);
+            totalCreated++;
+        }
+
+        ws.setStatus("AS_BUILT".equals(ws.getDesignStage()) ? "AS_BUILT" : "COMMITTED");
+        ws.setCommittedAssetsCount((ws.getCommittedAssetsCount() != null ? ws.getCommittedAssetsCount() : 0) + totalCreated);
+        ws.setCommittedAt(LocalDateTime.now());
+        ws.setCommittedBy(resolveActorName());
+        ws.setDraftJson("[]");
+        ws.setPlannedNodesCount(0);
+        ws.setPlannedCablesCount(0);
+        ws.setPlannedLengthMeters(BigDecimal.ZERO);
+        ws.setEstimatedBoqIdr(BigDecimal.ZERO);
+        CadDesignWorkspace saved = workspaceRepository.save(ws);
+
+        return CadCommitRequestDto.CadCommitResultDto.builder()
+                .committedCount(totalCreated)
+                .idMap(idMap)
+                .createdByType(createdByType)
+                .workspace(toDto(saved, true))
+                .build();
+    }
+
+    private UUID createSingleNode(
+            UUID projectId,
+            CadDesignWorkspace ws,
+            CadCommitRequestDto.CadDraftNodePayload n,
+            Map<String, UUID> idMap) {
+        if (n.getLng() == null || n.getLat() == null || !StringUtils.hasText(n.getCode())) {
+            throw new IllegalArgumentException("Every CAD node must have code, lng, and lat.");
+        }
+        String kind = n.getKind().trim().toUpperCase(Locale.ROOT);
+        String code = n.getCode().trim();
+        String name = StringUtils.hasText(n.getName()) ? n.getName().trim() : code;
+        String status = StringUtils.hasText(n.getStatus()) ? n.getStatus().trim().toUpperCase(Locale.ROOT) : "ACTIVE";
+        UUID resolvedParentId = resolveRefUuid(n.getParentRefId(), idMap);
+        String note = buildCommitNote(ws.getCode(), n.getNotes(), n.getParentRefCode());
+
+        return switch (kind) {
+            case "POP" -> networkPopService.createPop(NetworkPopDto.builder()
+                    .projectId(projectId)
+                    .code(code)
+                    .name(name)
+                    .siteType(StringUtils.hasText(n.getSiteType()) ? n.getSiteType() : "POP")
+                    .address(trimOrNull(n.getAddress()))
+                    .rackCount(n.getRackCount() != null ? n.getRackCount() : 2)
+                    .odfPortCapacity(n.getOdfPortCapacity() != null ? n.getOdfPortCapacity() : 144)
+                    .status(status)
+                    .lng(n.getLng())
+                    .lat(n.getLat())
+                    .notes(note)
+                    .build()).getId();
+            case "POLE" -> networkPoleService.createPole(NetworkPoleDto.builder()
+                    .projectId(projectId)
+                    .code(code)
+                    .name(name)
+                    .ownershipType(StringUtils.hasText(n.getOwnershipType()) ? n.getOwnershipType() : "OWN")
+                    .structureType(StringUtils.hasText(n.getStructureType()) ? n.getStructureType() : "STEEL_POLE")
+                    .heightMeters(n.getHeightMeters() != null ? n.getHeightMeters() : 7.0)
+                    .address(trimOrNull(n.getAddress()))
+                    .status(status)
+                    .lng(n.getLng())
+                    .lat(n.getLat())
+                    .notes(note)
+                    .build()).getId();
+            case "CLOSURE" -> jointClosureService.createClosure(JointClosureDto.builder()
+                    .projectId(projectId)
+                    .poleId(resolvedParentId)
+                    .code(code)
+                    .name(name)
+                    .closureType(StringUtils.hasText(n.getClosureType()) ? n.getClosureType() : "DOME")
+                    .coreCapacity(n.getCoreCapacity() != null ? n.getCoreCapacity() : 48)
+                    .status(status)
+                    .lng(n.getLng())
+                    .lat(n.getLat())
+                    .notes(note)
+                    .build()).getId();
+            case "ODC" -> {
+                ODCDto odc = new ODCDto();
+                odc.setProjectId(projectId);
+                odc.setOltId(resolvedParentId != null ? resolvedParentId : ws.getTargetOltId());
+                odc.setCode(code);
+                odc.setName(name);
+                odc.setCapacity(n.getCapacity() != null ? n.getCapacity() : 48);
+                odc.setStatus(status);
+                odc.setAddress(trimOrNull(n.getAddress()));
+                odc.setLng(n.getLng());
+                odc.setLat(n.getLat());
+                odc.setLastNote(note);
+                yield odcService.createOdc(odc).getId();
+            }
+            case "ODP" -> {
+                ODPDto odp = new ODPDto();
+                odp.setProjectId(projectId);
+                odp.setOdcId(resolvedParentId);
+                odp.setCode(code);
+                odp.setTotalPort(n.getTotalPort() != null ? n.getTotalPort() : 16);
+                odp.setStatus(status);
+                odp.setAddress(trimOrNull(n.getAddress()));
+                odp.setLng(n.getLng());
+                odp.setLat(n.getLat());
+                odp.setLastNote(note);
+                yield odpService.createOdp(odp).getId();
+            }
+            case "HOMEPASS" -> homepassFeasibilityService.createHomepass(HomepassDto.builder()
+                    .projectId(projectId)
+                    .nearestOdpId(resolvedParentId)
+                    .code(code)
+                    .name(name)
+                    .buildingType(StringUtils.hasText(n.getBuildingType()) ? n.getBuildingType() : "RESIDENTIAL")
+                    .address(trimOrNull(n.getAddress()))
+                    .status("UNCOVERED".equals(status) ? status : "READY_FOR_SALE")
+                    .lng(n.getLng())
+                    .lat(n.getLat())
+                    .notes(note)
+                    .build()).getId();
+            default -> throw new IllegalArgumentException("Unsupported CAD node kind: " + kind);
+        };
+    }
+
+    private UUID createSingleCable(
+            UUID projectId,
+            CadDesignWorkspace ws,
+            CadCommitRequestDto.CadDraftCablePayload c) {
+        if (!StringUtils.hasText(c.getCode()) || c.getCoordinates() == null || c.getCoordinates().size() < 2) {
+            throw new IllegalArgumentException("Every CAD cable must have code and at least 2 coordinates.");
+        }
+        String type = StringUtils.hasText(c.getCableType()) ? c.getCableType().trim().toUpperCase(Locale.ROOT) : "DISTRIBUTION";
+        int fibers = c.getFiberCount() != null && c.getFiberCount() > 0 ? c.getFiberCount() : 24;
+        String routeDesc = (StringUtils.hasText(c.getFromRefCode()) || StringUtils.hasText(c.getToRefCode()))
+                ? String.format("[%s -> %s]",
+                StringUtils.hasText(c.getFromRefCode()) ? c.getFromRefCode() : "?",
+                StringUtils.hasText(c.getToRefCode()) ? c.getToRefCode() : "?")
+                : "";
+        String note = ("CAD " + ws.getCode() + " " + routeDesc + (StringUtils.hasText(c.getNotes()) ? " · " + c.getNotes().trim() : "")).trim();
+
+        FiberCableDto cableDto = new FiberCableDto();
+        cableDto.setProjectId(projectId);
+        cableDto.setCode(c.getCode().trim());
+        cableDto.setCableType(type);
+        cableDto.setFiberCount(fibers);
+        cableDto.setLengthMeters(c.getLengthMeters());
+        cableDto.setStatus(StringUtils.hasText(c.getStatus()) ? c.getStatus().trim().toUpperCase(Locale.ROOT) : "ACTIVE");
+        cableDto.setCoordinates(c.getCoordinates());
+        cableDto.setLastNote(note);
+        return fiberCableService.createCable(cableDto).getId();
+    }
+
+    private void validateHierarchyRefs(UUID orgId, UUID projectId, UUID targetPopId, UUID targetOltId) {
+        if (targetPopId != null) {
+            NetworkPop pop = popRepository.findById(targetPopId)
+                    .orElseThrow(() -> new EntityNotFoundException("Target POP not found: " + targetPopId));
+            if (!orgId.equals(pop.getOrganization().getId()) || !projectId.equals(pop.getProject().getId())) {
+                throw new AccessDeniedException("Target POP does not belong to this project.");
+            }
+        }
+        if (targetOltId != null) {
+            OLT olt = oltRepository.findById(targetOltId)
+                    .orElseThrow(() -> new EntityNotFoundException("Target OLT not found: " + targetOltId));
+            if (olt.getOrganization() == null || !orgId.equals(olt.getOrganization().getId())
+                    || olt.getProject() == null || !projectId.equals(olt.getProject().getId())) {
+                throw new AccessDeniedException("Target OLT does not belong to this project.");
+            }
+        }
+    }
+
+    private CadDesignWorkspaceDto toDto(CadDesignWorkspace w, boolean includeDraft) {
+        String popCode = w.getTargetPopId() != null
+                ? popRepository.findById(w.getTargetPopId()).map(NetworkPop::getCode).orElse(null)
+                : null;
+        String oltCode = w.getTargetOltId() != null
+                ? oltRepository.findById(w.getTargetOltId()).map(OLT::getCode).orElse(null)
+                : null;
+
+        return CadDesignWorkspaceDto.builder()
+                .id(w.getId())
+                .projectId(w.getProject().getId())
+                .code(w.getCode())
+                .name(w.getName())
+                .designStage(w.getDesignStage())
+                .status(w.getStatus())
+                .surveyorName(w.getSurveyorName())
+                .surveyDate(w.getSurveyDate())
+                .surveyNotes(w.getSurveyNotes())
+                .targetPopId(w.getTargetPopId())
+                .targetPopCode(popCode)
+                .targetOltId(w.getTargetOltId())
+                .targetOltCode(oltCode)
+                .defaultBasemap(w.getDefaultBasemap())
+                .odpCoverageRadiusM(w.getOdpCoverageRadiusM())
+                .opticalBudgetClass(w.getOpticalBudgetClass())
+                .defaultPoleSpacingM(w.getDefaultPoleSpacingM())
+                .draftJson(includeDraft ? w.getDraftJson() : null)
+                .plannedNodesCount(w.getPlannedNodesCount())
+                .plannedCablesCount(w.getPlannedCablesCount())
+                .plannedLengthMeters(w.getPlannedLengthMeters())
+                .estimatedBoqIdr(w.getEstimatedBoqIdr())
+                .committedAssetsCount(w.getCommittedAssetsCount())
+                .committedAt(w.getCommittedAt())
+                .committedBy(w.getCommittedBy())
+                .createdAt(w.getCreatedAt())
+                .updatedAt(w.getUpdatedAt())
+                .createdBy(w.getCreatedBy())
+                .build();
+    }
+
+    private UUID resolveRefUuid(String ref, Map<String, UUID> idMap) {
+        if (!StringUtils.hasText(ref)) return null;
+        if (idMap.containsKey(ref)) return idMap.get(ref);
+        try {
+            return UUID.fromString(ref.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private String buildCommitNote(String wsCode, String userNote, String parentCode) {
+        StringBuilder sb = new StringBuilder("CAD ").append(wsCode);
+        if (StringUtils.hasText(parentCode)) sb.append(" · Parent: ").append(parentCode.trim());
+        if (StringUtils.hasText(userNote)) sb.append(" · ").append(userNote.trim());
+        return sb.toString();
+    }
+
+    private CadDesignWorkspace findWorkspaceForOrg(UUID id, UUID orgId) {
+        return workspaceRepository.findByIdAndOrganizationId(id, orgId)
+                .orElseThrow(() -> new EntityNotFoundException("CAD design workspace not found: " + id));
+    }
+
+    private Project resolveAndAuthorizeProject(UUID orgId, UUID projectId, String permission) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new EntityNotFoundException("Project not found: " + projectId));
+        if (project.getOrganization() == null || !orgId.equals(project.getOrganization().getId())) {
+            throw new AccessDeniedException("Project does not belong to current organization.");
+        }
+        if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, permission)) {
+            throw new AccessDeniedException("Insufficient project permission: " + permission);
+        }
+        return project;
+    }
+
+    private UUID requireOrgId() {
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId == null) throw new AccessDeniedException("Organization context is required.");
+        return orgId;
+    }
+
+    private String resolveActorName() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && StringUtils.hasText(auth.getName()) ? auth.getName() : "system";
+    }
+
+    private static String normalizeEnum(String val, Set<String> allowed, String fallback) {
+        if (!StringUtils.hasText(val)) return fallback;
+        String u = val.trim().toUpperCase(Locale.ROOT);
+        return allowed.contains(u) ? u : fallback;
+    }
+
+    private static int clampInt(Integer val, int min, int max, int fallback) {
+        if (val == null) return fallback;
+        return Math.max(min, Math.min(max, val));
+    }
+
+    private static String trimOrNull(String v) {
+        return StringUtils.hasText(v) ? v.trim() : null;
+    }
+}
