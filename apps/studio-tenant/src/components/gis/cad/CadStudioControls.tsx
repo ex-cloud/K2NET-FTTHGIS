@@ -32,6 +32,7 @@ import {
   Move,
   Scissors,
   Loader2,
+  LocateFixed,
 } from "lucide-react";
 import type { BasemapMode } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
@@ -71,6 +72,7 @@ export function CadStudioToolbar({
   onFinishLine,
   onUndo,
   onRedo,
+  onFitDraft,
   onClear,
   onExportGeoJson,
   onExportKml,
@@ -96,6 +98,7 @@ export function CadStudioToolbar({
   onFinishLine: () => void;
   onUndo: () => void;
   onRedo: () => void;
+  onFitDraft: () => void;
   onClear: () => void;
   onExportGeoJson: () => void;
   onExportKml: () => void;
@@ -208,6 +211,10 @@ export function CadStudioToolbar({
         </Button>
         <Button variant="ghost" size="sm" disabled={!canRedo} onClick={onRedo} className="h-7 w-7 p-0" aria-label={t("gis.cad_redo")}>
           <Redo className="size-3.5" />
+        </Button>
+        <Button size="sm" variant="outline" disabled={!hasDrafts} onClick={onFitDraft} className="h-7 px-2 text-xs font-medium gap-1">
+          <LocateFixed className="size-3.5" />
+          {t("gis.cad_fit_draft")}
         </Button>
         <Button size="sm" variant="outline" disabled={!hasDrafts} onClick={onExportKml} className="h-7 px-2 text-xs font-medium gap-1">
           <Download className="size-3.5" />

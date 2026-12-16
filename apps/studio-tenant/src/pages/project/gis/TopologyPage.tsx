@@ -29,6 +29,7 @@ import {
   type BasemapMode,
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
+import { loadMapViewport, saveMapViewport } from "../../../components/gis/cad/cad-viewport";
 import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { useTranslation } from "@k2net/i18n";
@@ -133,7 +134,8 @@ export function TopologyPage() {
   const [basemapMode, setBasemapMode] = React.useState<BasemapMode>(isDark ? "dark" : "light");
   const [styleVersion, setStyleVersion] = React.useState(0);
   const appliedBasemapRef = React.useRef<BasemapMode>(basemapMode);
-  const initialCenterRef = React.useRef(mapCenter);
+  const viewportKey = `k2net-map-viewport:${projectId}`;
+  const initialCenterRef = React.useRef(loadMapViewport(viewportKey) || mapCenter);
 
   const attenuationResult = calculateOpticalAttenuation({
     fiberLengthKm: simKm,
@@ -255,7 +257,9 @@ export function TopologyPage() {
 
     map.on("moveend", () => {
       const c = map.getCenter();
-      setMapCenter({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
+      const nextVp = { lng: c.lng, lat: c.lat, zoom: map.getZoom() };
+      setMapCenter(nextVp);
+      saveMapViewport(viewportKey, nextVp);
     });
 
     mapInstance.current = map;
@@ -265,7 +269,7 @@ export function TopologyPage() {
       map.remove();
       mapInstance.current = null;
     };
-  }, [projectId, setMapCenter]);
+  }, [projectId, setMapCenter, viewportKey]);
 
   React.useEffect(() => {
     const map = mapInstance.current;

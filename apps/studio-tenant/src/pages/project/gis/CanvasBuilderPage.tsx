@@ -21,7 +21,6 @@ import {
   exportDraftAsGeoJson,
   exportDraftAsKml,
   generatePolesAlongCable,
-  haversineMeters,
   isCableTool,
   loadLocalDraftBackup,
   polylineLengthMeters,
@@ -34,12 +33,14 @@ import { CadRedlineConfirmModal, CadSplitCableModal } from "../../../components/
 import { CadMapHudOverlay, CadStudioToolbar, type MvtLayerToggleState } from "../../../components/gis/cad/CadStudioControls";
 import {
   buildUnitPriceRates,
+  computeLiveHudMeasurements,
   parseDraftJson,
   resolveCadHint,
   resolveMapCursor,
   type MaterialPriceCatalogItem,
 } from "../../../components/gis/cad/cad-studio-helpers";
 import { useCadWorkspaceMutations } from "../../../components/gis/cad/useCadWorkspaceMutations";
+import { fitMapToDrafts, loadMapViewport, resolveInitialCadViewport, saveMapViewport } from "../../../components/gis/cad/cad-viewport";
 import {
   enumToBasemapMode,
   type CadDraftCable,
@@ -189,6 +190,8 @@ export function CanvasBuilderPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const viewportKey = workspaceId ? `k2net-cad-viewport:${workspaceId}` : `k2net-map-viewport:${projectId}`;
+
   React.useEffect(() => {
     if (!workspace || hydratedWsId === workspace.id) return;
     setBasemapMode(enumToBasemapMode(workspace.defaultBasemap));
@@ -196,10 +199,14 @@ export function CanvasBuilderPage() {
     void loadLocalDraftBackup(workspace.id).then((local) => {
       const serverTs = workspace.updatedAt ? new Date(workspace.updatedAt).getTime() : 0;
       const shouldRestoreLocal = Boolean(local && local.items.length > 0 && local.savedAt > serverTs + 2000 && serverItems.length === 0);
-      setDraftItems(shouldRestoreLocal && local ? local.items : serverItems);
+      const restored = shouldRestoreLocal && local ? local.items : serverItems;
+      setDraftItems(restored);
       setHydratedWsId(workspace.id);
+      if (!loadMapViewport(viewportKey) && restored.length > 0) {
+        fitMapToDrafts(mapRef.current, restored);
+      }
     });
-  }, [workspace, hydratedWsId]);
+  }, [workspace, hydratedWsId, viewportKey]);
 
   React.useEffect(() => {
     if (!workspaceId || hydratedWsId !== workspaceId) return;
@@ -305,11 +312,12 @@ export function CanvasBuilderPage() {
 
   React.useEffect(() => {
     if (!canAccessCadBuilder || !mapContainer.current || mapRef.current) return;
+    const { center: initialCenter, zoom: initialZoom } = resolveInitialCadViewport(viewportKey, projectCoords);
     const map = createCadMapInstance({
       container: mapContainer.current,
       projectId,
-      center: [projectCoords.lng, projectCoords.lat],
-      zoom: Math.max(projectCoords.zoom, 15),
+      center: initialCenter,
+      zoom: initialZoom,
       initialBasemap: appliedBasemapRef.current,
       refs: { toolRef, snapEnabledRef, draftRef, activeLineRef, layersRef, redlineTargetRef },
       callbacks: {
@@ -317,12 +325,13 @@ export function CanvasBuilderPage() {
         setSelectedId, setActiveLine, setActiveLineStartSnap, setMeasurePoints,
         setRedlineTarget, setPendingRedline, setPendingSplit,
         commitSnapshot, finishCurrentLine,
+        onViewportChange: (vp) => saveMapViewport(viewportKey, vp),
       },
     });
     mapRef.current = map;
     return () => { map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canAccessCadBuilder, projectId]);
+  }, [canAccessCadBuilder, projectId, workspaceId]);
 
   React.useEffect(() => {
     const map = mapRef.current;
@@ -381,18 +390,26 @@ export function CanvasBuilderPage() {
         toast.info(t("gis.cad_gen_poles_too_short", { meters: spacingM }));
         return;
       }
-      commitSnapshot([...draftRef.current, ...generated]);
+      // Replace any previously auto-generated poles for this same cable so codes never duplicate on Commit
+      const polePrefix = `${cable.code}-P`;
+      const remaining = draftRef.current.filter((item) => !(item.kind === "pole" && item.code.startsWith(polePrefix)));
+      commitSnapshot([...remaining, ...generated]);
       toast.success(t("gis.cad_gen_poles_success", { count: generated.length, meters: spacingM, code: cable.code }));
     },
     [commitSnapshot, t]
   );
 
-  const activeEndCoord = snapTarget?.coordinates || cursorCoord;
-  const liveSegmentMeters = activeLine.length > 0 && activeEndCoord ? haversineMeters(activeLine[activeLine.length - 1], activeEndCoord) : 0;
-  const liveTotalMeters = activeLine.length > 0 ? polylineLengthMeters(activeLine) + liveSegmentMeters : 0;
-  const measureMeters = measurePoints.length > 0 && cursorCoord && selectedTool === "measure"
-    ? polylineLengthMeters([...measurePoints, cursorCoord])
-    : polylineLengthMeters(measurePoints);
+  const handleFitDrafts = React.useCallback(() => {
+    fitMapToDrafts(mapRef.current, draftRef.current);
+  }, []);
+
+  const { liveSegmentMeters, liveTotalMeters, measureMeters } = computeLiveHudMeasurements(
+    activeLine,
+    snapTarget,
+    cursorCoord,
+    measurePoints,
+    selectedTool
+  );
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
@@ -440,6 +457,7 @@ export function CanvasBuilderPage() {
           hasDrafts={draftItems.length > 0}
           onFinishLine={() => finishCurrentLine(null)}
           onUndo={handleUndo} onRedo={handleRedo}
+          onFitDraft={handleFitDrafts}
           onClear={() => { commitSnapshot([]); setActiveLine([]); setSelectedId(null); }}
           onExportGeoJson={() => exportDraftAsGeoJson(workspace?.code || "k2net", draftItems)}
           onExportKml={() => exportDraftAsKml(workspace?.code || "k2net", workspace?.name || "Design", draftItems)}

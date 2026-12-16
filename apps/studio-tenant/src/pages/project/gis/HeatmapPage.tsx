@@ -25,6 +25,7 @@ import {
   type BasemapMode,
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
+import { loadMapViewport, saveMapViewport } from "../../../components/gis/cad/cad-viewport";
 import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
@@ -97,7 +98,8 @@ export function HeatmapPage() {
   const { mapCenter, setMapCenter } = useMapStore();
   const [basemapMode, setBasemapMode] = React.useState<BasemapMode>(isDark ? "dark" : "light");
   const appliedBasemapRef = React.useRef<BasemapMode>(basemapMode);
-  const initialCenterRef = React.useRef(mapCenter);
+  const viewportKey = `k2net-map-viewport:${projectId}`;
+  const initialCenterRef = React.useRef(loadMapViewport(viewportKey) || mapCenter);
 
   React.useEffect(() => {
     if (!canAccessHeatmap || !mapContainer.current || mapInstance.current) return;
@@ -195,7 +197,9 @@ export function HeatmapPage() {
 
     map.on("moveend", () => {
       const c = map.getCenter();
-      setMapCenter({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
+      const nextVp = { lng: c.lng, lat: c.lat, zoom: map.getZoom() };
+      setMapCenter(nextVp);
+      saveMapViewport(viewportKey, nextVp);
     });
 
     mapInstance.current = map;
@@ -205,7 +209,7 @@ export function HeatmapPage() {
       map.remove();
       mapInstance.current = null;
     };
-  }, [canAccessHeatmap, projectId, setMapCenter]);
+  }, [canAccessHeatmap, projectId, setMapCenter, viewportKey]);
 
   React.useEffect(() => {
     const map = mapInstance.current;

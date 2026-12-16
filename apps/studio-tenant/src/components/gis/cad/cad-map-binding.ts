@@ -49,6 +49,7 @@ interface CadMapCallbacks {
   setPendingSplit: React.Dispatch<React.SetStateAction<PendingSplitCable | null>>;
   commitSnapshot: (next: CadDraftItem[]) => void;
   finishCurrentLine: (endSnap?: SnapTarget | null) => void;
+  onViewportChange?: (vp: { lng: number; lat: number; zoom: number }) => void;
 }
 
 function buildNewCadNode(tool: CadDraftNode["kind"], pt: [number, number], snap: SnapTarget | null): CadDraftNode {
@@ -248,6 +249,13 @@ export function createCadMapInstance({
       e.preventDefault();
       const snap = refs.snapEnabledRef.current ? findMagneticSnapTarget(map, e.point, refs.draftRef.current) : null;
       callbacks.finishCurrentLine(snap);
+    }
+  });
+
+  map.on("moveend", () => {
+    if (callbacks.onViewportChange) {
+      const c = map.getCenter();
+      callbacks.onViewportChange({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
     }
   });
 

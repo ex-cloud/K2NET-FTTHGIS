@@ -138,12 +138,14 @@ class CadSpatialAutomationServiceTest {
                 .thenReturn(JointClosureDto.builder().id(jcId).code("JC-SPL-01").build());
 
         SplitCableResponse res = service.splitCableAtClosure(SplitCableRequest.builder()
-                .projectId(projectId).cableId(cableId).splitLng(107.611).splitLat(-6.890).closureCode("JC-SPL-01").build());
+                .projectId(projectId).cableId(cableId).splitLng(107.611).splitLat(-6.8902).closureCode("JC-SPL-01").build());
 
         assertEquals(cableId, res.getOriginalCableId());
         assertEquals(newCableId, res.getNewCableId());
         assertEquals(jcId, res.getClosureId());
         assertTrue(res.getSegmentAMeters() > 90 && res.getSegmentBMeters() > 90);
+        // Verify perpendicular projection snapped the split point directly onto y = -6.890
+        assertEquals(-6.890, cable.getGeometry().getEndPoint().getY(), 1e-6);
         verify(fiberCableRepository).save(cable);
     }
 

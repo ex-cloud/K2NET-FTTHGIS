@@ -225,5 +225,6 @@
   "cad_split_closure_type": "Closure Type",
   "cad_split_confirm_btn": "Split Cable & Place Closure",
   "cad_split_success": "Split {{original}} ({{segA}}m) + {{next}} ({{segB}}m) with closure {{closure}}.",
-  "cad_measure_converted": "Converted {{meters}}m measurement into drafted distribution cable."
+  "cad_measure_converted": "Converted {{meters}}m measurement into drafted distribution cable.",
+  "cad_fit_draft": "Fit Draft"
 }

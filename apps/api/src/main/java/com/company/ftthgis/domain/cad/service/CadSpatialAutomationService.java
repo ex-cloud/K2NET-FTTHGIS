@@ -204,8 +204,13 @@ public class CadSpatialAutomationService {
         }
 
         Coordinate[] coords = geom.getCoordinates();
-        double[] splitPt = new double[]{req.getSplitLng(), req.getSplitLat()};
-        int bestSeg = findNearestSegmentIndex(coords, splitPt);
+        double[] rawClick = new double[]{req.getSplitLng(), req.getSplitLat()};
+        SegmentProjection projection = projectOntoNearestSegment(coords, rawClick);
+        int bestSeg = projection.segmentIndex();
+        double[] splitPt = new double[]{
+                Math.round(projection.lng() * 1_000_000.0) / 1_000_000.0,
+                Math.round(projection.lat() * 1_000_000.0) / 1_000_000.0
+        };
 
         List<double[]> segA = new ArrayList<>();
         for (int i = 0; i <= bestSeg; i++) {
@@ -254,8 +259,8 @@ public class CadSpatialAutomationService {
                 .closureType(StringUtils.hasText(req.getClosureType()) ? req.getClosureType() : "DOME")
                 .coreCapacity(cable.getFiberCount() != null ? Math.max(24, cable.getFiberCount()) : 48)
                 .status("ACTIVE")
-                .lng(req.getSplitLng())
-                .lat(req.getSplitLat())
+                .lng(splitPt[0])
+                .lat(splitPt[1])
                 .notes("Split junction for " + cable.getCode() + " / " + newCableCode)
                 .build());
 
@@ -271,27 +276,33 @@ public class CadSpatialAutomationService {
                 .build();
     }
 
-    private int findNearestSegmentIndex(Coordinate[] coords, double[] target) {
+    private record SegmentProjection(int segmentIndex, double lng, double lat) {}
+
+    private SegmentProjection projectOntoNearestSegment(Coordinate[] coords, double[] target) {
         int bestIdx = 0;
         double bestDist = Double.MAX_VALUE;
+        double bestX = target[0];
+        double bestY = target[1];
         for (int i = 0; i < coords.length - 1; i++) {
-            double d = pointToSegmentDistSq(target[0], target[1], coords[i].x, coords[i].y, coords[i + 1].x, coords[i + 1].y);
+            double x1 = coords[i].x;
+            double y1 = coords[i].y;
+            double x2 = coords[i + 1].x;
+            double y2 = coords[i + 1].y;
+            double dx = x2 - x1;
+            double dy = y2 - y1;
+            double lenSq = dx * dx + dy * dy;
+            double t = lenSq < 1e-12 ? 0.0 : Math.max(0.0, Math.min(1.0, ((target[0] - x1) * dx + (target[1] - y1) * dy) / lenSq));
+            double projX = x1 + t * dx;
+            double projY = y1 + t * dy;
+            double d = (target[0] - projX) * (target[0] - projX) + (target[1] - projY) * (target[1] - projY);
             if (d < bestDist) {
                 bestDist = d;
                 bestIdx = i;
+                bestX = projX;
+                bestY = projY;
             }
         }
-        return bestIdx;
-    }
-
-    private static double pointToSegmentDistSq(double px, double py, double x1, double y1, double x2, double y2) {
-        double dx = x2 - x1;
-        double dy = y2 - y1;
-        double lenSq = dx * dx + dy * dy;
-        double t = lenSq == 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-        double projX = x1 + t * dx;
-        double projY = y1 + t * dy;
-        return (px - projX) * (px - projX) + (py - projY) * (py - projY);
+        return new SegmentProjection(bestIdx, bestX, bestY);
     }
 
     private static Point toPoint(double lng, double lat) {

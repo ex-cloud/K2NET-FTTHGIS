@@ -1,5 +1,5 @@
 import type { useTranslation } from "@k2net/i18n";
-import { isNodeTool } from "./cad-geometry";
+import { haversineMeters, isNodeTool, polylineLengthMeters } from "./cad-geometry";
 import type {
   CadDraftCable,
   CadDraftItem,
@@ -7,6 +7,7 @@ import type {
   CadTool,
   MaterialPriceUnitRates,
   RedlinePickTarget,
+  SnapTarget,
 } from "./cad-types";
 
 export interface MaterialPriceCatalogItem {
@@ -88,4 +89,24 @@ export function resolveMapCursor(tool: CadTool): string {
   if (tool === "pan") return "grab";
   if (tool === "select" || tool === "redline" || tool === "split") return "pointer";
   return "crosshair";
+}
+
+export function computeLiveHudMeasurements(
+  activeLine: [number, number][],
+  snapTarget: SnapTarget | null,
+  cursorCoord: [number, number] | null,
+  measurePoints: [number, number][],
+  selectedTool: CadTool
+): { liveSegmentMeters: number; liveTotalMeters: number; measureMeters: number } {
+  const activeEndCoord = snapTarget?.coordinates || cursorCoord;
+  const liveSegmentMeters =
+    activeLine.length > 0 && activeEndCoord
+      ? haversineMeters(activeLine[activeLine.length - 1], activeEndCoord)
+      : 0;
+  const liveTotalMeters = activeLine.length > 0 ? polylineLengthMeters(activeLine) + liveSegmentMeters : 0;
+  const measureMeters =
+    measurePoints.length > 0 && cursorCoord && selectedTool === "measure"
+      ? polylineLengthMeters([...measurePoints, cursorCoord])
+      : polylineLengthMeters(measurePoints);
+  return { liveSegmentMeters, liveTotalMeters, measureMeters };
 }

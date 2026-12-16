@@ -211,8 +211,8 @@ public class MvtController {
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/x-protobuf"))
-                .header("Cache-Control", "private, max-age=60")
-                .header("ETag", "\"" + z + "-" + x + "-" + y + "-" + tile.length + "\"")
+                .header("Cache-Control", "private, no-store, no-cache, must-revalidate")
+                .header("Pragma", "no-cache")
                 .body(tile);
     }
 

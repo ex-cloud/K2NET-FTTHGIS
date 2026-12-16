@@ -225,5 +225,6 @@
   "cad_split_closure_type": "Tipe Closure",
   "cad_split_confirm_btn": "Potong Kabel & Pasang Closure",
   "cad_split_success": "Kabel {{original}} ({{segA}}m) + {{next}} ({{segB}}m) dipotong dengan closure {{closure}}.",
-  "cad_measure_converted": "Hasil ukur {{meters}}m dikonversi menjadi draf kabel distribusi."
+  "cad_measure_converted": "Hasil ukur {{meters}}m dikonversi menjadi draf kabel distribusi.",
+  "cad_fit_draft": "Fokus Draf"
 }

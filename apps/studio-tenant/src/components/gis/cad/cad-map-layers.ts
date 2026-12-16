@@ -31,10 +31,22 @@ export const MVT_SNAP_LAYER_IDS = [
 ];
 
 const EMPTY_FC = { type: "FeatureCollection" as const, features: [] };
+let mvtCacheVersion = Date.now();
+
+function buildVersionedMvtTiles(projectId: string): string[] {
+  const freshSource = createTenantMvtSource({ projectId });
+  return (freshSource.tiles || []).map(
+    (tileUrl) => `${tileUrl}${tileUrl.includes("?") ? "&" : "?"}_v=${mvtCacheVersion}`
+  );
+}
 
 export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, layers: MvtLayerToggleState) {
   if (!map.getSource("martin-mvt")) {
-    map.addSource("martin-mvt", createTenantMvtSource({ projectId }));
+    const baseSource = createTenantMvtSource({ projectId });
+    map.addSource("martin-mvt", {
+      ...baseSource,
+      tiles: buildVersionedMvtTiles(projectId),
+    });
   }
 
   const mvtPairs: Array<[keyof MvtLayerToggleState, maplibregl.LayerSpecification]> = [
@@ -349,14 +361,16 @@ export function findLiveMvtCableAtClick(
 }
 
 export function refreshMvtSourceTiles(map: maplibregl.Map | null, projectId: string) {
+  mvtCacheVersion = Date.now();
   const mvtSrc = map?.getSource("martin-mvt") as
-    | (maplibregl.VectorTileSource & { setTiles?: (tiles: string[]) => void })
+    | (maplibregl.VectorTileSource & { setTiles?: (tiles: string[]) => void; reload?: () => void })
     | undefined;
-  if (!mvtSrc || typeof mvtSrc.setTiles !== "function") return;
-  const freshSource = createTenantMvtSource({ projectId });
-  const cacheBust = Date.now();
-  const nextTiles = (freshSource.tiles || []).map(
-    (tileUrl) => `${tileUrl}${tileUrl.includes("?") ? "&" : "?"}_v=${cacheBust}`
-  );
-  mvtSrc.setTiles(nextTiles);
+  if (!mvtSrc) return;
+  if (typeof mvtSrc.setTiles === "function") {
+    mvtSrc.setTiles(buildVersionedMvtTiles(projectId));
+  }
+  if (typeof mvtSrc.reload === "function") {
+    mvtSrc.reload();
+  }
+  map?.triggerRepaint();
 }
