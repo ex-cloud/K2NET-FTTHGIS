@@ -1,4 +1,4 @@
-import { Activity, Globe, Network, Radio, Router } from "lucide-react";
+import { Activity, Globe, Network, Radio, Router, Wifi, Share2 } from "lucide-react";
 import type { SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
 export const TENANT_NETWORK_SIDEBAR_CONFIG: SecondarySidebarConfig = {
@@ -56,6 +56,32 @@ export const TENANT_NETWORK_SIDEBAR_CONFIG: SecondarySidebarConfig = {
           description: "Anti-conflict IEEE 802.1Q VLAN registry per POP",
           shortcut: "N then V",
           requiredPermission: ["network.view", "ipam.manage", "radius.view"],
+        },
+      ],
+    },
+    {
+      title: "Backbone & Remote CPE",
+      translationKey: "nav.net_sec_backbone_cpe",
+      items: [
+        {
+          id: "network-upstream",
+          title: "Upstream Transit & BGP",
+          translationKey: "nav.net_upstream_bgp",
+          href: "/network/upstream",
+          icon: Share2,
+          description: "IP transit, IIX/OpenIXP BGP4-MIB SNMP probes & capacity SLA",
+          shortcut: "N then U",
+          requiredPermission: ["network.upstream.view", "network.upstream.manage", "network.view"],
+        },
+        {
+          id: "network-tr069",
+          title: "TR-069 / GenieACS CPE",
+          translationKey: "nav.net_tr069_acs",
+          href: "/network/tr069",
+          icon: Wifi,
+          description: "BYO GenieACS remote ONT diagnostics, Wi-Fi & reboot",
+          shortcut: "N then T",
+          requiredPermission: ["cpe.acs.view", "cpe.acs.execute", "network.view"],
         },
       ],
     },

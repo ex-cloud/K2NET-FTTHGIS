@@ -33,6 +33,8 @@ public interface SubscriberInvoiceRepository
 
     boolean existsByOrganizationIdAndInvoiceNumberIgnoreCase(UUID organizationId, String invoiceNumber);
 
+    List<SubscriberInvoice> findByOrganizationId(UUID organizationId);
+
     @Query("SELECT i FROM SubscriberInvoice i WHERE i.organization.id = :orgId AND (:projectId IS NULL OR i.project.id = :projectId)")
     List<SubscriberInvoice> findAllByOrgAndOptionalProject(
             @Param("orgId") UUID orgId,

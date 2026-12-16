@@ -309,5 +309,11 @@
   "wh_material_stock": "Warehouse Stock",
   "wh_sec_cpe": "ONT / CPE Asset Lifecycle",
   "wh_ont_serials": "ONT Serial Numbers",
-  "wh_stock_movements": "Stock Movement Ledger"
+  "wh_stock_movements": "Stock Movement Ledger",
+  "infra_iot_telemetry": "POP Power & ODC IoT",
+  "net_sec_backbone_cpe": "Backbone & Remote CPE",
+  "net_upstream_bgp": "Upstream Transit & BGP",
+  "net_tr069_acs": "TR-069 / GenieACS CPE",
+  "bss_sec_intelligence": "Executive Intelligence",
+  "bss_executive_analytics": "Executive ISP Analytics"
 }

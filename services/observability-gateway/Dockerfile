@@ -16,6 +16,7 @@ COPY gateway-task/go.mod gateway-task/go.sum ./gateway-task/
 COPY observability-gateway/go.mod ./observability-gateway/
 COPY gateway-auth/go.mod ./gateway-auth/
 COPY gateway-radius/go.mod ./gateway-radius/
+COPY gateway-iot/go.mod ./gateway-iot/
 RUN go work sync
 COPY shared/ ./shared/
 COPY observability-gateway/ ./observability-gateway/

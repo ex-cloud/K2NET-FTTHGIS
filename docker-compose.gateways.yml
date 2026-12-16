@@ -384,6 +384,29 @@ services:
           cpus: '0.25'
           memory: 128M
 
+  gateway-iot:
+    image: ghcr.io/ex-cloud/k2net-ftthgis/gateway-iot:latest
+    build:
+      context: ./services
+      dockerfile: gateway-iot/Dockerfile
+    container_name: ftth-iot-gateway
+    restart: no
+    env_file:
+      - ./services/.env
+    environment:
+      - PORT=5016
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN}
+      - ENV_FILE_PATH=/opt/project5/services/.env
+    volumes:
+      - /etc/ftth/gateways.env:/opt/project5/services/.env
+    expose:
+      - "5016"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
 networks:
   default:
     name: project5_default

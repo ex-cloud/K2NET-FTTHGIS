@@ -4,6 +4,7 @@ use (
 	./gateway-audit
 	./gateway-auth
 	./gateway-export
+	./gateway-iot
 	./gateway-olt
 	./gateway-radius
 	./gateway-scheduler

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   EnterpriseCommandCenterShell,
@@ -16,7 +17,7 @@ import {
   SelectValue,
   type ColumnDef,
 } from "@k2net/ui";
-import { Cpu, Package, Wrench, UserCheck, Plus, ArrowLeftRight, Pencil, Trash2 } from "lucide-react";
+import { Cpu, Package, Wrench, UserCheck, Plus, ArrowLeftRight, Pencil, Trash2, Wifi } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
@@ -43,6 +44,7 @@ function getWarrantyBadgeState(warrantyUntil?: string | null): "expired" | "expi
 }
 
 export function WarehouseOntSerialsPage() {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
@@ -235,6 +237,17 @@ export function WarehouseOntSerialsPage() {
       header: () => <div className="text-right">{t("common.actions")}</div>,
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1">
+          {row.original.status === "INSTALLED_SUBSCRIBER" && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => void navigate({ to: "/network/tr069", search: { sn: row.original.serialNumber } as never })}
+              className="h-6 px-2 text-[11px] gap-1"
+            >
+              <Wifi className="size-3" />
+              {t("inventory.wh_btn_tr069")}
+            </Button>
+          )}
           {canManage && (
             <>
               <Button size="xs" variant="outline" onClick={() => setTransitionTarget(row.original)} className="h-6 px-2 text-[11px] gap-1">
@@ -258,7 +271,7 @@ export function WarehouseOntSerialsPage() {
         </div>
       ),
     },
-  ], [t, canManage]);
+  ], [t, canManage, navigate]);
 
   const activeContracts = React.useMemo(
     () => (subsPage?.content || []).filter((s) => s.status !== "TERMINATED"),

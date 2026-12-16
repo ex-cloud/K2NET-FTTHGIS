@@ -175,6 +175,18 @@ const WarehouseOntSerialsPage = lazyWithRetry(() =>
 const WarehouseMovementsPage = lazyWithRetry(() =>
   import("./pages/org/warehouse/WarehouseMovementsPage").then((m) => ({ default: m.WarehouseMovementsPage }))
 );
+const UpstreamBgpPage = lazyWithRetry(() =>
+  import("./pages/org/network/UpstreamBgpPage").then((m) => ({ default: m.UpstreamBgpPage }))
+);
+const Tr069AcsPage = lazyWithRetry(() =>
+  import("./pages/org/network/Tr069AcsPage").then((m) => ({ default: m.Tr069AcsPage }))
+);
+const ExecutiveIspAnalyticsPage = lazyWithRetry(() =>
+  import("./pages/org/bss/ExecutiveIspAnalyticsPage").then((m) => ({ default: m.ExecutiveIspAnalyticsPage }))
+);
+const IotTelemetryPage = lazyWithRetry(() =>
+  import("./pages/project/gis/IotTelemetryPage").then((m) => ({ default: m.IotTelemetryPage }))
+);
 const PublicInvoicePayPage = lazyWithRetry(() =>
   import("./pages/public/PublicInvoicePayPage").then((m) => ({ default: m.PublicInvoicePayPage }))
 );
@@ -602,6 +614,36 @@ const orgNetworkVlansRoute = createRoute({
   ),
 });
 
+const orgNetworkUpstreamRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/network/upstream",
+  component: () => (
+    <Lazy>
+      <UpstreamBgpPage />
+    </Lazy>
+  ),
+});
+
+const orgNetworkTr069Route = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/network/tr069",
+  component: () => (
+    <Lazy>
+      <Tr069AcsPage />
+    </Lazy>
+  ),
+});
+
+const orgExecutiveAnalyticsRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/analytics/executive",
+  component: () => (
+    <Lazy>
+      <ExecutiveIspAnalyticsPage />
+    </Lazy>
+  ),
+});
+
 const orgWarehouseFallbackRoute = createRoute({
   getParentRoute: () => orgAuthenticatedRoute,
   path: "/warehouse",
@@ -941,6 +983,18 @@ const projectSplicingRoute = createRoute({
     <GisPageWrapper>
       <Lazy>
         <SplicingOtdrPage />
+      </Lazy>
+    </GisPageWrapper>
+  ),
+});
+
+const projectIotTelemetryRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/infrastructure/iot-telemetry",
+  component: () => (
+    <GisPageWrapper>
+      <Lazy>
+        <IotTelemetryPage />
       </Lazy>
     </GisPageWrapper>
   ),
@@ -1356,6 +1410,9 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   orgNetworkFallbackRoute,
   orgNetworkIpamRoute,
   orgNetworkVlansRoute,
+  orgNetworkUpstreamRoute,
+  orgNetworkTr069Route,
+  orgExecutiveAnalyticsRoute,
   orgWarehouseFallbackRoute,
   orgWarehouseInventoryRoute,
   orgWarehouseOntSerialsRoute,
@@ -1398,6 +1455,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectHeatmapRoute,
   projectCanvasRoute,
   projectSplicingRoute,
+  projectIotTelemetryRoute,
   projectInfraFallbackRoute,
   projectOdcRoute,
   projectOdpRoute,

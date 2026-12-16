@@ -52,7 +52,7 @@ export function TenantOrgSidebar() {
   const checkIsActive = (item: NavItem) => {
     const href = item.href;
     if (item.id === "subscribers") {
-      return currentPath.startsWith("/subscribers") || currentPath.startsWith("/customer-billing");
+      return currentPath.startsWith("/subscribers") || currentPath.startsWith("/customer-billing") || currentPath.startsWith("/analytics");
     }
     if (item.id === "network") {
       return currentPath.startsWith("/radius") || currentPath.startsWith("/network");

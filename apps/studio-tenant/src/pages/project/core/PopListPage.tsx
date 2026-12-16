@@ -157,6 +157,17 @@ export function PopListPage() {
     staleTime: 30 * 1000,
   });
 
+  const { data: iotSummary } = useQuery<{
+    popHealthByAssetId?: Record<string, { status: string; acPowerPresent?: boolean | null; dcVoltageV?: number | null; lastAlarmMessage?: string | null }>;
+  }>({
+    queryKey: ["iot-summary", projectId],
+    enabled: Boolean(projectId),
+    queryFn: () => apiClient(`/api/v1/iot/summary?projectId=${encodeURIComponent(projectId)}`),
+    staleTime: 30 * 1000,
+  });
+
+  const popHealthMap = React.useMemo(() => iotSummary?.popHealthByAssetId || {}, [iotSummary]);
+
   const pops = React.useMemo<NetworkPopRecord[]>(() => {
     if (!rawData) return [];
     if (Array.isArray(rawData)) return rawData;
@@ -266,9 +277,24 @@ export function PopListPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("inventory.pop_col_power")} />
         ),
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">{row.original.powerSource || "—"}</span>
-        ),
+        cell: ({ row }) => {
+          const health = popHealthMap[row.original.id];
+          return (
+            <div className="space-y-0.5">
+              <div className="text-xs text-muted-foreground">{row.original.powerSource || "—"}</div>
+              {health && (
+                <Badge
+                  variant={health.status === "ALARM" || health.status === "OFFLINE" ? "destructive" : "outline"}
+                  className="text-[10px] font-medium font-mono"
+                  title={health.lastAlarmMessage || undefined}
+                >
+                  {health.status}
+                  {health.dcVoltageV != null ? ` · ${health.dcVoltageV}V` : ""}
+                </Badge>
+              )}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "oltCount",
@@ -324,7 +350,7 @@ export function PopListPage() {
           ) : null,
       },
     ],
-    [canManage, t]
+    [canManage, t, popHealthMap]
   );
 
   return (

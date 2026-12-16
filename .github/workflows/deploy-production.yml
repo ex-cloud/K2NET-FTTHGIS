@@ -65,6 +65,7 @@ jobs:
       observability-gateway: ${{ steps.filter.outputs.observability-gateway }}
       gateway-auth: ${{ steps.filter.outputs.gateway-auth }}
       gateway-radius: ${{ steps.filter.outputs.gateway-radius }}
+      gateway-iot: ${{ steps.filter.outputs.gateway-iot }}
       gateways_matrix: ${{ steps.set-matrix.outputs.gateways_matrix }}
       any_gateway_changed: ${{ steps.set-matrix.outputs.any_gateway_changed }}
     steps:
@@ -127,6 +128,8 @@ jobs:
               - 'services/gateway-auth/**'
             gateway-radius:
               - 'services/gateway-radius/**'
+            gateway-iot:
+              - 'services/gateway-iot/**'
 
       - name: Generate Go Gateways Build Matrix
         id: set-matrix
@@ -137,7 +140,7 @@ jobs:
           MANUAL_SERVICE="${{ github.event.inputs.service }}"
           
           if [[ "$SHARED" == "true" || ( "$EVENT_NAME" == "workflow_dispatch" && ( "$MANUAL_SERVICE" == "all" || "$MANUAL_SERVICE" == "gateways" ) ) ]]; then
-            SERVICES=("map-gateway" "notification-gateway" "payment-gateway" "storage-gateway" "gateway-whatsapp" "gateway-scheduler" "gateway-export" "gateway-olt" "gateway-audit" "gateway-task" "poller" "gateway-ai" "observability-gateway" "gateway-auth" "gateway-radius")
+            SERVICES=("map-gateway" "notification-gateway" "payment-gateway" "storage-gateway" "gateway-whatsapp" "gateway-scheduler" "gateway-export" "gateway-olt" "gateway-audit" "gateway-task" "poller" "gateway-ai" "observability-gateway" "gateway-auth" "gateway-radius" "gateway-iot")
           else
             if [[ "${{ steps.filter.outputs.map-gateway }}" == "true" ]]; then SERVICES+=("map-gateway"); fi
             if [[ "${{ steps.filter.outputs.notification-gateway }}" == "true" ]]; then SERVICES+=("notification-gateway"); fi
@@ -154,6 +157,7 @@ jobs:
             if [[ "${{ steps.filter.outputs.observability-gateway }}" == "true" ]]; then SERVICES+=("observability-gateway"); fi
             if [[ "${{ steps.filter.outputs.gateway-auth }}" == "true" ]]; then SERVICES+=("gateway-auth"); fi
             if [[ "${{ steps.filter.outputs.gateway-radius }}" == "true" ]]; then SERVICES+=("gateway-radius"); fi
+            if [[ "${{ steps.filter.outputs.gateway-iot }}" == "true" ]]; then SERVICES+=("gateway-iot"); fi
           fi
           
           # Build JSON manually
@@ -570,7 +574,7 @@ jobs:
             fi
 
             # [Step B: Wave 3 & 4 - Go & Python Gateways]
-            SERVICES_LIST="map-gateway notification-gateway payment-gateway storage-gateway gateway-whatsapp gateway-scheduler gateway-export gateway-olt gateway-audit gateway-task poller gateway-ai observability-gateway gateway-auth gateway-radius"
+            SERVICES_LIST="map-gateway notification-gateway payment-gateway storage-gateway gateway-whatsapp gateway-scheduler gateway-export gateway-olt gateway-audit gateway-task poller gateway-ai observability-gateway gateway-auth gateway-radius gateway-iot"
             for svc in $SERVICES_LIST; do
               CHANGED="false"
               if [ "$svc" == "map-gateway" ] && [ "${{ needs.changes.outputs.map-gateway }}" == "true" ]; then CHANGED="true"; fi
@@ -588,6 +592,7 @@ jobs:
               if [ "$svc" == "observability-gateway" ] && [ "${{ needs.changes.outputs.observability-gateway }}" == "true" ]; then CHANGED="true"; fi
               if [ "$svc" == "gateway-auth" ] && [ "${{ needs.changes.outputs.gateway-auth }}" == "true" ]; then CHANGED="true"; fi
               if [ "$svc" == "gateway-radius" ] && [ "${{ needs.changes.outputs.gateway-radius }}" == "true" ]; then CHANGED="true"; fi
+              if [ "$svc" == "gateway-iot" ] && [ "${{ needs.changes.outputs.gateway-iot }}" == "true" ]; then CHANGED="true"; fi
 
               # If shared libraries changed, we build/deploy all gateways
               if [ "${{ needs.changes.outputs.shared }}" == "true" ]; then CHANGED="true"; fi
@@ -618,7 +623,7 @@ jobs:
             docker compose -f docker-compose.gateways.yml up -d --no-build \
               map-gateway notification-gateway payment-gateway storage-gateway \
               gateway-whatsapp gateway-scheduler gateway-export gateway-olt \
-              gateway-audit poller gateway-task observability-gateway gateway-auth gateway-radius 2>/dev/null || true
+              gateway-audit poller gateway-task observability-gateway gateway-auth gateway-radius gateway-iot 2>/dev/null || true
 
             echo "=== [3/3] Verifikasi Container Status ==="
             docker ps --filter "name=ftth-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

@@ -24,6 +24,7 @@ import {
   Box,
   Home,
   UtilityPole,
+  Zap,
 } from "lucide-react";
 import type { NavItem, SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
@@ -162,6 +163,16 @@ function getInfrastructureConfig(projectId: string): SecondarySidebarConfig {
             description: "Matriks splicing core optik & pelacak putus OTDR .SOR",
             shortcut: "S then S",
             requiredPermission: ["network.view", "network.osp.manage", "network.otdr.analyze", "inventory.view"],
+          },
+          {
+            id: "iot-telemetry",
+            title: "POP Power & ODC IoT",
+            translationKey: "nav.infra_iot_telemetry",
+            href: `/project/${projectId}/infrastructure/iot-telemetry`,
+            icon: Zap,
+            description: "Telemetri PLN/Rectifier 48V POP & sensor pintu/banjir ODC",
+            shortcut: "S then I",
+            requiredPermission: ["iot.view", "iot.manage", "network.view"],
           },
         ],
       },

@@ -1,4 +1,4 @@
-import { Receipt, SearchCheck, SlidersHorizontal, UserCheck, Users, Wallet, Wifi } from "lucide-react";
+import { BarChart3, Receipt, SearchCheck, SlidersHorizontal, UserCheck, Users, Wallet, Wifi } from "lucide-react";
 import type { SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
 export const TENANT_BSS_SIDEBAR_CONFIG: SecondarySidebarConfig = {
@@ -82,6 +82,22 @@ export const TENANT_BSS_SIDEBAR_CONFIG: SecondarySidebarConfig = {
           description: "BYO Xendit/Midtrans/Tripay/Duitku, VAT & WhatsApp billing",
           shortcut: "S then C",
           requiredPermission: ["subscribers.billing.view", "billing.view"],
+        },
+      ],
+    },
+    {
+      title: "Executive Intelligence",
+      translationKey: "nav.bss_sec_intelligence",
+      items: [
+        {
+          id: "executive-analytics",
+          title: "Executive ISP Analytics",
+          translationKey: "nav.bss_executive_analytics",
+          href: "/analytics/executive",
+          icon: BarChart3,
+          description: "MRR, ARPU, collection ratio, churn, take-up rate & gross margin",
+          shortcut: "S then E",
+          requiredPermission: ["analytics.view", "report.view", "subscribers.billing.view"],
         },
       ],
     },
