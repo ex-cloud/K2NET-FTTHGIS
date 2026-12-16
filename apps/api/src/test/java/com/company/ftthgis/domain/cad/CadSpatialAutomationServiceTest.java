@@ -146,4 +146,27 @@ class CadSpatialAutomationServiceTest {
         assertTrue(res.getSegmentAMeters() > 90 && res.getSegmentBMeters() > 90);
         verify(fiberCableRepository).save(cable);
     }
+
+    @Test
+    void updateAssetGeometry_relocatesSameProjectPoleCleanly() {
+        UUID poleId = UUID.randomUUID();
+        NetworkPole pole = new NetworkPole();
+        pole.setId(poleId);
+        pole.setCode("POLE-01");
+        pole.setOrganization(org);
+        pole.setProject(project);
+
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(poleRepository.findById(poleId)).thenReturn(Optional.of(pole));
+        when(poleRepository.save(any(NetworkPole.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        RedlineGeometryResponse res = service.updateAssetGeometry(RedlineGeometryRequest.builder()
+                .projectId(projectId).assetType("POLE").assetId(poleId).lng(107.615).lat(-6.895).build());
+
+        assertEquals(poleId, res.getAssetId());
+        assertEquals("POLE-01", res.getCode());
+        assertNotNull(pole.getGeom());
+        assertEquals(107.615, pole.getGeom().getX(), 1e-6);
+        assertEquals(-6.895, pole.getGeom().getY(), 1e-6);
+    }
 }

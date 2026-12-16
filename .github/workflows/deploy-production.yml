@@ -281,8 +281,18 @@ jobs:
       - name: Run CI Security Gate & Unit Tests
         working-directory: apps/api
         run: |
-          mvn test -Dtest=ComprehensiveControllerSecurityCoverageTest -B
-          mvn clean test -B -Dspring.profiles.active=test
+          mvn_retry() {
+            for attempt in 1 2 3; do
+              if mvn "$@" -Daether.connector.http.connectionMaxTtl=60 -Dmaven.wagon.http.retryHandler.count=3; then
+                return 0
+              fi
+              echo "Maven attempt ${attempt} failed (possible Maven Central 429); retrying in 15s..."
+              sleep 15
+            done
+            return 1
+          }
+          mvn_retry test -Dtest=ComprehensiveControllerSecurityCoverageTest -B
+          mvn_retry clean test -B -Dspring.profiles.active=test
 
   validate-gateways:
     name: ✅ Validate Go Gateways & Python AI
