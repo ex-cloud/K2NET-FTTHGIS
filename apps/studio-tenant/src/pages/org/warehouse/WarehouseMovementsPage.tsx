@@ -2,10 +2,13 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   EnterpriseCommandCenterShell,
+  EnterpriseKpiGrid,
+  RichKpiCard,
   EnterpriseToolbar,
   DataTable,
   DataTableColumnHeader,
   Badge,
+  Button,
   Select,
   SelectContent,
   SelectItem,
@@ -13,7 +16,8 @@ import {
   SelectValue,
   type ColumnDef,
 } from "@k2net/ui";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, ArrowDownLeft, ArrowUpRight, Cpu, Download } from "lucide-react";
+import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
 
@@ -36,6 +40,11 @@ const MOVEMENT_TYPES = [
   "ALL", "STOCK_IN", "STOCK_OUT", "ONT_INBOUND", "ASSIGN_TECH", "INSTALL_SUBSCRIBER", "RETURN_WAREHOUSE", "RMA", "RETIRE",
 ] as const;
 
+function escapeCsvCell(value: unknown): string {
+  const s = value == null ? "" : String(value);
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
 export function WarehouseMovementsPage() {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -56,12 +65,48 @@ export function WarehouseMovementsPage() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return raw;
     return raw.filter((m) =>
-      [m.movementType, m.referenceCode || "", m.itemSku || "", m.ontSerialNumber || "", m.actorName || "", m.notes || ""]
+      [m.movementType, m.referenceCode || "", m.itemSku || "", m.itemName || "", m.ontSerialNumber || "", m.actorName || "", m.notes || ""]
         .join(" ")
         .toLowerCase()
         .includes(q)
     );
   }, [movPage, searchQuery]);
+
+  const metrics = React.useMemo(() => {
+    let stockInUnits = 0;
+    let stockOutUnits = 0;
+    let ontEvents = 0;
+    for (const r of rows) {
+      if (r.quantityDelta > 0) stockInUnits += r.quantityDelta;
+      if (r.quantityDelta < 0) stockOutUnits += Math.abs(r.quantityDelta);
+      if (r.ontSerialNumber || r.toStatus) ontEvents += 1;
+    }
+    return { total: rows.length, stockInUnits, stockOutUnits, ontEvents };
+  }, [rows]);
+
+  const handleExportCsv = () => {
+    const headers = [
+      "Timestamp", "MovementType", "ReferenceCode", "MaterialSKU", "MaterialName",
+      "ONTSerialNumber", "QtyDelta", "FromStatus", "ToStatus", "Actor", "Notes",
+    ];
+    const lines = [
+      headers.join(","),
+      ...rows.map((r) =>
+        [
+          r.createdAt, r.movementType, r.referenceCode || "", r.itemSku || "", r.itemName || "",
+          r.ontSerialNumber || "", r.quantityDelta, r.fromStatus || "", r.toStatus || "", r.actorName || "", r.notes || "",
+        ].map(escapeCsvCell).join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `k2net-stock-movements-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(t("inventory.wh_mov_toast_exported"));
+  };
 
   const columns = React.useMemo<ColumnDef<StockMovementRecord>[]>(() => [
     {
@@ -85,6 +130,14 @@ export function WarehouseMovementsPage() {
           {row.original.itemSku && (
             <div className="text-[11px] font-mono text-muted-foreground">
               {row.original.itemSku}{row.original.itemName ? ` — ${row.original.itemName}` : ""}
+            </div>
+          )}
+          {!row.original.ontSerialNumber && !row.original.itemSku && (
+            <div className="space-y-0.5">
+              <Badge variant="secondary" className="text-[10px] font-medium">{t("inventory.wh_mov_archived_sku")}</Badge>
+              {row.original.referenceCode && (
+                <div className="text-[11px] font-mono text-muted-foreground">{row.original.referenceCode}</div>
+              )}
             </div>
           )}
         </div>
@@ -127,7 +180,18 @@ export function WarehouseMovementsPage() {
       title={t("inventory.wh_mov_title")}
       description={t("inventory.wh_mov_subtitle")}
       compactView={compactView}
-      metaChips={[{ label: t("inventory.wh_mov_col_type"), count: rows.length }]}
+      metaChips={[
+        { label: t("inventory.wh_mov_kpi_total"), count: metrics.total },
+        { label: t("inventory.wh_mov_kpi_ont"), count: metrics.ontEvents, variant: "muted" },
+      ]}
+      kpiGrid={
+        <EnterpriseKpiGrid columns={4}>
+          <RichKpiCard title={t("inventory.wh_mov_kpi_total")} value={String(metrics.total)} description={t("inventory.wh_mov_kpi_total_sub")} icon={<ArrowLeftRight className="size-4" />} />
+          <RichKpiCard title={t("inventory.wh_mov_kpi_in")} value={`+${metrics.stockInUnits}`} description={t("inventory.wh_mov_kpi_in_sub")} icon={<ArrowDownLeft className="size-4" />} />
+          <RichKpiCard title={t("inventory.wh_mov_kpi_out")} value={`-${metrics.stockOutUnits}`} description={t("inventory.wh_mov_kpi_out_sub")} icon={<ArrowUpRight className="size-4" />} />
+          <RichKpiCard title={t("inventory.wh_mov_kpi_ont")} value={String(metrics.ontEvents)} description={t("inventory.wh_mov_kpi_ont_sub")} icon={<Cpu className="size-4" />} />
+        </EnterpriseKpiGrid>
+      }
       toolbar={
         <EnterpriseToolbar
           searchValue={searchQuery}
@@ -144,6 +208,12 @@ export function WarehouseMovementsPage() {
                 {MOVEMENT_TYPES.map((tp) => <SelectItem key={tp} value={tp} className="text-xs font-mono">{tp}</SelectItem>)}
               </SelectContent>
             </Select>
+          }
+          primaryAction={
+            <Button size="sm" variant="outline" disabled={rows.length === 0} onClick={handleExportCsv} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+              <Download className="size-3.5" />
+              {t("inventory.wh_mov_btn_export_csv")}
+            </Button>
           }
         />
       }

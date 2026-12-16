@@ -259,4 +259,36 @@ class Fase6OutageSlaAndWarehouseTest {
                         .sku("CAB-1C").name("Drop Cable 1C").build()));
         assertEquals(HttpStatus.PAYMENT_REQUIRED, ex.getStatusCode());
     }
+
+    @Test
+    @DisplayName("✅ Updating ONT metadata updates MAC/warranty and syncs renamed S/N onto live installed contract")
+    void updateOntAsset_updatesMetadataAndSyncsInstalledContract() {
+        when(packageSubscriptionService.hasActiveFeature(orgId, WarehouseService.WAREHOUSE_FEATURE_KEY)).thenReturn(true);
+        SubscriberSubscription sub = SubscriberSubscription.builder()
+                .id(UUID.randomUUID()).organization(org).project(project).contractNumber("CTR-02")
+                .ontSerialNumber("HWTC11112222").status("ACTIVE").build();
+        CpeOntAsset ont = CpeOntAsset.builder()
+                .id(UUID.randomUUID()).organization(org).serialNumber("HWTC11112222")
+                .vendor("HUAWEI").model("HG8245H5").status("INSTALLED_SUBSCRIBER").subscription(sub).build();
+
+        when(ontAssetRepository.findByIdAndOrganizationId(ont.getId(), orgId)).thenReturn(Optional.of(ont));
+        when(ontAssetRepository.existsByOrganizationIdAndSerialNumberIgnoreCase(orgId, "HWTC33334444")).thenReturn(false);
+        when(ontAssetRepository.save(any(CpeOntAsset.class))).thenAnswer(i -> i.getArgument(0));
+        when(subscriptionRepository.save(any(SubscriberSubscription.class))).thenAnswer(i -> i.getArgument(0));
+
+        CpeOntAssetDto updated = warehouseService.updateOntAsset(ont.getId(), CpeOntAssetDto.builder()
+                .serialNumber("hwtc33334444")
+                .macAddress("aa:bb:cc:dd:ee:ff")
+                .vendor("HUAWEI")
+                .model("HG8245H5-V2")
+                .warehouseLocation("Rak B2")
+                .notes("Updated warranty & MAC")
+                .build());
+
+        assertEquals("HWTC33334444", updated.getSerialNumber());
+        assertEquals("AA:BB:CC:DD:EE:FF", updated.getMacAddress());
+        assertEquals("HG8245H5-V2", updated.getModel());
+        assertEquals("HWTC33334444", sub.getOntSerialNumber());
+        verify(subscriptionRepository, times(1)).save(sub);
+    }
 }

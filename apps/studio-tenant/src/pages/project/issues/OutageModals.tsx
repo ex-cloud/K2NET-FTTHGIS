@@ -13,14 +13,14 @@ import {
   Textarea,
   Checkbox,
   Badge,
-  DatePicker,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { AlertTriangle, Loader2, Radio, Send } from "lucide-react";
+import { Loader2, Radio, Send } from "lucide-react";
+import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
 
@@ -70,8 +70,10 @@ export interface OutageRecord {
   status: string;
   affectedCustomersCount: number;
   affectedCorporateCount: number;
+  affectedCustomerIds?: string[];
   waBroadcastStatus: string;
   waBroadcastCount: number;
+  waBroadcastAt?: string | null;
   linkedTaskId?: string | null;
   startedAt: string;
   resolvedAt?: string | null;
@@ -158,6 +160,8 @@ export function OutageFormModal({
         body: JSON.stringify({ projectId, rootAssetType: assetType, rootAssetId: assetId }),
       });
       setSimResult(res);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("inventory.outage_sim_error"));
     } finally {
       setSimLoading(false);
     }
@@ -381,182 +385,7 @@ export function ConfirmWaBlastDialog({
           <Button type="button" size="sm" variant="outline" onClick={onClose} className="h-7 px-2.5 text-xs font-medium">{t("common.cancel")}</Button>
           <Button type="button" size="sm" disabled={isSubmitting} onClick={() => outage && onConfirm(outage.id)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
             {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
-            {t("inventory.outage_btn_wa_blast")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function MaintenanceFormModal({
-  open,
-  onOpenChange,
-  projectId,
-  isSubmitting,
-  onSubmit,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  projectId: string;
-  isSubmitting: boolean;
-  onSubmit: (payload: {
-    projectId: string;
-    targetAssetType: string;
-    targetAssetId?: string;
-    targetAssetCode: string;
-    title: string;
-    description: string;
-    scheduledStart: string;
-    scheduledEnd: string;
-    notifySubscribers: boolean;
-  }) => void;
-}) {
-  const { t } = useTranslation();
-  const [assetType, setAssetType] = React.useState("OLT");
-  const [assetId, setAssetId] = React.useState("");
-  const [title, setTitle] = React.useState("");
-  const [description, setDescription] = React.useState("");
-  const [startDate, setStartDate] = React.useState(() => new Date().toISOString().slice(0, 10));
-  const [startTime, setStartTime] = React.useState("01:00");
-  const [endDate, setEndDate] = React.useState(() => new Date().toISOString().slice(0, 10));
-  const [endTime, setEndTime] = React.useState("04:00");
-  const [notifySubscribers, setNotifySubscribers] = React.useState(true);
-
-  const { data: candidates = [] } = useQuery<OutageAssetOption[]>({
-    queryKey: ["maint-asset-candidates", projectId, assetType],
-    enabled: open && Boolean(projectId),
-    queryFn: () =>
-      apiClient<OutageAssetOption[]>(
-        `/api/v1/network/outages/assets?projectId=${encodeURIComponent(projectId)}&assetType=${encodeURIComponent(assetType)}`
-      ),
-    staleTime: 15 * 1000,
-  });
-
-  React.useEffect(() => {
-    if (!open) return;
-    if (candidates.length > 0 && !candidates.some((c) => c.id === assetId)) {
-      setAssetId(candidates[0].id);
-    }
-  }, [open, candidates, assetId]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !startDate || !endDate) return;
-    const chosen = candidates.find((c) => c.id === assetId);
-    onSubmit({
-      projectId,
-      targetAssetType: assetType,
-      targetAssetId: chosen?.id,
-      targetAssetCode: chosen?.code || assetType,
-      title: title.trim(),
-      description: description.trim(),
-      scheduledStart: `${startDate}T${startTime}:00`,
-      scheduledEnd: `${endDate}T${endTime}:00`,
-      notifySubscribers,
-    });
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg border-border bg-card">
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">{t("inventory.outage_btn_schedule_maint")}</DialogTitle>
-            <DialogDescription className="text-xs">{t("inventory.outage_kpi_maint_sub")}</DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.outage_field_asset_type")}</Label>
-              <Select value={assetType} onValueChange={(v) => { setAssetType(v); setAssetId(""); }}>
-                <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {ASSET_TYPES.map((tp) => <SelectItem key={tp} value={tp} className="text-xs font-mono">{tp}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.outage_field_asset")}</Label>
-              <Select value={assetId} onValueChange={setAssetId}>
-                <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue className="truncate" placeholder="—" /></SelectTrigger>
-                <SelectContent>
-                  {candidates.map((c) => <SelectItem key={c.id} value={c.id} className="text-xs font-mono">{c.code}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">{t("inventory.outage_field_title")}</Label>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} className="h-8 text-xs" required />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.maint_field_start_date")}</Label>
-              <DatePicker value={startDate} onChange={setStartDate} />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.maint_field_start_time")}</Label>
-              <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="h-8 text-xs font-mono" required />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.maint_field_end_date")}</Label>
-              <DatePicker value={endDate} onChange={setEndDate} />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.maint_field_end_time")}</Label>
-              <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="h-8 text-xs font-mono" required />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">{t("inventory.outage_field_desc")}</Label>
-            <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="text-xs" />
-          </div>
-          <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-            <Checkbox checked={notifySubscribers} onCheckedChange={(v) => setNotifySubscribers(Boolean(v))} />
-            <span>{t("inventory.outage_btn_wa_blast")}</span>
-          </label>
-          <DialogFooter className="gap-2 pt-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)} className="h-7 px-2.5 text-xs font-medium">{t("common.cancel")}</Button>
-            <Button type="submit" size="sm" disabled={isSubmitting || !title.trim()} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-              {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
-              {t("common.save")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function DeleteMaintenanceDialog({
-  item,
-  onClose,
-  isSubmitting,
-  onConfirm,
-}: {
-  item: PlannedMaintenanceRecord | null;
-  onClose: () => void;
-  isSubmitting: boolean;
-  onConfirm: (id: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Dialog open={Boolean(item)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md border-border bg-card">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-            <AlertTriangle className="size-4 text-destructive" />
-            {t("inventory.maint_delete_title")}
-          </DialogTitle>
-          <DialogDescription className="text-xs">
-            {t("inventory.maint_delete_desc", { title: item?.title || "" })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="gap-2 pt-2">
-          <Button type="button" size="sm" variant="outline" onClick={onClose} className="h-7 px-2.5 text-xs font-medium">{t("common.cancel")}</Button>
-          <Button type="button" size="sm" variant="destructive" disabled={isSubmitting} onClick={() => item && onConfirm(item.id)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-            {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
-            {t("common.delete")}
+            {outage?.status === "RESOLVED" ? t("inventory.outage_btn_wa_recovery") : t("inventory.outage_btn_wa_blast")}
           </Button>
         </DialogFooter>
       </DialogContent>

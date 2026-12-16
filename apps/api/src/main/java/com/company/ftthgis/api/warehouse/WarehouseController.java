@@ -88,6 +88,12 @@ public class WarehouseController {
         return ResponseEntity.status(HttpStatus.CREATED).body(warehouseService.registerOntAsset(dto));
     }
 
+    @PutMapping("/onts/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('warehouse.manage') or @tenantSecurity.hasEffectivePermission('inventory.edit')")
+    public ResponseEntity<CpeOntAssetDto> updateOnt(@PathVariable UUID id, @RequestBody CpeOntAssetDto dto) {
+        return ResponseEntity.ok(warehouseService.updateOntAsset(id, dto));
+    }
+
     @PostMapping("/onts/{id}/transition")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('warehouse.manage') or @tenantSecurity.hasEffectivePermission('inventory.edit')")
     public ResponseEntity<CpeOntAssetDto> transitionOnt(@PathVariable UUID id, @RequestBody OntTransitionRequest req) {

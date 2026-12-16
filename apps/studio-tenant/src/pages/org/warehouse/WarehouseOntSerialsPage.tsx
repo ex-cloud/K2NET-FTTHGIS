@@ -16,7 +16,7 @@ import {
   SelectValue,
   type ColumnDef,
 } from "@k2net/ui";
-import { Cpu, Package, Wrench, UserCheck, Plus, ArrowLeftRight, Trash2 } from "lucide-react";
+import { Cpu, Package, Wrench, UserCheck, Plus, ArrowLeftRight, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
@@ -32,17 +32,31 @@ import {
 
 const STATUS_FILTERS = ["ALL", "IN_WAREHOUSE", "ASSIGNED_TECH", "INSTALLED_SUBSCRIBER", "RMA", "RETIRED"] as const;
 
+function getWarrantyBadgeState(warrantyUntil?: string | null): "expired" | "expiring" | "active" | null {
+  if (!warrantyUntil) return null;
+  const endTs = Date.parse(`${warrantyUntil}T23:59:59`);
+  if (Number.isNaN(endTs)) return null;
+  const diffDays = (endTs - Date.now()) / (1000 * 60 * 60 * 24);
+  if (diffDays < 0) return "expired";
+  if (diffDays <= 30) return "expiring";
+  return "active";
+}
+
 export function WarehouseOntSerialsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
   const canManage = canAccess("warehouse.manage") || canAccess("inventory.edit");
 
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const [searchQuery, setSearchQuery] = React.useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("sku") || "";
+  });
   const [statusFilter, setStatusFilter] = React.useState("ALL");
   const [compactView, setCompactView] = React.useState(false);
 
   const [registerOpen, setRegisterOpen] = React.useState(false);
+  const [editingOnt, setEditingOnt] = React.useState<CpeOntAssetRecord | null>(null);
   const [transitionTarget, setTransitionTarget] = React.useState<CpeOntAssetRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CpeOntAssetRecord | null>(null);
 
@@ -83,7 +97,7 @@ export function WarehouseOntSerialsPage() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return raw;
     return raw.filter((o) =>
-      [o.serialNumber, o.macAddress || "", o.vendor, o.model, o.customerName || "", o.assignedTechnician || "", o.status]
+      [o.serialNumber, o.macAddress || "", o.itemSku || "", o.vendor, o.model, o.customerName || "", o.assignedTechnician || "", o.status]
         .join(" ")
         .toLowerCase()
         .includes(q)
@@ -99,10 +113,13 @@ export function WarehouseOntSerialsPage() {
 
   const registerMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
-      apiClient<CpeOntAssetRecord>("/api/v1/warehouse/onts", { method: "POST", body: JSON.stringify(payload) }),
+      editingOnt
+        ? apiClient<CpeOntAssetRecord>(`/api/v1/warehouse/onts/${editingOnt.id}`, { method: "PUT", body: JSON.stringify(payload) })
+        : apiClient<CpeOntAssetRecord>("/api/v1/warehouse/onts", { method: "POST", body: JSON.stringify(payload) }),
     onSuccess: () => {
-      toast.success(t("inventory.wh_toast_ont_created"));
+      toast.success(editingOnt ? t("inventory.wh_toast_ont_updated") : t("inventory.wh_toast_ont_created"));
       setRegisterOpen(false);
+      setEditingOnt(null);
       invalidateAll();
     },
     onError: (err: Error) => toast.error(err.message),
@@ -159,11 +176,18 @@ export function WarehouseOntSerialsPage() {
             <>
               <div className="font-medium text-foreground">{row.original.customerName}</div>
               <div className="text-[11px] font-mono text-muted-foreground">{row.original.contractNumber}</div>
+              {row.original.assignedTechnician && (
+                <div className="text-[10px] text-muted-foreground mt-0.5">
+                  {t("inventory.wh_custody_installer", { name: row.original.assignedTechnician })}
+                </div>
+              )}
             </>
           ) : row.original.assignedTechnician ? (
-            <div className="text-muted-foreground">{row.original.assignedTechnician}</div>
+            <div className="text-muted-foreground">
+              {t("inventory.wh_custody_installer", { name: row.original.assignedTechnician })}
+            </div>
           ) : (
-            <div className="text-muted-foreground">{row.original.warehouseLocation || "—"}</div>
+            <div className="text-muted-foreground">{row.original.warehouseLocation || t("inventory.wh_location_unassigned")}</div>
           )}
         </div>
       ),
@@ -171,11 +195,28 @@ export function WarehouseOntSerialsPage() {
     {
       accessorKey: "warrantyUntil",
       header: t("inventory.wh_col_warranty"),
-      cell: ({ row }) => (
-        <div className="text-[11px] font-mono text-muted-foreground">
-          {row.original.purchaseDate || "—"} → {row.original.warrantyUntil || "—"}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const wState = getWarrantyBadgeState(row.original.warrantyUntil);
+        return (
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-mono text-muted-foreground">
+              {row.original.purchaseDate || "—"} → {row.original.warrantyUntil || "—"}
+            </div>
+            {wState && (
+              <Badge
+                variant={wState === "expired" ? "destructive" : wState === "expiring" ? "secondary" : "outline"}
+                className="text-[10px] font-medium font-mono"
+              >
+                {wState === "expired"
+                  ? t("inventory.wh_warranty_expired")
+                  : wState === "expiring"
+                    ? t("inventory.wh_warranty_expiring")
+                    : t("inventory.wh_warranty_active")}
+              </Badge>
+            )}
+          </div>
+        );
+      },
     },
     {
       accessorKey: "status",
@@ -199,6 +240,15 @@ export function WarehouseOntSerialsPage() {
               <Button size="xs" variant="outline" onClick={() => setTransitionTarget(row.original)} className="h-6 px-2 text-[11px] gap-1">
                 <ArrowLeftRight className="size-3" />
                 {t("inventory.wh_btn_transition")}
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => { setEditingOnt(row.original); setRegisterOpen(true); }}
+                title={t("inventory.wh_btn_edit_ont")}
+                className="h-6 px-2"
+              >
+                <Pencil className="size-3" />
               </Button>
               <Button size="xs" variant="ghost" onClick={() => setDeleteTarget(row.original)} className="h-6 px-2 text-destructive hover:text-destructive">
                 <Trash2 className="size-3" />
@@ -253,7 +303,7 @@ export function WarehouseOntSerialsPage() {
             }
             primaryAction={
               canManage ? (
-                <Button size="sm" onClick={() => setRegisterOpen(true)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+                <Button size="sm" onClick={() => { setEditingOnt(null); setRegisterOpen(true); }} className="h-7 px-2.5 text-xs font-medium gap-1.5">
                   <Plus className="size-3.5" />
                   {t("inventory.wh_btn_register_ont")}
                 </Button>
@@ -267,7 +317,8 @@ export function WarehouseOntSerialsPage() {
 
       <RegisterOntModal
         open={registerOpen}
-        onOpenChange={setRegisterOpen}
+        onOpenChange={(o) => { setRegisterOpen(o); if (!o) setEditingOnt(null); }}
+        editing={editingOnt}
         skuItems={itemsPage?.content || []}
         isSubmitting={registerMutation.isPending}
         onSubmit={(payload) => registerMutation.mutate(payload)}

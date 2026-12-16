@@ -332,6 +332,75 @@ public class WarehouseService {
         return toOntDto(saved);
     }
 
+    @AuditRequired(action = "CPE_ONT_UPDATED", resourceType = "CPE_ONT_ASSET", logGroup = "INVENTORY", scope = "ORGANIZATION", category = "INFRASTRUCTURE")
+    public CpeOntAssetDto updateOntAsset(UUID id, CpeOntAssetDto dto) {
+        UUID orgId = requireOrgId();
+        assertWarehouseEntitlement(orgId);
+        CpeOntAsset asset = ontAssetRepository.findByIdAndOrganizationId(id, orgId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ONT asset not found."));
+
+        if (dto == null) {
+            throw new IllegalArgumentException("ONT update payload is required.");
+        }
+
+        if (StringUtils.hasText(dto.getSerialNumber())) {
+            String nextSn = dto.getSerialNumber().trim().toUpperCase(Locale.ROOT);
+            if (!nextSn.equalsIgnoreCase(asset.getSerialNumber())) {
+                if (ontAssetRepository.existsByOrganizationIdAndSerialNumberIgnoreCase(orgId, nextSn)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "ONT Serial Number '" + nextSn + "' is already registered in this organization.");
+                }
+                String oldSn = asset.getSerialNumber();
+                asset.setSerialNumber(nextSn);
+                if (asset.getSubscription() != null && oldSn.equalsIgnoreCase(asset.getSubscription().getOntSerialNumber())) {
+                    SubscriberSubscription sub = asset.getSubscription();
+                    sub.setOntSerialNumber(nextSn);
+                    subscriptionRepository.save(sub);
+                }
+            }
+        }
+
+        if (StringUtils.hasText(dto.getVendor())) {
+            asset.setVendor(dto.getVendor().trim().toUpperCase(Locale.ROOT));
+        }
+        if (StringUtils.hasText(dto.getModel())) {
+            asset.setModel(dto.getModel().trim());
+        }
+        asset.setMacAddress(StringUtils.hasText(dto.getMacAddress()) ? dto.getMacAddress().trim().toUpperCase(Locale.ROOT) : null);
+        asset.setWarehouseLocation(StringUtils.hasText(dto.getWarehouseLocation()) ? dto.getWarehouseLocation().trim() : null);
+        asset.setPurchaseDate(dto.getPurchaseDate());
+        asset.setWarrantyUntil(dto.getWarrantyUntil());
+        asset.setNotes(StringUtils.hasText(dto.getNotes()) ? dto.getNotes().trim() : null);
+
+        if (dto.getProjectId() != null) {
+            asset.setProject(resolveOptionalProject(orgId, dto.getProjectId()));
+        }
+
+        // Safely update linked SKU while keeping IN_WAREHOUSE stock totals accurate
+        UUID prevItemId = asset.getItem() != null ? asset.getItem().getId() : null;
+        UUID nextItemId = dto.getItemId();
+        if (!Objects.equals(prevItemId, nextItemId)) {
+            WarehouseItem prevItem = asset.getItem();
+            WarehouseItem nextItem = nextItemId != null
+                    ? itemRepository.findByIdAndOrganizationId(nextItemId, orgId)
+                            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Warehouse SKU item not found."))
+                    : null;
+            if ("IN_WAREHOUSE".equalsIgnoreCase(asset.getStatus())) {
+                if (prevItem != null) {
+                    prevItem.setQuantityOnHand(Math.max(0, (prevItem.getQuantityOnHand() != null ? prevItem.getQuantityOnHand() : 0) - 1));
+                    itemRepository.save(prevItem);
+                }
+                if (nextItem != null) {
+                    nextItem.setQuantityOnHand((nextItem.getQuantityOnHand() != null ? nextItem.getQuantityOnHand() : 0) + 1);
+                    itemRepository.save(nextItem);
+                }
+            }
+            asset.setItem(nextItem);
+        }
+
+        return toOntDto(ontAssetRepository.save(asset));
+    }
+
     @AuditRequired(action = "CPE_ONT_LIFECYCLE_TRANSITION", resourceType = "CPE_ONT_ASSET", logGroup = "INVENTORY", scope = "ORGANIZATION", category = "INFRASTRUCTURE")
     public CpeOntAssetDto transitionOntLifecycle(
             UUID ontId,

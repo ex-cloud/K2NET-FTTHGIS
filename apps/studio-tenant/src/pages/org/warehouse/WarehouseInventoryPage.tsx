@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   EnterpriseCommandCenterShell,
@@ -44,6 +45,7 @@ function formatIdr(amount: number): string {
 }
 
 export function WarehouseInventoryPage() {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
@@ -141,9 +143,9 @@ export function WarehouseInventoryPage() {
       cell: ({ row }) => (
         <div>
           <Badge variant="outline" className="text-[10px] font-medium font-mono">{row.original.category}</Badge>
-          {row.original.warehouseLocation && (
-            <div className="text-[11px] text-muted-foreground mt-0.5">{row.original.warehouseLocation}</div>
-          )}
+          <div className="text-[11px] text-muted-foreground mt-0.5">
+            {row.original.warehouseLocation || row.original.projectName || t("inventory.wh_location_unassigned")}
+          </div>
         </div>
       ),
     },
@@ -175,6 +177,17 @@ export function WarehouseInventoryPage() {
       header: () => <div className="text-right">{t("common.actions")}</div>,
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1">
+          {row.original.category === "ONT_CPE" && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => void navigate({ to: "/warehouse/ont-serials", search: { sku: row.original.sku } as never })}
+              className="h-6 px-2 text-[11px] gap-1"
+            >
+              <Cpu className="size-3" />
+              {t("inventory.wh_btn_view_serials")}
+            </Button>
+          )}
           {canManage && (
             <>
               <Button size="xs" variant="outline" onClick={() => setAdjustTarget(row.original)} className="h-6 px-2 text-[11px] gap-1">
@@ -192,7 +205,7 @@ export function WarehouseInventoryPage() {
         </div>
       ),
     },
-  ], [t, canManage]);
+  ], [t, canManage, navigate]);
 
   return (
     <>

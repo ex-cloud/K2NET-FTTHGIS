@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   EnterpriseCommandCenterShell,
@@ -7,24 +7,10 @@ import {
   RichKpiCard,
   EnterpriseToolbar,
   DataTable,
-  DataTableColumnHeader,
-  Badge,
   Button,
   MonthPicker,
-  type ColumnDef,
 } from "@k2net/ui";
-import {
-  Radio,
-  AlertTriangle,
-  Users,
-  ShieldCheck,
-  CalendarClock,
-  Plus,
-  Send,
-  Ticket,
-  CheckCircle2,
-  Trash2,
-} from "lucide-react";
+import { Radio, AlertTriangle, Users, ShieldCheck, CalendarClock, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
@@ -33,27 +19,11 @@ import {
   OutageFormModal,
   ResolveOutageDialog,
   ConfirmWaBlastDialog,
-  MaintenanceFormModal,
-  DeleteMaintenanceDialog,
   type OutageRecord,
   type PlannedMaintenanceRecord,
 } from "./OutageModals";
-
-interface SlaItem {
-  subscriptionId: string;
-  customerId: string;
-  customerCode: string;
-  customerName: string;
-  contractNumber: string;
-  planName: string;
-  planType: string;
-  corporate: boolean;
-  slaTargetPercent: number;
-  downtimeMinutes: number;
-  outageCount: number;
-  achievedUptimePercent: number;
-  complianceStatus: "MEETING_SLA" | "BREACHED";
-}
+import { OutageDetailModal, MaintenanceFormModal, DeleteMaintenanceDialog } from "./OutageMaintenanceModals";
+import { buildOutageColumns, buildSlaColumns, buildMaintColumns, type SlaItem } from "./outage-columns";
 
 interface CorporateSlaSummary {
   projectId: string;
@@ -68,220 +38,9 @@ interface CorporateSlaSummary {
   items: SlaItem[];
 }
 
-type TranslateFn = ReturnType<typeof useTranslation>["t"];
-
-function buildOutageColumns(opts: {
-  t: TranslateFn;
-  canManage: boolean;
-  canBroadcast: boolean;
-  isCreatingTicket: boolean;
-  onCreateTicket: (id: string) => void;
-  onBroadcast: (o: OutageRecord) => void;
-  onResolve: (o: OutageRecord) => void;
-}): ColumnDef<OutageRecord>[] {
-  const { t, canManage, canBroadcast, isCreatingTicket, onCreateTicket, onBroadcast, onResolve } = opts;
-  return [
-    {
-      accessorKey: "title",
-      header: ({ column }) => <DataTableColumnHeader column={column} title={t("inventory.outage_col_incident")} />,
-      cell: ({ row }) => (
-        <div className="min-w-0">
-          <div className="text-xs font-medium text-foreground truncate">{row.original.title}</div>
-          <div className="text-[11px] font-mono text-muted-foreground">
-            {row.original.rootAssetType} · {row.original.rootAssetCode}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: "severity",
-      header: t("inventory.outage_col_severity"),
-      cell: ({ row }) => (
-        <Badge variant={row.original.severity === "CRITICAL" ? "destructive" : "secondary"} className="text-[10px] font-medium">
-          {row.original.severity}
-        </Badge>
-      ),
-    },
-    {
-      accessorKey: "affectedCustomersCount",
-      header: t("inventory.outage_col_impact"),
-      cell: ({ row }) => (
-        <div className="text-xs font-mono">
-          {row.original.affectedCustomersCount} ({row.original.affectedCorporateCount} Corp)
-        </div>
-      ),
-    },
-    {
-      accessorKey: "waBroadcastStatus",
-      header: t("inventory.outage_col_broadcast"),
-      cell: ({ row }) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" className="text-[10px] font-medium font-mono">
-            WA: {row.original.waBroadcastStatus}
-          </Badge>
-          {row.original.linkedTaskId && (
-            <Badge variant="secondary" className="text-[10px] font-medium font-mono">TICKET</Badge>
-          )}
-        </div>
-      ),
-    },
-    {
-      accessorKey: "durationMinutes",
-      header: t("inventory.outage_col_duration"),
-      cell: ({ row }) => (
-        <div className="text-xs font-mono text-muted-foreground">
-          {row.original.durationMinutes}m · {new Date(row.original.startedAt).toLocaleString()}
-        </div>
-      ),
-    },
-    {
-      accessorKey: "status",
-      header: t("inventory.outage_col_status"),
-      cell: ({ row }) => (
-        <Badge variant={row.original.status === "RESOLVED" ? "outline" : "destructive"} className="text-[10px] font-medium">
-          {row.original.status}
-        </Badge>
-      ),
-    },
-    {
-      id: "actions",
-      header: () => <div className="text-right">{t("common.actions")}</div>,
-      cell: ({ row }) => (
-        <div className="flex items-center justify-end gap-1">
-          {canManage && !row.original.linkedTaskId && (
-            <Button size="xs" variant="outline" disabled={isCreatingTicket} onClick={() => onCreateTicket(row.original.id)} className="h-6 px-2 text-[11px] gap-1">
-              <Ticket className="size-3" />
-              {t("inventory.outage_btn_mass_ticket")}
-            </Button>
-          )}
-          {canBroadcast && (
-            <Button size="xs" variant="outline" onClick={() => onBroadcast(row.original)} className="h-6 px-2 text-[11px] gap-1">
-              <Send className="size-3" />
-              {t("inventory.outage_btn_wa_blast")}
-            </Button>
-          )}
-          {canManage && row.original.status !== "RESOLVED" && (
-            <Button size="xs" variant="secondary" onClick={() => onResolve(row.original)} className="h-6 px-2 text-[11px] gap-1">
-              <CheckCircle2 className="size-3" />
-              {t("inventory.outage_btn_resolve")}
-            </Button>
-          )}
-        </div>
-      ),
-    },
-  ];
-}
-
-function buildSlaColumns(t: TranslateFn): ColumnDef<SlaItem>[] {
-  return [
-    {
-      accessorKey: "customerName",
-      header: ({ column }) => <DataTableColumnHeader column={column} title={t("inventory.sla_col_subscriber")} />,
-      cell: ({ row }) => (
-        <div>
-          <div className="text-xs font-medium text-foreground flex items-center gap-1.5">
-            <span>{row.original.customerName}</span>
-            {row.original.corporate && <Badge variant="secondary" className="text-[10px] font-medium">CORP</Badge>}
-          </div>
-          <div className="text-[11px] font-mono text-muted-foreground">
-            {row.original.customerCode} · {row.original.contractNumber}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: "planName",
-      header: t("inventory.sla_col_plan"),
-      cell: ({ row }) => (
-        <div className="text-xs">
-          <div>{row.original.planName}</div>
-          <div className="text-[11px] font-mono text-muted-foreground">
-            Target ≥ {Number(row.original.slaTargetPercent).toFixed(2)}%
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: "downtimeMinutes",
-      header: t("inventory.sla_col_downtime"),
-      cell: ({ row }) => (
-        <div className="text-xs font-mono">
-          {row.original.downtimeMinutes} min ({row.original.outageCount}×)
-        </div>
-      ),
-    },
-    {
-      accessorKey: "achievedUptimePercent",
-      header: t("inventory.sla_col_uptime"),
-      cell: ({ row }) => (
-        <div className="text-xs font-mono font-medium">
-          {Number(row.original.achievedUptimePercent).toFixed(3)}%
-        </div>
-      ),
-    },
-    {
-      accessorKey: "complianceStatus",
-      header: t("inventory.sla_col_compliance"),
-      cell: ({ row }) => (
-        <Badge variant={row.original.complianceStatus === "BREACHED" ? "destructive" : "outline"} className="text-[10px] font-medium">
-          {row.original.complianceStatus}
-        </Badge>
-      ),
-    },
-  ];
-}
-
-function buildMaintColumns(t: TranslateFn, canManage: boolean, onDelete: (m: PlannedMaintenanceRecord) => void): ColumnDef<PlannedMaintenanceRecord>[] {
-  return [
-    {
-      accessorKey: "title",
-      header: ({ column }) => <DataTableColumnHeader column={column} title={t("inventory.maint_col_window")} />,
-      cell: ({ row }) => (
-        <div>
-          <div className="text-xs font-medium text-foreground">{row.original.title}</div>
-          <div className="text-[11px] font-mono text-muted-foreground">
-            {row.original.targetAssetType} · {row.original.targetAssetCode}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: "scheduledStart",
-      header: t("inventory.maint_col_schedule"),
-      cell: ({ row }) => (
-        <div className="text-xs font-mono text-muted-foreground">
-          {new Date(row.original.scheduledStart).toLocaleString()} → {new Date(row.original.scheduledEnd).toLocaleString()}
-        </div>
-      ),
-    },
-    {
-      accessorKey: "estimatedAffectedCount",
-      header: t("inventory.maint_col_impact"),
-      cell: ({ row }) => <span className="text-xs font-mono">{row.original.estimatedAffectedCount}</span>,
-    },
-    {
-      accessorKey: "status",
-      header: t("inventory.outage_col_status"),
-      cell: ({ row }) => <Badge variant="outline" className="text-[10px] font-medium">{row.original.status}</Badge>,
-    },
-    {
-      id: "actions",
-      header: () => <div className="text-right">{t("common.actions")}</div>,
-      cell: ({ row }) => (
-        <div className="flex items-center justify-end gap-1">
-          {canManage && (
-            <Button size="xs" variant="ghost" onClick={() => onDelete(row.original)} className="h-6 px-2 text-destructive hover:text-destructive">
-              <Trash2 className="size-3" />
-            </Button>
-          )}
-        </div>
-      ),
-    },
-  ];
-}
-
 export function OutageRadarSlaPage() {
   const { projectId } = useParams({ strict: false }) as { projectId: string };
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
@@ -294,6 +53,7 @@ export function OutageRadarSlaPage() {
   const [slaPeriod, setSlaPeriod] = React.useState(() => new Date().toISOString().slice(0, 7));
 
   const [formMode, setFormMode] = React.useState<"simulate" | "declare" | null>(null);
+  const [detailTarget, setDetailTarget] = React.useState<OutageRecord | null>(null);
   const [resolveTarget, setResolveTarget] = React.useState<OutageRecord | null>(null);
   const [waTarget, setWaTarget] = React.useState<OutageRecord | null>(null);
   const [maintModalOpen, setMaintModalOpen] = React.useState(false);
@@ -396,6 +156,19 @@ export function OutageRadarSlaPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const updateMaintStatusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      apiClient<PlannedMaintenanceRecord>(`/api/v1/network/outages/maintenances/${id}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: () => {
+      toast.success(t("inventory.maint_toast_updated"));
+      void queryClient.invalidateQueries({ queryKey: ["project-maintenances", projectId] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   const deleteMaintMutation = useMutation({
     mutationFn: (id: string) =>
       apiClient<void>(`/api/v1/network/outages/maintenances/${id}`, { method: "DELETE" }),
@@ -435,6 +208,10 @@ export function OutageRadarSlaPage() {
     );
   }, [maintenances, searchQuery]);
 
+  const openTickets = React.useCallback(() => {
+    void navigate({ to: "/project/$projectId/issues/tickets", params: { projectId } });
+  }, [navigate, projectId]);
+
   const outageColumns = React.useMemo(
     () =>
       buildOutageColumns({
@@ -442,14 +219,26 @@ export function OutageRadarSlaPage() {
         canManage,
         canBroadcast,
         isCreatingTicket: ticketMutation.isPending,
+        onViewDetail: setDetailTarget,
+        onOpenTickets: openTickets,
         onCreateTicket: (id) => ticketMutation.mutate(id),
         onBroadcast: setWaTarget,
         onResolve: setResolveTarget,
       }),
-    [t, canManage, canBroadcast, ticketMutation]
+    [t, canManage, canBroadcast, ticketMutation, openTickets]
   );
   const slaColumns = React.useMemo(() => buildSlaColumns(t), [t]);
-  const maintColumns = React.useMemo(() => buildMaintColumns(t, canManage, setDeleteMaintTarget), [t, canManage]);
+  const maintColumns = React.useMemo(
+    () =>
+      buildMaintColumns({
+        t,
+        canManage,
+        isUpdating: updateMaintStatusMutation.isPending,
+        onUpdateStatus: (id, status) => updateMaintStatusMutation.mutate({ id, status }),
+        onDelete: setDeleteMaintTarget,
+      }),
+    [t, canManage, updateMaintStatusMutation]
+  );
 
   return (
     <>
@@ -547,6 +336,11 @@ export function OutageRadarSlaPage() {
         mode={formMode || "simulate"}
         isSubmitting={declareMutation.isPending}
         onDeclare={(payload) => declareMutation.mutate(payload)}
+      />
+      <OutageDetailModal
+        outage={detailTarget}
+        onClose={() => setDetailTarget(null)}
+        onOpenTickets={openTickets}
       />
       <ResolveOutageDialog
         outage={resolveTarget}

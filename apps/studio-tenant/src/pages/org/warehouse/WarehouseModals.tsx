@@ -313,12 +313,14 @@ export function DeleteWarehouseItemDialog({
 export function RegisterOntModal({
   open,
   onOpenChange,
+  editing,
   skuItems,
   isSubmitting,
   onSubmit,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  editing?: CpeOntAssetRecord | null;
   skuItems: WarehouseItemRecord[];
   isSubmitting: boolean;
   onSubmit: (payload: Record<string, unknown>) => void;
@@ -336,16 +338,28 @@ export function RegisterOntModal({
 
   React.useEffect(() => {
     if (!open) return;
-    setSerialNumber("");
-    setMacAddress("");
-    setVendor("HUAWEI");
-    setModel("");
-    setItemId("NONE");
-    setLocation("");
-    setPurchaseDate("");
-    setWarrantyUntil("");
-    setNotes("");
-  }, [open]);
+    if (editing) {
+      setSerialNumber(editing.serialNumber || "");
+      setMacAddress(editing.macAddress || "");
+      setVendor(editing.vendor || "HUAWEI");
+      setModel(editing.model || "");
+      setItemId(editing.itemId || "NONE");
+      setLocation(editing.warehouseLocation || "");
+      setPurchaseDate(editing.purchaseDate || "");
+      setWarrantyUntil(editing.warrantyUntil || "");
+      setNotes(editing.notes || "");
+    } else {
+      setSerialNumber("");
+      setMacAddress("");
+      setVendor("HUAWEI");
+      setModel("");
+      setItemId("NONE");
+      setLocation("");
+      setPurchaseDate("");
+      setWarrantyUntil("");
+      setNotes("");
+    }
+  }, [open, editing]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -368,7 +382,9 @@ export function RegisterOntModal({
       <DialogContent className="sm:max-w-lg border-border bg-card max-h-[90vh] overflow-y-auto">
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">{t("inventory.wh_btn_register_ont")}</DialogTitle>
+            <DialogTitle className="text-sm font-semibold">
+              {editing ? t("inventory.wh_btn_edit_ont") : t("inventory.wh_btn_register_ont")}
+            </DialogTitle>
             <DialogDescription className="text-xs">{t("inventory.wh_ont_subtitle")}</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
