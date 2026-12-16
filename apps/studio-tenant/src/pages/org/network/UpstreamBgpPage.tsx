@@ -81,8 +81,15 @@ export function UpstreamBgpPage() {
 
   const probeMutation = useMutation({
     mutationFn: (id: string) => apiClient<UpstreamBgpPeerRecord>(`/api/v1/network/upstream/peers/${id}/probe`, { method: "POST" }),
-    onSuccess: () => {
-      toast.success(t("inventory.bgp_toast_probed"));
+    onSuccess: (res) => {
+      if (res?.bgpState === "ESTABLISHED") {
+        toast.success(t("inventory.bgp_toast_probed_established", { name: res.providerName, latency: res.latencyMs ?? 0 }));
+      } else {
+        toast.warning(t("inventory.bgp_toast_probed_down", {
+          state: res?.bgpState || "DOWN",
+          reason: res?.lastErrorMessage || "SNMP unreachable",
+        }));
+      }
       invalidateAll();
     },
     onError: (err: Error) => toast.error(err.message),

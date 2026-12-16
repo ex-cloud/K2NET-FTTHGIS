@@ -18,7 +18,13 @@ import {
   SelectValue,
 } from "@k2net/ui";
 import { AlertTriangle, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
+
+function parseIdrDigits(raw: string): number {
+  const digits = raw.replace(/[^\d]/g, "");
+  return digits ? Number.parseInt(digits, 10) : 0;
+}
 
 export interface UpstreamBgpPeerRecord {
   id: string;
@@ -117,7 +123,10 @@ export function UpstreamBgpFormModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!providerName.trim() || !peerIp.trim()) return;
+    if (!providerName.trim() || !peerIp.trim()) {
+      toast.error(t("inventory.bgp_err_required"));
+      return;
+    }
     onSubmit({
       providerName: providerName.trim(),
       peerType,
@@ -129,12 +138,14 @@ export function UpstreamBgpFormModal({
       interfaceIndex: ifIndex ? Number.parseInt(ifIndex, 10) : null,
       committedCapacityMbps: Number.parseInt(committed, 10) || 1000,
       burstCapacityMbps: burst ? Number.parseInt(burst, 10) : null,
-      monthlyCostIdr: Number.parseFloat(monthlyCost) || 0,
+      monthlyCostIdr: parseIdrDigits(monthlyCost),
       slaTargetPercent: Number.parseFloat(slaTarget) || 99.9,
       contractEndDate: contractEnd || null,
       notes: notes.trim() || null,
     });
   };
+
+  const parsedCost = parseIdrDigits(monthlyCost);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -146,8 +157,8 @@ export function UpstreamBgpFormModal({
           </DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1 min-w-0">
-              <Label className="text-xs">{t("inventory.bgp_field_provider")}</Label>
-              <Input value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="Telkom Astinet / IIX" className="h-8 text-xs" required />
+              <Label className="text-xs">{t("inventory.bgp_field_provider")} <span className="text-destructive">*</span></Label>
+              <Input value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="e.g. Telkom Astinet / IIX" className="h-8 text-xs" required />
             </div>
             <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.bgp_field_type")}</Label>
@@ -161,22 +172,22 @@ export function UpstreamBgpFormModal({
           </div>
           <div className="grid grid-cols-3 gap-2.5">
             <div className="space-y-1">
-              <Label className="text-xs">{t("inventory.bgp_field_local_asn")}</Label>
+              <Label className="text-xs">{t("inventory.bgp_field_local_asn")} <span className="text-destructive">*</span></Label>
               <Input type="number" value={localAsn} onChange={(e) => setLocalAsn(e.target.value)} className="h-8 text-xs font-mono" required />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">{t("inventory.bgp_field_remote_asn")}</Label>
+              <Label className="text-xs">{t("inventory.bgp_field_remote_asn")} <span className="text-destructive">*</span></Label>
               <Input type="number" value={remoteAsn} onChange={(e) => setRemoteAsn(e.target.value)} className="h-8 text-xs font-mono" required />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">{t("inventory.bgp_field_peer_ip")}</Label>
-              <Input value={peerIp} onChange={(e) => setPeerIp(e.target.value)} placeholder="103.10.10.1" className="h-8 text-xs font-mono" required />
+              <Label className="text-xs">{t("inventory.bgp_field_peer_ip")} <span className="text-destructive">*</span></Label>
+              <Input value={peerIp} onChange={(e) => setPeerIp(e.target.value)} placeholder="e.g. 103.10.10.1" className="h-8 text-xs font-mono" required />
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2.5">
             <div className="space-y-1">
               <Label className="text-xs">{t("inventory.bgp_field_router_ip")}</Label>
-              <Input value={routerIp} onChange={(e) => setRouterIp(e.target.value)} placeholder="10.10.1.1" className="h-8 text-xs font-mono" />
+              <Input value={routerIp} onChange={(e) => setRouterIp(e.target.value)} placeholder="e.g. 10.10.1.1" className="h-8 text-xs font-mono" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t("inventory.iot_field_snmp_comm")}</Label>
@@ -189,7 +200,7 @@ export function UpstreamBgpFormModal({
           </div>
           <div className="grid grid-cols-3 gap-2.5">
             <div className="space-y-1">
-              <Label className="text-xs">{t("inventory.bgp_field_committed")}</Label>
+              <Label className="text-xs">{t("inventory.bgp_field_committed")} <span className="text-destructive">*</span></Label>
               <Input type="number" min={1} value={committed} onChange={(e) => setCommitted(e.target.value)} className="h-8 text-xs font-mono" required />
             </div>
             <div className="space-y-1">
@@ -204,7 +215,10 @@ export function UpstreamBgpFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.bgp_field_cost")}</Label>
-              <Input type="number" min={0} value={monthlyCost} onChange={(e) => setMonthlyCost(e.target.value)} className="h-8 text-xs font-mono" />
+              <Input type="text" inputMode="numeric" value={monthlyCost} onChange={(e) => setMonthlyCost(e.target.value)} placeholder="15000000" className="h-8 text-xs font-mono" />
+              <div className="text-[11px] font-mono text-muted-foreground">
+                {t("inventory.bgp_cost_preview", { amount: `IDR ${parsedCost.toLocaleString("en-US")}` })}
+              </div>
             </div>
             <div className="space-y-1 min-w-0">
               <Label className="text-xs">{t("inventory.bgp_field_contract_end")}</Label>
@@ -217,7 +231,7 @@ export function UpstreamBgpFormModal({
           </div>
           <DialogFooter className="gap-2 pt-2">
             <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)} className="h-7 px-2.5 text-xs font-medium">{t("common.cancel")}</Button>
-            <Button type="submit" size="sm" disabled={isSubmitting || !providerName.trim() || !peerIp.trim()} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+            <Button type="submit" size="sm" disabled={isSubmitting} className="h-7 px-2.5 text-xs font-medium gap-1.5">
               {isSubmitting && <Loader2 className="size-3.5 animate-spin" />}
               {t("common.save")}
             </Button>

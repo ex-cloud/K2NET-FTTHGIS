@@ -347,6 +347,26 @@ export function IotRecordReadingModal({
             <DialogTitle className="text-sm font-semibold">{t("inventory.iot_btn_push_reading")} — {device?.deviceCode}</DialogTitle>
             <DialogDescription className="text-xs">{device?.assetType} · {device?.assetCode}</DialogDescription>
           </DialogHeader>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => { setAcPower(true); setDcV("53.6"); setSoc("98"); setTemp("28.5"); setGenset(false); setDoorOpen(false); setFlood(false); }}
+              className="h-6 px-2 text-[11px] font-medium"
+            >
+              {t("inventory.iot_preset_normal")}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => { setAcPower(false); setDcV("44.2"); setSoc("35"); setTemp("47.5"); setGenset(true); setDoorOpen(true); setFlood(false); }}
+              className="h-6 px-2 text-[11px] font-medium text-destructive"
+            >
+              {t("inventory.iot_preset_alarm")}
+            </Button>
+          </div>
           <div className="grid grid-cols-3 gap-2.5">
             <div className="space-y-1">
               <Label className="text-xs">{t("inventory.iot_field_dc_v")}</Label>

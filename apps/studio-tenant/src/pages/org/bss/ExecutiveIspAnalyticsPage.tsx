@@ -292,7 +292,7 @@ export function ExecutiveIspAnalyticsPage() {
       description={t("inventory.exec_subtitle")}
       compactView={compactView}
       metaChips={[
-        { label: t("inventory.exec_kpi_mrr"), count: summary.activeSubscribers },
+        { label: t("inventory.exec_chip_active_subs"), count: summary.activeSubscribers },
         { label: t("inventory.exec_kpi_reliability"), count: summary.activeOutages + summary.activeIotAlarms, variant: "muted" },
       ]}
       kpiGrid={<ExecutiveKpiSection summary={summary} t={t} />}

@@ -852,5 +852,13 @@
   "exec_col_mrr": "Active MRR",
   "exec_col_health": "Outages & IoT Alarms",
   "exec_btn_export": "Export Executive CSV",
-  "exec_toast_exported": "Executive ISP analytics exported to CSV."
+  "exec_toast_exported": "Executive ISP analytics exported to CSV.",
+  "exec_chip_active_subs": "Active Subscribers",
+  "bgp_err_required": "Please complete required fields: Upstream Provider Name and BGP Peer IP.",
+  "bgp_cost_preview": "Formatted: {{amount}} / month",
+  "bgp_toast_probed_established": "BGP peer '{{name}}' is ESTABLISHED ({{latency}} ms).",
+  "bgp_toast_probed_down": "BGP probe returned {{state}}: {{reason}}",
+  "iot_preset_normal": "Preset: Normal (AC OK)",
+  "iot_preset_alarm": "Preset: Power Outage Alarm",
+  "acs_pick_warehouse_ont": "Pick synced Warehouse ONT..."
 }

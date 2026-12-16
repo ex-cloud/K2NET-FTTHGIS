@@ -61,6 +61,161 @@ interface OntOption {
   subscriptionId?: string | null;
 }
 
+type TranslateFn = ReturnType<typeof useTranslation>["t"];
+
+function buildAcsCommandColumns(t: TranslateFn): ColumnDef<AcsCommandLogRecord>[] {
+  return [
+    {
+      accessorKey: "ontSerialNumber",
+      header: ({ column }) => <DataTableColumnHeader column={column} title={t("inventory.acs_col_sn")} />,
+      cell: ({ row }) => (
+        <div>
+          <div className="text-xs font-mono font-medium text-foreground">{row.original.ontSerialNumber}</div>
+          <Badge variant="outline" className="text-[10px] font-medium font-mono mt-0.5">{row.original.commandType}</Badge>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "requestSummary",
+      header: t("inventory.acs_col_request"),
+      cell: ({ row }) => <div className="text-xs font-mono text-muted-foreground">{row.original.requestSummary || "—"}</div>,
+    },
+    {
+      accessorKey: "status",
+      header: t("inventory.acs_col_response"),
+      cell: ({ row }) => (
+        <div className="space-y-0.5 max-w-md">
+          <Badge
+            variant={row.original.status === "FAILED" ? "destructive" : row.original.status === "SUCCESS" || row.original.status === "QUEUED" ? "secondary" : "outline"}
+            className="text-[10px] font-medium font-mono"
+          >
+            {row.original.status}
+          </Badge>
+          {row.original.responseSummary && <div className="text-[11px] text-muted-foreground">{row.original.responseSummary}</div>}
+        </div>
+      ),
+    },
+    {
+      accessorKey: "createdAt",
+      header: t("inventory.acs_col_actor"),
+      cell: ({ row }) => (
+        <div className="text-xs font-mono">
+          <div className="text-foreground">{row.original.actorName || "—"}</div>
+          <div className="text-[11px] text-muted-foreground">{new Date(row.original.createdAt).toLocaleString()}</div>
+        </div>
+      ),
+    },
+  ];
+}
+
+function Tr069ConfigPanel({
+  t,
+  config,
+  canExecute,
+  acsProvider,
+  setAcsProvider,
+  nbiBaseUrl,
+  setNbiBaseUrl,
+  cwmpAcsUrl,
+  setCwmpAcsUrl,
+  apiKey,
+  setApiKey,
+  connUser,
+  setConnUser,
+  connPass,
+  setConnPass,
+  enabled,
+  setEnabled,
+  isTesting,
+  isSaving,
+  onTest,
+  onSave,
+}: {
+  t: TranslateFn;
+  config?: AcsConfigRecord;
+  canExecute: boolean;
+  acsProvider: string;
+  setAcsProvider: (v: string) => void;
+  nbiBaseUrl: string;
+  setNbiBaseUrl: (v: string) => void;
+  cwmpAcsUrl: string;
+  setCwmpAcsUrl: (v: string) => void;
+  apiKey: string;
+  setApiKey: (v: string) => void;
+  connUser: string;
+  setConnUser: (v: string) => void;
+  connPass: string;
+  setConnPass: (v: string) => void;
+  enabled: boolean;
+  setEnabled: (v: boolean) => void;
+  isTesting: boolean;
+  isSaving: boolean;
+  onTest: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="p-4 max-w-2xl">
+      <Card className="p-4 border-border bg-card space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Label className="text-xs">{t("inventory.acs_field_provider")}</Label>
+            <Select value={acsProvider} onValueChange={setAcsProvider}>
+              <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="GENIEACS" className="text-xs font-mono">GENIEACS</SelectItem>
+                <SelectItem value="GENERIC_CWMP" className="text-xs font-mono">GENERIC_CWMP</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">{t("inventory.acs_field_nbi_url")}</Label>
+            <Input value={nbiBaseUrl} onChange={(e) => setNbiBaseUrl(e.target.value)} placeholder="https://acs.isp.id:7557" className="h-8 text-xs font-mono" />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">{t("inventory.acs_field_cwmp_url")}</Label>
+          <Input value={cwmpAcsUrl} onChange={(e) => setCwmpAcsUrl(e.target.value)} placeholder="http://acs.isp.id:7547/" className="h-8 text-xs font-mono" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <Label className="text-xs">{t("inventory.acs_field_api_key")}</Label>
+            <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={config?.hasApiKey ? "•••••••• (saved)" : ""} className="h-8 text-xs font-mono" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">{t("inventory.acs_field_conn_user")}</Label>
+            <Input value={connUser} onChange={(e) => setConnUser(e.target.value)} className="h-8 text-xs font-mono" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">{t("inventory.acs_field_conn_pass")}</Label>
+            <Input type="password" value={connPass} onChange={(e) => setConnPass(e.target.value)} placeholder={config?.hasConnReqPassword ? "•••••••• (saved)" : ""} className="h-8 text-xs font-mono" />
+          </div>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+          <Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(Boolean(v))} />
+          <span>{t("inventory.acs_field_enabled")}</span>
+        </label>
+        {config?.lastTestMessage && (
+          <div className="rounded-md border border-border/70 bg-muted/20 p-2.5 text-xs font-mono text-muted-foreground">
+            [{config.lastTestStatus}] {config.lastTestMessage}
+          </div>
+        )}
+        {canExecute && (
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60">
+            <Button type="button" size="sm" variant="outline" disabled={isTesting || !nbiBaseUrl.trim()} onClick={onTest} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+              {isTesting && <Loader2 className="size-3.5 animate-spin" />}
+              {t("inventory.acs_btn_test_conn")}
+            </Button>
+            <Button type="button" size="sm" disabled={isSaving} onClick={onSave} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+              {isSaving && <Loader2 className="size-3.5 animate-spin" />}
+              {t("inventory.acs_btn_save_config")}
+            </Button>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 export function Tr069AcsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -148,7 +303,12 @@ export function Tr069AcsPage() {
   const testConnMutation = useMutation({
     mutationFn: () => apiClient<AcsConfigRecord>("/api/v1/network/tr069/config/test", { method: "POST" }),
     onSuccess: (res) => {
-      toast.info(`${t("inventory.acs_toast_tested")} (${res.lastTestStatus || "DONE"})`);
+      const st = (res.lastTestStatus || "").toUpperCase();
+      if (st === "OK" || st === "CONNECTED" || st === "ONLINE") {
+        toast.success(`${t("inventory.acs_toast_tested")} (${st})`);
+      } else {
+        toast.warning(`${t("inventory.acs_toast_tested")} (${st || "FAILED"})${res.lastTestMessage ? ` — ${res.lastTestMessage}` : ""}`);
+      }
       void queryClient.invalidateQueries({ queryKey: ["tr069-config"] });
     },
     onError: (err: Error) => toast.error(err.message),
@@ -176,48 +336,7 @@ export function Tr069AcsPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const columns = React.useMemo<ColumnDef<AcsCommandLogRecord>[]>(() => [
-    {
-      accessorKey: "ontSerialNumber",
-      header: ({ column }) => <DataTableColumnHeader column={column} title={t("inventory.acs_col_sn")} />,
-      cell: ({ row }) => (
-        <div>
-          <div className="text-xs font-mono font-medium text-foreground">{row.original.ontSerialNumber}</div>
-          <Badge variant="outline" className="text-[10px] font-medium font-mono mt-0.5">{row.original.commandType}</Badge>
-        </div>
-      ),
-    },
-    {
-      accessorKey: "requestSummary",
-      header: t("inventory.acs_col_request"),
-      cell: ({ row }) => <div className="text-xs font-mono text-muted-foreground">{row.original.requestSummary || "—"}</div>,
-    },
-    {
-      accessorKey: "status",
-      header: t("inventory.acs_col_response"),
-      cell: ({ row }) => (
-        <div className="space-y-0.5 max-w-md">
-          <Badge
-            variant={row.original.status === "FAILED" ? "destructive" : row.original.status === "SUCCESS" || row.original.status === "QUEUED" ? "secondary" : "outline"}
-            className="text-[10px] font-medium font-mono"
-          >
-            {row.original.status}
-          </Badge>
-          {row.original.responseSummary && <div className="text-[11px] text-muted-foreground">{row.original.responseSummary}</div>}
-        </div>
-      ),
-    },
-    {
-      accessorKey: "createdAt",
-      header: t("inventory.acs_col_actor"),
-      cell: ({ row }) => (
-        <div className="text-xs font-mono">
-          <div className="text-foreground">{row.original.actorName || "—"}</div>
-          <div className="text-[11px] text-muted-foreground">{new Date(row.original.createdAt).toLocaleString()}</div>
-        </div>
-      ),
-    },
-  ], [t]);
+  const columns = React.useMemo(() => buildAcsCommandColumns(t), [t]);
 
   const successCount = logs.filter((l) => l.status === "SUCCESS" || l.status === "QUEUED").length;
   const bridgeStatus = config?.enabled ? (config.lastTestStatus || "ENABLED") : "UNCONFIGURED";
@@ -243,8 +362,8 @@ export function Tr069AcsPage() {
         }
         toolbar={
           <EnterpriseToolbar
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
+            searchValue={activeTab === "commands" ? searchQuery : undefined}
+            onSearchChange={activeTab === "commands" ? setSearchQuery : undefined}
             searchPlaceholder={t("common.search")}
             compactView={compactView}
             onToggleCompactView={() => setCompactView((v) => !v)}
@@ -273,13 +392,28 @@ export function Tr069AcsPage() {
           <div className="space-y-4">
             {canExecute && (
               <div className="p-4 border-b border-border/70 bg-muted/10 flex flex-wrap items-end gap-2.5">
-                <div className="w-64 space-y-1">
+                <div className="w-60 space-y-1">
                   <Label className="text-xs">{t("inventory.acs_field_sn")}</Label>
                   <Input value={targetSn} onChange={(e) => setTargetSn(e.target.value)} placeholder="HWTC77889900" className="h-8 text-xs font-mono" list="tr069-ont-serial-suggestions" />
                   <datalist id="tr069-ont-serial-suggestions">
                     {onts.map((o) => <option key={o.id} value={o.serialNumber}>{o.model}{o.customerName ? ` — ${o.customerName}` : ""}</option>)}
                   </datalist>
                 </div>
+                {onts.length > 0 && (
+                  <div className="w-60 space-y-1">
+                    <Label className="text-xs text-muted-foreground">{t("inventory.acs_pick_warehouse_ont")}</Label>
+                    <Select value={onts.some((o) => o.serialNumber === targetSn) ? targetSn : ""} onValueChange={setTargetSn}>
+                      <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue placeholder={t("inventory.acs_pick_warehouse_ont")} /></SelectTrigger>
+                      <SelectContent>
+                        {onts.map((o) => (
+                          <SelectItem key={o.id} value={o.serialNumber} className="text-xs font-mono">
+                            {o.serialNumber}{o.customerName ? ` — ${o.customerName}` : ` (${o.model})`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <Button size="sm" variant="outline" disabled={!targetSn.trim() || execCommandMutation.isPending} onClick={() => execCommandMutation.mutate({ commandType: "DIAGNOSTIC_REFRESH" })} className="h-7 px-2.5 text-xs font-medium gap-1.5">
                   <RefreshCw className="size-3.5" />
                   {t("inventory.acs_btn_diagnostics")}
@@ -297,65 +431,29 @@ export function Tr069AcsPage() {
             <DataTable columns={columns} data={logs} isLoading={isLoading} density="compact" containerClassName="border-0 rounded-none shadow-none bg-transparent" />
           </div>
         ) : (
-          <div className="p-4 max-w-2xl">
-            <Card className="p-4 border-border bg-card space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("inventory.acs_field_provider")}</Label>
-                  <Select value={acsProvider} onValueChange={setAcsProvider}>
-                    <SelectTrigger className="w-full h-8 text-xs font-mono"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="GENIEACS" className="text-xs font-mono">GENIEACS</SelectItem>
-                      <SelectItem value="GENERIC_CWMP" className="text-xs font-mono">GENERIC_CWMP</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("inventory.acs_field_nbi_url")}</Label>
-                  <Input value={nbiBaseUrl} onChange={(e) => setNbiBaseUrl(e.target.value)} placeholder="https://acs.isp.id:7557" className="h-8 text-xs font-mono" />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">{t("inventory.acs_field_cwmp_url")}</Label>
-                <Input value={cwmpAcsUrl} onChange={(e) => setCwmpAcsUrl(e.target.value)} placeholder="http://acs.isp.id:7547/" className="h-8 text-xs font-mono" />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("inventory.acs_field_api_key")}</Label>
-                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={config?.hasApiKey ? "•••••••• (saved)" : ""} className="h-8 text-xs font-mono" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("inventory.acs_field_conn_user")}</Label>
-                  <Input value={connUser} onChange={(e) => setConnUser(e.target.value)} className="h-8 text-xs font-mono" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("inventory.acs_field_conn_pass")}</Label>
-                  <Input type="password" value={connPass} onChange={(e) => setConnPass(e.target.value)} placeholder={config?.hasConnReqPassword ? "•••••••• (saved)" : ""} className="h-8 text-xs font-mono" />
-                </div>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                <Checkbox checked={enabled} onCheckedChange={(v) => setEnabled(Boolean(v))} />
-                <span>{t("inventory.acs_field_enabled")}</span>
-              </label>
-              {config?.lastTestMessage && (
-                <div className="rounded-md border border-border/70 bg-muted/20 p-2.5 text-xs font-mono text-muted-foreground">
-                  [{config.lastTestStatus}] {config.lastTestMessage}
-                </div>
-              )}
-              {canExecute && (
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60">
-                  <Button type="button" size="sm" variant="outline" disabled={testConnMutation.isPending || !nbiBaseUrl.trim()} onClick={() => testConnMutation.mutate()} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-                    {testConnMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
-                    {t("inventory.acs_btn_test_conn")}
-                  </Button>
-                  <Button type="button" size="sm" disabled={saveConfigMutation.isPending} onClick={() => saveConfigMutation.mutate()} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-                    {saveConfigMutation.isPending && <Loader2 className="size-3.5 animate-spin" />}
-                    {t("inventory.acs_btn_save_config")}
-                  </Button>
-                </div>
-              )}
-            </Card>
-          </div>
+          <Tr069ConfigPanel
+            t={t}
+            config={config}
+            canExecute={canExecute}
+            acsProvider={acsProvider}
+            setAcsProvider={setAcsProvider}
+            nbiBaseUrl={nbiBaseUrl}
+            setNbiBaseUrl={setNbiBaseUrl}
+            cwmpAcsUrl={cwmpAcsUrl}
+            setCwmpAcsUrl={setCwmpAcsUrl}
+            apiKey={apiKey}
+            setApiKey={setApiKey}
+            connUser={connUser}
+            setConnUser={setConnUser}
+            connPass={connPass}
+            setConnPass={setConnPass}
+            enabled={enabled}
+            setEnabled={setEnabled}
+            isTesting={testConnMutation.isPending}
+            isSaving={saveConfigMutation.isPending}
+            onTest={() => testConnMutation.mutate()}
+            onSave={() => saveConfigMutation.mutate()}
+          />
         )}
       </EnterpriseCommandCenterShell>
 

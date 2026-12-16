@@ -852,5 +852,13 @@
   "exec_col_mrr": "MRR Aktif",
   "exec_col_health": "Outage & Alarm IoT",
   "exec_btn_export": "Ekspor CSV Eksekutif",
-  "exec_toast_exported": "Laporan analitik eksekutif ISP berhasil diekspor ke CSV."
+  "exec_toast_exported": "Laporan analitik eksekutif ISP berhasil diekspor ke CSV.",
+  "exec_chip_active_subs": "Pelanggan Aktif",
+  "bgp_err_required": "Harap lengkapi kolom wajib: Nama Provider Upstream dan IP Peer BGP.",
+  "bgp_cost_preview": "Format: {{amount}} / bulan",
+  "bgp_toast_probed_established": "Peer BGP '{{name}}' berstatus ESTABLISHED ({{latency}} ms).",
+  "bgp_toast_probed_down": "Hasil probe BGP {{state}}: {{reason}}",
+  "iot_preset_normal": "Preset: Normal (PLN OK)",
+  "iot_preset_alarm": "Preset: Alarm Mati Listrik",
+  "acs_pick_warehouse_ont": "Pilih ONT dari Gudang..."
 }
