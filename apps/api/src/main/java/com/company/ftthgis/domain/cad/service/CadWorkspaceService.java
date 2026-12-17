@@ -5,6 +5,7 @@ import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
 import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
+import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
 import com.company.ftthgis.domain.cad.entity.CadDesignWorkspace;
 import com.company.ftthgis.domain.cad.repository.CadDesignWorkspaceRepository;
 import com.company.ftthgis.domain.network.dto.*;
@@ -60,6 +61,7 @@ public class CadWorkspaceService {
     private final ODPService odpService;
     private final HomepassFeasibilityService homepassFeasibilityService;
     private final FiberCableService fiberCableService;
+    private final CadSpatialAutomationService spatialAutomationService;
 
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
@@ -285,8 +287,10 @@ public class CadWorkspaceService {
 
         List<CadCommitRequestDto.CadDraftNodePayload> nodes = req != null && req.getNodes() != null ? req.getNodes() : List.of();
         List<CadCommitRequestDto.CadDraftCablePayload> cables = req != null && req.getCables() != null ? req.getCables() : List.of();
-        if (nodes.isEmpty() && cables.isEmpty()) {
-            throw new IllegalArgumentException("At least one draft node or cable is required to commit.");
+        List<CadCommitRequestDto.CadDraftMovePayload> moves = req != null && req.getMoves() != null ? req.getMoves() : List.of();
+        List<CadCommitRequestDto.CadDraftSplitPayload> splits = req != null && req.getSplits() != null ? req.getSplits() : List.of();
+        if (nodes.isEmpty() && cables.isEmpty() && moves.isEmpty() && splits.isEmpty()) {
+            throw new IllegalArgumentException("At least one draft node, cable, relocation, or cable split is required to commit.");
         }
 
         Map<String, UUID> idMap = new LinkedHashMap<>();
@@ -312,6 +316,39 @@ public class CadWorkspaceService {
                 idMap.put(cable.getClientTempId(), createdId);
             }
             createdByType.merge("CABLE", 1, Integer::sum);
+            totalCreated++;
+        }
+
+        for (CadCommitRequestDto.CadDraftMovePayload move : moves) {
+            CadSpatialAutomationDto.RedlineGeometryResponse moved = spatialAutomationService.updateAssetGeometry(
+                    CadSpatialAutomationDto.RedlineGeometryRequest.builder()
+                            .projectId(project.getId())
+                            .assetType(move.getAssetType())
+                            .assetId(move.getAssetId())
+                            .lng(move.getLng())
+                            .lat(move.getLat())
+                            .build());
+            if (StringUtils.hasText(move.getClientTempId()) && moved != null && moved.getAssetId() != null) {
+                idMap.put(move.getClientTempId(), moved.getAssetId());
+            }
+            createdByType.merge("MOVE", 1, Integer::sum);
+            totalCreated++;
+        }
+
+        for (CadCommitRequestDto.CadDraftSplitPayload split : splits) {
+            CadSpatialAutomationDto.SplitCableResponse splitRes = spatialAutomationService.splitCableAtClosure(
+                    CadSpatialAutomationDto.SplitCableRequest.builder()
+                            .projectId(project.getId())
+                            .cableId(split.getCableId())
+                            .splitLng(split.getSplitLng())
+                            .splitLat(split.getSplitLat())
+                            .closureCode(split.getClosureCode())
+                            .closureType(split.getClosureType())
+                            .build());
+            if (StringUtils.hasText(split.getClientTempId()) && splitRes != null && splitRes.getClosureId() != null) {
+                idMap.put(split.getClientTempId(), splitRes.getClosureId());
+            }
+            createdByType.merge("SPLIT", 1, Integer::sum);
             totalCreated++;
         }
 

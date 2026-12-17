@@ -113,6 +113,7 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
           ["get", "cableTier"],
           "feeder", MAP_COLORS.backboneCable,
           "drop", MAP_COLORS.dropCable,
+          "move_vector", "#f59e0b",
           MAP_COLORS.distributionCable,
         ],
         "line-width": ["case", ["boolean", ["get", "selected"], false], 5, 3.5],
@@ -136,6 +137,8 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
           "odp", MAP_COLORS.odpFatBox,
           "pole", MAP_COLORS.pole,
           "closure", MAP_COLORS.jointClosure,
+          "split", MAP_COLORS.jointClosure,
+          "move", "#f59e0b",
           "homepass", MAP_COLORS.homepass,
           "#38bdf8",
         ],
@@ -262,7 +265,7 @@ export function findMagneticSnapTarget(
   let bestDist = radiusPx;
 
   for (const item of draftItems) {
-    if (item.kind === "cable") continue;
+    if (item.kind === "cable" || item.kind === "move" || item.kind === "split") continue;
     const projected = map.project(item.coordinates);
     const dist = Math.hypot(projected.x - point.x, projected.y - point.y);
     if (dist <= bestDist) {

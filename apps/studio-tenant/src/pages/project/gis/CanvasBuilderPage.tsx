@@ -34,6 +34,8 @@ import { CadMapHudOverlay, CadStudioToolbar, type MvtLayerToggleState } from "..
 import {
   buildUnitPriceRates,
   computeLiveHudMeasurements,
+  createStagedMoveItem,
+  createStagedSplitItem,
   parseDraftJson,
   resolveCadHint,
   resolveMapCursor,
@@ -230,8 +232,6 @@ export function CanvasBuilderPage() {
     snapRouteMutation,
     saveDraftMutation,
     commitMutation,
-    redlineMutation,
-    splitCableMutation,
   } = useCadWorkspaceMutations({
     projectId,
     workspaceId,
@@ -244,9 +244,6 @@ export function CanvasBuilderPage() {
     setActiveLine,
     setSelectedId,
     setCommitModalOpen,
-    setRedlineTarget,
-    setPendingRedline,
-    setPendingSplit,
     t,
   });
 
@@ -403,6 +400,24 @@ export function CanvasBuilderPage() {
     fitMapToDrafts(mapRef.current, draftRef.current);
   }, []);
 
+  const handleStageRedlineMove = React.useCallback((req: PendingRedlineMove) => {
+    const moveItem = createStagedMoveItem(req);
+    const withoutPrior = draftRef.current.filter((item) => !(item.kind === "move" && item.assetId === req.target.assetId));
+    commitSnapshot([...withoutPrior, moveItem]);
+    setSelectedId(moveItem.id);
+    setPendingRedline(null);
+    setRedlineTarget(null);
+    toast.success(t("gis.cad_redline_success", { code: req.target.code }));
+  }, [commitSnapshot, t]);
+
+  const handleStageSplitCable = React.useCallback((req: PendingSplitCable, closureCode: string, closureType: string) => {
+    const splitItem = createStagedSplitItem(req, closureCode, closureType);
+    commitSnapshot([...draftRef.current, splitItem]);
+    setSelectedId(splitItem.id);
+    setPendingSplit(null);
+    toast.success(t("gis.cad_split_success", { code: req.cableCode, closure: closureCode }));
+  }, [commitSnapshot, t]);
+
   const { liveSegmentMeters, liveTotalMeters, measureMeters } = computeLiveHudMeasurements(
     activeLine,
     snapTarget,
@@ -512,17 +527,17 @@ export function CanvasBuilderPage() {
 
       <CadRedlineConfirmModal
         pending={pendingRedline}
-        isPending={redlineMutation.isPending}
+        isPending={false}
         onClose={() => setPendingRedline(null)}
-        onConfirm={() => { if (pendingRedline) redlineMutation.mutate(pendingRedline); }}
+        onConfirm={() => { if (pendingRedline) handleStageRedlineMove(pendingRedline); }}
       />
 
       <CadSplitCableModal
         pending={pendingSplit}
-        isPending={splitCableMutation.isPending}
+        isPending={false}
         onClose={() => setPendingSplit(null)}
         onConfirm={(closureCode, closureType) => {
-          if (pendingSplit) splitCableMutation.mutate({ req: pendingSplit, closureCode, closureType });
+          if (pendingSplit) handleStageSplitCable(pendingSplit, closureCode, closureType);
         }}
       />
     </div>

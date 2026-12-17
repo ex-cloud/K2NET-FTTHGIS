@@ -18,16 +18,31 @@ import {
 } from "@k2net/ui";
 import { Activity, Crosshair, Loader2, Milestone, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
-import type {
-  CadDraftCable,
-  CadDraftItem,
-  CadDraftNode,
-  OpticalBudgetSummary,
+import {
+  isCadDraftNode,
+  type CadDraftCable,
+  type CadDraftItem,
+  type CadDraftNode,
+  type OpticalBudgetSummary,
 } from "./cad-types";
 
 const FIBER_CORE_OPTIONS = [2, 4, 6, 12, 24, 48, 96, 144] as const;
 const ODP_PORT_OPTIONS = [8, 16, 24, 32] as const;
 const POLE_OWNERSHIP_OPTIONS = ["OWN", "PLN_RENT", "TELKOM_RENT", "JOINT_POLE"] as const;
+
+function formatDraftBadgeLabel(item: CadDraftItem): string {
+  if (item.kind === "cable") return `CABLE · ${item.cableTier}`;
+  if (item.kind === "move") return `AS-BUILT MOVE · ${item.assetType}`;
+  if (item.kind === "split") return `SPLIT · ${item.cableCode}`;
+  return item.kind;
+}
+
+function formatDraftSubtitle(item: CadDraftItem): string {
+  if (item.kind === "cable") return `${item.cableTier.toUpperCase()} · ${item.fiberCount}c · ${item.lengthMeters}m`;
+  if (item.kind === "move") return `AS-BUILT MOVE · ${item.assetType}`;
+  if (item.kind === "split") return `SPLIT ${item.cableCode} · ${item.closureType}`;
+  return `${item.kind.toUpperCase()}${item.parentRefCode ? ` → ${item.parentRefCode}` : ""}`;
+}
 
 export function CadDraftInspector({
   items,
@@ -65,7 +80,7 @@ export function CadDraftInspector({
   }, [defaultPoleSpacingM]);
 
   const selected = items.find((i) => i.id === selectedId) || null;
-  const candidateParents = items.filter((i): i is CadDraftNode => i.kind !== "cable" && i.id !== selectedId);
+  const candidateParents = items.filter((i): i is CadDraftNode => isCadDraftNode(i) && i.id !== selectedId);
 
   const verdictVariant =
     opticalBudget.verdict === "OVER_BUDGET"
@@ -95,7 +110,7 @@ export function CadDraftInspector({
           <>
             <div className="flex items-center justify-between">
               <Badge variant="outline" className="text-[10px] font-medium font-mono uppercase">
-                {selected.kind === "cable" ? `CABLE · ${selected.cableTier}` : selected.kind}
+                {formatDraftBadgeLabel(selected)}
               </Badge>
               <Button size="xs" variant="ghost" onClick={() => onDeleteItem(selected.id)} className="h-6 px-2 text-[11px] text-destructive gap-1">
                 <Trash2 className="size-3" />
@@ -103,16 +118,57 @@ export function CadDraftInspector({
               </Button>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-[11px]">{t("gis.cad_inspector_code")}</Label>
-              <Input
-                value={selected.code}
-                onChange={(e) => onUpdateItem(selected.id, { code: e.target.value })}
-                className="h-7 text-xs font-mono"
-              />
-            </div>
+            {selected.kind === "move" ? (
+              <div className="space-y-1.5 text-[11px] font-mono text-muted-foreground rounded-md border border-border bg-background/60 p-2">
+                <div className="flex justify-between">
+                  <span>Asset</span>
+                  <strong className="text-foreground">{selected.code}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>From</span>
+                  <span>{selected.fromCoords[1].toFixed(5)}, {selected.fromCoords[0].toFixed(5)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Target</span>
+                  <strong className="text-foreground">{selected.coordinates[1].toFixed(5)}, {selected.coordinates[0].toFixed(5)}</strong>
+                </div>
+              </div>
+            ) : selected.kind === "split" ? (
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <Label className="text-[11px]">{t("gis.cad_split_closure_code")}</Label>
+                  <Input
+                    value={selected.code}
+                    onChange={(e) => onUpdateItem(selected.id, { code: e.target.value })}
+                    className="h-7 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">{t("gis.cad_split_closure_type")}</Label>
+                  <Select
+                    value={selected.closureType}
+                    onValueChange={(v) => onUpdateItem(selected.id, { closureType: v as "DOME" | "INLINE" })}
+                  >
+                    <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="DOME" className="text-xs font-mono">DOME</SelectItem>
+                      <SelectItem value="INLINE" className="text-xs font-mono">INLINE</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">{t("gis.cad_inspector_code")}</Label>
+                  <Input
+                    value={selected.code}
+                    onChange={(e) => onUpdateItem(selected.id, { code: e.target.value })}
+                    className="h-7 text-xs font-mono"
+                  />
+                </div>
 
-            {selected.kind === "cable" ? (
+                {selected.kind === "cable" ? (
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
@@ -242,6 +298,8 @@ export function CadDraftInspector({
                 )}
               </>
             )}
+              </>
+            )}
           </>
         )}
       </div>
@@ -262,9 +320,7 @@ export function CadDraftInspector({
               <div className="min-w-0">
                 <div className="text-xs font-mono font-medium text-foreground truncate">{item.code}</div>
                 <div className="text-[10px] font-mono text-muted-foreground truncate">
-                  {item.kind === "cable"
-                    ? `${item.cableTier.toUpperCase()} · ${item.fiberCount}c · ${item.lengthMeters}m`
-                    : `${item.kind.toUpperCase()}${item.parentRefCode ? ` → ${item.parentRefCode}` : ""}`}
+                  {formatDraftSubtitle(item)}
                 </div>
               </div>
               <Button

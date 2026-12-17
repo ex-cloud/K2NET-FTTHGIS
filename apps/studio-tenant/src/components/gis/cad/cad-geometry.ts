@@ -1,16 +1,17 @@
 import circle from "@turf/circle";
 import { openDB } from "idb";
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson";
-import type {
-  CadCableTier,
-  CadDraftCable,
-  CadDraftItem,
-  CadDraftNode,
-  CadNodeKind,
-  CadOpticalBudgetClass,
-  MaterialPriceUnitRates,
-  OpticalBudgetSummary,
-  SnapTarget,
+import {
+  isCadDraftNode,
+  type CadCableTier,
+  type CadDraftCable,
+  type CadDraftItem,
+  type CadDraftNode,
+  type CadNodeKind,
+  type CadOpticalBudgetClass,
+  type MaterialPriceUnitRates,
+  type OpticalBudgetSummary,
+  type SnapTarget,
 } from "./cad-types";
 
 export function haversineMeters(a: [number, number], b: [number, number]): number {
@@ -122,6 +123,28 @@ export function buildDraftFeatureCollection(
           id: item.id,
           kind: "cable",
           cableTier: item.cableTier,
+          code: item.code,
+          selected: item.id === selectedId,
+        },
+      });
+    } else if (item.kind === "move") {
+      features.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [item.fromCoords, item.coordinates] },
+        properties: {
+          id: item.id,
+          kind: "move_vector",
+          cableTier: "move_vector",
+          code: item.code,
+          selected: item.id === selectedId,
+        },
+      });
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: item.coordinates },
+        properties: {
+          id: item.id,
+          kind: "move",
           code: item.code,
           selected: item.id === selectedId,
         },
@@ -258,7 +281,7 @@ export function computeOpticalLinkBudget(
   budgetClass: CadOpticalBudgetClass
 ): OpticalBudgetSummary {
   const cables = items.filter((i): i is CadDraftCable => i.kind === "cable");
-  const nodes = items.filter((i): i is CadDraftNode => i.kind !== "cable");
+  const nodes = items.filter(isCadDraftNode);
 
   const longestFeederM = cables.filter((c) => c.cableTier === "feeder").reduce((m, c) => Math.max(m, c.lengthMeters), 0);
   const longestDistM = cables.filter((c) => c.cableTier === "distribution").reduce((m, c) => Math.max(m, c.lengthMeters), 0);
@@ -312,6 +335,11 @@ export function computeDraftMetrics(items: CadDraftItem[], activeLine: [number, 
       totalMeters += item.lengthMeters;
       const rate = item.cableTier === "feeder" ? rates.feeder : item.cableTier === "drop" ? rates.drop : rates.distribution;
       totalCost += item.lengthMeters * rate;
+    } else if (item.kind === "move") {
+      nodesCount += 1;
+    } else if (item.kind === "split") {
+      nodesCount += 1;
+      totalCost += rates.closure;
     } else {
       nodesCount += 1;
       if (item.kind === "odc") totalCost += rates.odc;
@@ -339,6 +367,12 @@ export function exportDraftAsKml(workspaceCode: string, workspaceName: string, i
     if (item.kind === "cable") {
       const coords = item.coordinates.map((c) => `${c[0]},${c[1]},0`).join(" ");
       return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`${item.cableTier.toUpperCase()} ${item.fiberCount}c · ${item.lengthMeters}m`)}</description><LineString><coordinates>${coords}</coordinates></LineString></Placemark>`;
+    }
+    if (item.kind === "move") {
+      return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`AS-BUILT MOVE (${item.assetType})`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;
+    }
+    if (item.kind === "split") {
+      return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`SPLIT ${item.cableCode} (${item.closureType})`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;
     }
     return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`${item.kind.toUpperCase()} · ${item.name}`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;
   });

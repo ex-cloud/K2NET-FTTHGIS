@@ -24,6 +24,12 @@ public class CadCommitRequestDto {
     @Builder.Default
     private List<CadDraftCablePayload> cables = new ArrayList<>();
 
+    @Builder.Default
+    private List<CadDraftMovePayload> moves = new ArrayList<>();
+
+    @Builder.Default
+    private List<CadDraftSplitPayload> splits = new ArrayList<>();
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -72,6 +78,33 @@ public class CadCommitRequestDto {
         private String toRefCode;
         private String notes;
         private List<double[]> coordinates;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CadDraftMovePayload {
+        private String clientTempId;
+        private UUID assetId;
+        /** POP | POLE | CLOSURE | HOMEPASS | ODC | ODP | OLT | CUSTOMER */
+        private String assetType;
+        private String code;
+        private Double lng;
+        private Double lat;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CadDraftSplitPayload {
+        private String clientTempId;
+        private UUID cableId;
+        private Double splitLng;
+        private Double splitLat;
+        private String closureCode;
+        private String closureType;
     }
 
     @Data

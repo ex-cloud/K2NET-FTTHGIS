@@ -10,9 +10,6 @@ import { buildCommitRequestPayload } from "./cad-studio-helpers";
 import type {
   CadDraftItem,
   CadWorkspaceRecord,
-  PendingRedlineMove,
-  PendingSplitCable,
-  RedlinePickTarget,
 } from "./cad-types";
 
 export function useCadWorkspaceMutations({
@@ -27,9 +24,6 @@ export function useCadWorkspaceMutations({
   setActiveLine,
   setSelectedId,
   setCommitModalOpen,
-  setRedlineTarget,
-  setPendingRedline,
-  setPendingSplit,
   t,
 }: {
   projectId: string;
@@ -43,9 +37,6 @@ export function useCadWorkspaceMutations({
   setActiveLine: React.Dispatch<React.SetStateAction<[number, number][]>>;
   setSelectedId: React.Dispatch<React.SetStateAction<string | null>>;
   setCommitModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setRedlineTarget: React.Dispatch<React.SetStateAction<RedlinePickTarget | null>>;
-  setPendingRedline: React.Dispatch<React.SetStateAction<PendingRedlineMove | null>>;
-  setPendingSplit: React.Dispatch<React.SetStateAction<PendingSplitCable | null>>;
   t: ReturnType<typeof useTranslation>["t"];
 }) {
   const queryClient = useQueryClient();
@@ -118,67 +109,9 @@ export function useCadWorkspaceMutations({
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const redlineMutation = useMutation({
-    mutationFn: (req: PendingRedlineMove) =>
-      apiClient<{ code: string }>("/api/v1/network/cad/geometry", {
-        method: "PUT",
-        body: JSON.stringify({
-          projectId,
-          assetType: req.target.assetType,
-          assetId: req.target.assetId,
-          lng: req.newCoords[0],
-          lat: req.newCoords[1],
-        }),
-      }),
-    onSuccess: (res) => {
-      toast.success(t("gis.cad_redline_success", { code: res.code }));
-      setPendingRedline(null);
-      setRedlineTarget(null);
-      refreshMvtSourceTiles(mapRef.current, projectId);
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const splitCableMutation = useMutation({
-    mutationFn: ({ req, closureCode, closureType }: { req: PendingSplitCable; closureCode: string; closureType: string }) =>
-      apiClient<{
-        originalCableCode: string;
-        segmentAMeters: number;
-        newCableCode: string;
-        segmentBMeters: number;
-        closureCode: string;
-      }>("/api/v1/network/cad/split-cable", {
-        method: "POST",
-        body: JSON.stringify({
-          projectId,
-          cableId: req.cableId,
-          splitLng: req.splitCoords[0],
-          splitLat: req.splitCoords[1],
-          closureCode,
-          closureType,
-        }),
-      }),
-    onSuccess: (res) => {
-      toast.success(
-        t("gis.cad_split_success", {
-          original: res.originalCableCode,
-          segA: res.segmentAMeters.toFixed(1),
-          next: res.newCableCode,
-          segB: res.segmentBMeters.toFixed(1),
-          closure: res.closureCode,
-        })
-      );
-      setPendingSplit(null);
-      refreshMvtSourceTiles(mapRef.current, projectId);
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   return {
     snapRouteMutation,
     saveDraftMutation,
     commitMutation,
-    redlineMutation,
-    splitCableMutation,
   };
 }

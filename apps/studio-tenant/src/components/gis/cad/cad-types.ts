@@ -91,7 +91,31 @@ export interface CadDraftCable {
   notes?: string;
 }
 
-export type CadDraftItem = CadDraftNode | CadDraftCable;
+export interface CadDraftMove {
+  id: string;
+  kind: "move";
+  code: string;
+  assetId: string;
+  assetType: string;
+  fromCoords: [number, number];
+  coordinates: [number, number];
+}
+
+export interface CadDraftSplit {
+  id: string;
+  kind: "split";
+  code: string;
+  cableId: string;
+  cableCode: string;
+  closureType: "DOME" | "INLINE";
+  coordinates: [number, number];
+}
+
+export type CadDraftItem = CadDraftNode | CadDraftCable | CadDraftMove | CadDraftSplit;
+
+export function isCadDraftNode(item: CadDraftItem): item is CadDraftNode {
+  return item.kind !== "cable" && item.kind !== "move" && item.kind !== "split";
+}
 
 export interface SnapTarget {
   coordinates: [number, number];

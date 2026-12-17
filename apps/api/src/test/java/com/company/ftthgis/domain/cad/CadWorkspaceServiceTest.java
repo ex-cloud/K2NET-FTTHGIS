@@ -3,8 +3,10 @@ package com.company.ftthgis.domain.cad;
 import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
+import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
 import com.company.ftthgis.domain.cad.entity.CadDesignWorkspace;
 import com.company.ftthgis.domain.cad.repository.CadDesignWorkspaceRepository;
+import com.company.ftthgis.domain.cad.service.CadSpatialAutomationService;
 import com.company.ftthgis.domain.cad.service.CadWorkspaceService;
 import com.company.ftthgis.domain.network.dto.FiberCableDto;
 import com.company.ftthgis.domain.network.dto.ODCDto;
@@ -50,6 +52,7 @@ class CadWorkspaceServiceTest {
     @Mock private ODPService odpService;
     @Mock private HomepassFeasibilityService homepassFeasibilityService;
     @Mock private FiberCableService fiberCableService;
+    @Mock private CadSpatialAutomationService spatialAutomationService;
 
     @InjectMocks
     private CadWorkspaceService service;
@@ -197,5 +200,45 @@ class CadWorkspaceServiceTest {
         ArgumentCaptor<ODPDto> odpCaptor = ArgumentCaptor.forClass(ODPDto.class);
         verify(odpService).createOdp(odpCaptor.capture());
         assertEquals(realOdcId, odpCaptor.getValue().getOdcId());
+    }
+
+    @Test
+    void commitWorkspace_appliesStagedMovesAndSplitsAtomically() {
+        UUID wsId = UUID.randomUUID();
+        UUID odcId = UUID.randomUUID();
+        UUID cableId = UUID.randomUUID();
+        UUID newClosureId = UUID.randomUUID();
+
+        CadDesignWorkspace ws = CadDesignWorkspace.builder()
+                .id(wsId).organization(org).project(project).code("DES-ASB-01").name("As-Built Revision")
+                .designStage("AS_BUILT").status("DRAFT").committedAssetsCount(0).build();
+
+        when(workspaceRepository.findByIdAndOrganizationId(wsId, orgId)).thenReturn(Optional.of(ws));
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialAutomationService.updateAssetGeometry(any(CadSpatialAutomationDto.RedlineGeometryRequest.class)))
+                .thenReturn(CadSpatialAutomationDto.RedlineGeometryResponse.builder()
+                        .assetId(odcId).assetType("ODC").code("ODC-01").lng(107.638).lat(-6.903).build());
+        when(spatialAutomationService.splitCableAtClosure(any(CadSpatialAutomationDto.SplitCableRequest.class)))
+                .thenReturn(CadSpatialAutomationDto.SplitCableResponse.builder()
+                        .originalCableId(cableId).closureId(newClosureId).closureCode("JC-SPL-99").build());
+        when(workspaceRepository.save(any(CadDesignWorkspace.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CadCommitRequestDto req = CadCommitRequestDto.builder()
+                .moves(List.of(CadCommitRequestDto.CadDraftMovePayload.builder()
+                        .clientTempId("mv-1").assetId(odcId).assetType("ODC").code("ODC-01")
+                        .lng(107.638).lat(-6.903).build()))
+                .splits(List.of(CadCommitRequestDto.CadDraftSplitPayload.builder()
+                        .clientTempId("sp-1").cableId(cableId).splitLng(107.639).splitLat(-6.904)
+                        .closureCode("JC-SPL-99").closureType("INLINE").build()))
+                .build();
+
+        CadCommitRequestDto.CadCommitResultDto result = service.commitWorkspace(wsId, req);
+
+        assertEquals(2, result.getCommittedCount());
+        assertEquals(1, result.getCreatedByType().get("MOVE"));
+        assertEquals(1, result.getCreatedByType().get("SPLIT"));
+        assertEquals("AS_BUILT", result.getWorkspace().getStatus());
+        verify(spatialAutomationService).updateAssetGeometry(any());
+        verify(spatialAutomationService).splitCableAtClosure(any());
     }
 }

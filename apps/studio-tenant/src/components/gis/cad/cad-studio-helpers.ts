@@ -1,13 +1,15 @@
 import type { useTranslation } from "@k2net/i18n";
 import { haversineMeters, isNodeTool, polylineLengthMeters } from "./cad-geometry";
-import type {
-  CadDraftCable,
-  CadDraftItem,
-  CadDraftNode,
-  CadTool,
-  MaterialPriceUnitRates,
-  RedlinePickTarget,
-  SnapTarget,
+import {
+  isCadDraftNode,
+  type CadDraftCable,
+  type CadDraftItem,
+  type CadDraftMove,
+  type CadDraftSplit,
+  type CadTool,
+  type MaterialPriceUnitRates,
+  type RedlinePickTarget,
+  type SnapTarget,
 } from "./cad-types";
 
 export interface MaterialPriceCatalogItem {
@@ -46,7 +48,7 @@ export function buildUnitPriceRates(catalog: MaterialPriceCatalogItem[]): Materi
 
 export function buildCommitRequestPayload(items: CadDraftItem[]) {
   const nodes = items
-    .filter((i): i is CadDraftNode => i.kind !== "cable")
+    .filter(isCadDraftNode)
     .map((n) => ({
       clientTempId: n.id, kind: n.kind.toUpperCase(), code: n.code, name: n.name || n.code,
       lng: n.coordinates[0], lat: n.coordinates[1],
@@ -64,7 +66,27 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       fromRefCode: c.fromRefCode || null, toRefCode: c.toRefCode || null,
       notes: c.notes || null, coordinates: c.coordinates,
     }));
-  return { nodes, cables };
+  const moves = items
+    .filter((i): i is CadDraftMove => i.kind === "move")
+    .map((m) => ({
+      clientTempId: m.id,
+      assetId: m.assetId,
+      assetType: m.assetType,
+      code: m.code,
+      lng: m.coordinates[0],
+      lat: m.coordinates[1],
+    }));
+  const splits = items
+    .filter((i): i is CadDraftSplit => i.kind === "split")
+    .map((s) => ({
+      clientTempId: s.id,
+      cableId: s.cableId,
+      splitLng: s.coordinates[0],
+      splitLat: s.coordinates[1],
+      closureCode: s.code,
+      closureType: s.closureType,
+    }));
+  return { nodes, cables, moves, splits };
 }
 
 export function resolveCadHint(
@@ -109,4 +131,35 @@ export function computeLiveHudMeasurements(
       ? polylineLengthMeters([...measurePoints, cursorCoord])
       : polylineLengthMeters(measurePoints);
   return { liveSegmentMeters, liveTotalMeters, measureMeters };
+}
+
+export function createStagedMoveItem(req: {
+  target: RedlinePickTarget;
+  newCoords: [number, number];
+}): CadDraftMove {
+  return {
+    id: `cad-move-${Date.now()}`,
+    kind: "move",
+    code: req.target.code,
+    assetId: req.target.assetId,
+    assetType: req.target.assetType,
+    fromCoords: req.target.oldCoords,
+    coordinates: req.newCoords,
+  };
+}
+
+export function createStagedSplitItem(
+  req: { cableId: string; cableCode: string; splitCoords: [number, number] },
+  closureCode: string,
+  closureType: string
+): CadDraftSplit {
+  return {
+    id: `cad-split-${Date.now()}`,
+    kind: "split",
+    code: closureCode,
+    cableId: req.cableId,
+    cableCode: req.cableCode,
+    closureType: closureType === "INLINE" ? "INLINE" : "DOME",
+    coordinates: req.splitCoords,
+  };
 }
