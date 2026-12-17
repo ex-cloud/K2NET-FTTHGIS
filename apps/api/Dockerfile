@@ -1,10 +1,12 @@
 # ─── Stage 1: Builder (Compile & Package Fat JAR) ──────────────────────────────
-FROM maven:3.9.6-eclipse-temurin-21-alpine AS builder
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /app
 COPY pom.xml ./
-RUN mvn dependency:go-offline
+RUN mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000 || \
+    (sleep 5 && mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000) || \
+    (sleep 10 && mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000)
 COPY src src
-RUN mvn package -DskipTests
+RUN mvn -B package -DskipTests
 
 # ─── Stage 2: Extractor (Spring Boot 3.4 Native Layer Extraction) ─────────────
 FROM eclipse-temurin:21-jre-alpine AS extractor
