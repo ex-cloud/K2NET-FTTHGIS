@@ -110,6 +110,61 @@ public class CadSpatialAutomationService {
                 .build();
     }
 
+    @Transactional(readOnly = true)
+    @SuppressWarnings("unchecked")
+    public GeocodeResponse geocodeAddress(UUID projectId, String query) {
+        UUID orgId = requireOrgId();
+        if (projectId == null || !StringUtils.hasText(query)) {
+            throw new IllegalArgumentException("projectId and query are required.");
+        }
+        resolveAndAuthorizeProject(orgId, projectId, "network.view");
+        String trimmed = query.trim();
+
+        // Fast-path: direct "lat, lng" coordinate parsing
+        String[] parts = trimmed.split("[,\\s]+");
+        if (parts.length == 2) {
+            try {
+                double lat = Double.parseDouble(parts[0]);
+                double lng = Double.parseDouble(parts[1]);
+                if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                    return GeocodeResponse.builder()
+                            .lat(lat).lng(lng)
+                            .formattedAddress(String.format(Locale.ROOT, "%.6f, %.6f", lat, lng))
+                            .provider("coordinates")
+                            .build();
+                }
+            } catch (NumberFormatException ignored) {
+                // Continue to map-gateway forward geocoding
+            }
+        }
+
+        if (restTemplate == null) {
+            throw new IllegalStateException("Geocoding gateway client is not configured.");
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Tenant-ID", orgId.toString());
+        if (StringUtils.hasText(gatewayToken)) {
+            headers.set("X-Gateway-Token", gatewayToken);
+        }
+        String encoded = java.net.URLEncoder.encode(trimmed, java.nio.charset.StandardCharsets.UTF_8);
+        String url = mapGatewayUrl.replaceAll("/+$", "") + "/api/v1/geocode?address=" + encoded;
+        ResponseEntity<Map> resp = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+        if (resp.getStatusCode().is2xxSuccessful() && resp.getBody() != null) {
+            Map<String, Object> m = resp.getBody();
+            Object latObj = m.get("lat");
+            Object lngObj = m.get("lng");
+            if (latObj instanceof Number latN && lngObj instanceof Number lngN) {
+                return GeocodeResponse.builder()
+                        .lat(latN.doubleValue())
+                        .lng(lngN.doubleValue())
+                        .formattedAddress(String.valueOf(m.getOrDefault("formatted_address", trimmed)))
+                        .provider(String.valueOf(m.getOrDefault("provider_used", "map-gateway")))
+                        .build();
+            }
+        }
+        throw new EntityNotFoundException("Location not found for query: " + trimmed);
+    }
+
     @AuditRequired(action = "CAD_AS_BUILT_GEOMETRY_UPDATED", resourceType = "SPATIAL_ASSET", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public RedlineGeometryResponse updateAssetGeometry(RedlineGeometryRequest req) {
         UUID orgId = requireOrgId();

@@ -8,6 +8,7 @@ import com.company.ftthgis.domain.cad.entity.CadDesignWorkspace;
 import com.company.ftthgis.domain.cad.repository.CadDesignWorkspaceRepository;
 import com.company.ftthgis.domain.cad.service.CadSpatialAutomationService;
 import com.company.ftthgis.domain.cad.service.CadWorkspaceService;
+import com.company.ftthgis.domain.cad.service.CadZoneService;
 import com.company.ftthgis.domain.network.dto.FiberCableDto;
 import com.company.ftthgis.domain.network.dto.ODCDto;
 import com.company.ftthgis.domain.network.dto.ODPDto;
@@ -53,6 +54,7 @@ class CadWorkspaceServiceTest {
     @Mock private HomepassFeasibilityService homepassFeasibilityService;
     @Mock private FiberCableService fiberCableService;
     @Mock private CadSpatialAutomationService spatialAutomationService;
+    @Mock private CadZoneService cadZoneService;
 
     @InjectMocks
     private CadWorkspaceService service;

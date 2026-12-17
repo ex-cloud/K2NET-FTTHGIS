@@ -3,8 +3,12 @@ package com.company.ftthgis.api.network;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
 import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
+import com.company.ftthgis.domain.cad.dto.CadValidationDto;
+import com.company.ftthgis.domain.cad.dto.CadZoneDto;
 import com.company.ftthgis.domain.cad.service.CadSpatialAutomationService;
 import com.company.ftthgis.domain.cad.service.CadWorkspaceService;
+import com.company.ftthgis.domain.cad.service.CadWorkspaceValidatorService;
+import com.company.ftthgis.domain.cad.service.CadZoneService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -24,6 +29,8 @@ public class CadWorkspaceController {
 
     private final CadWorkspaceService cadWorkspaceService;
     private final CadSpatialAutomationService cadSpatialAutomationService;
+    private final CadWorkspaceValidatorService cadWorkspaceValidatorService;
+    private final CadZoneService cadZoneService;
 
     @GetMapping("/workspaces/summary")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
@@ -118,5 +125,40 @@ public class CadWorkspaceController {
     public ResponseEntity<CadSpatialAutomationDto.SplitCableResponse> splitCable(
             @RequestBody CadSpatialAutomationDto.SplitCableRequest req) {
         return ResponseEntity.ok(cadSpatialAutomationService.splitCableAtClosure(req));
+    }
+
+    @PostMapping("/workspaces/{id}/validate")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<CadValidationDto> validateWorkspaceBatch(
+            @PathVariable UUID id,
+            @RequestBody CadCommitRequestDto req) {
+        return ResponseEntity.ok(cadWorkspaceValidatorService.validateBatch(id, req));
+    }
+
+    @GetMapping("/geocode")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<CadSpatialAutomationDto.GeocodeResponse> geocodeAddress(
+            @RequestParam UUID projectId,
+            @RequestParam String q) {
+        return ResponseEntity.ok(cadSpatialAutomationService.geocodeAddress(projectId, q));
+    }
+
+    @GetMapping("/zones")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<List<CadZoneDto>> listZones(@RequestParam UUID projectId) {
+        return ResponseEntity.ok(cadZoneService.listByProject(projectId));
+    }
+
+    @PostMapping("/zones/{id}/apply-boundary")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadZoneDto> applyZoneAsBoundary(@PathVariable UUID id) {
+        return ResponseEntity.ok(cadZoneService.applyAsProjectBoundary(id));
+    }
+
+    @DeleteMapping("/zones/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<Void> deleteZone(@PathVariable UUID id) {
+        cadZoneService.deleteZone(id);
+        return ResponseEntity.noContent().build();
     }
 }

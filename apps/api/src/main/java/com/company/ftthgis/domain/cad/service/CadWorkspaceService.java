@@ -6,6 +6,7 @@ import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
 import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
+import com.company.ftthgis.domain.cad.dto.CadZoneDto;
 import com.company.ftthgis.domain.cad.entity.CadDesignWorkspace;
 import com.company.ftthgis.domain.cad.repository.CadDesignWorkspaceRepository;
 import com.company.ftthgis.domain.network.dto.*;
@@ -62,6 +63,7 @@ public class CadWorkspaceService {
     private final HomepassFeasibilityService homepassFeasibilityService;
     private final FiberCableService fiberCableService;
     private final CadSpatialAutomationService spatialAutomationService;
+    private final CadZoneService cadZoneService;
 
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
@@ -289,8 +291,9 @@ public class CadWorkspaceService {
         List<CadCommitRequestDto.CadDraftCablePayload> cables = req != null && req.getCables() != null ? req.getCables() : List.of();
         List<CadCommitRequestDto.CadDraftMovePayload> moves = req != null && req.getMoves() != null ? req.getMoves() : List.of();
         List<CadCommitRequestDto.CadDraftSplitPayload> splits = req != null && req.getSplits() != null ? req.getSplits() : List.of();
-        if (nodes.isEmpty() && cables.isEmpty() && moves.isEmpty() && splits.isEmpty()) {
-            throw new IllegalArgumentException("At least one draft node, cable, relocation, or cable split is required to commit.");
+        List<CadCommitRequestDto.CadDraftZonePayload> zones = req != null && req.getZones() != null ? req.getZones() : List.of();
+        if (nodes.isEmpty() && cables.isEmpty() && moves.isEmpty() && splits.isEmpty() && zones.isEmpty()) {
+            throw new IllegalArgumentException("At least one draft node, cable, zone, relocation, or cable split is required to commit.");
         }
 
         Map<String, UUID> idMap = new LinkedHashMap<>();
@@ -349,6 +352,25 @@ public class CadWorkspaceService {
                 idMap.put(split.getClientTempId(), splitRes.getClosureId());
             }
             createdByType.merge("SPLIT", 1, Integer::sum);
+            totalCreated++;
+        }
+
+        for (CadCommitRequestDto.CadDraftZonePayload zone : zones) {
+            CadZoneDto createdZone = cadZoneService.createZone(CadZoneDto.builder()
+                    .projectId(project.getId())
+                    .code(zone.getCode())
+                    .name(zone.getName())
+                    .zoneType(zone.getZoneType())
+                    .fillColor(zone.getFillColor())
+                    .areaSqm(zone.getAreaSqm())
+                    .perimeterM(zone.getPerimeterM())
+                    .coordinates(zone.getCoordinates())
+                    .notes(zone.getNotes())
+                    .build());
+            if (StringUtils.hasText(zone.getClientTempId()) && createdZone != null && createdZone.getId() != null) {
+                idMap.put(zone.getClientTempId(), createdZone.getId());
+            }
+            createdByType.merge("ZONE", 1, Integer::sum);
             totalCreated++;
         }
 

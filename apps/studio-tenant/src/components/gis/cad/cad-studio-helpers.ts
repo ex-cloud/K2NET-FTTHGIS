@@ -1,12 +1,21 @@
 import type { useTranslation } from "@k2net/i18n";
-import { haversineMeters, isNodeTool, polylineLengthMeters } from "./cad-geometry";
+import {
+  haversineMeters,
+  isNodeTool,
+  polygonAreaSqm,
+  polygonPerimeterMeters,
+  polylineLengthMeters,
+} from "./cad-geometry";
 import {
   isCadDraftNode,
   type CadDraftCable,
   type CadDraftItem,
   type CadDraftMove,
   type CadDraftSplit,
+  type CadDraftZone,
   type CadTool,
+  type CadValidationIssue,
+  type CadZoneType,
   type MaterialPriceUnitRates,
   type RedlinePickTarget,
   type SnapTarget,
@@ -86,7 +95,20 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       closureCode: s.code,
       closureType: s.closureType,
     }));
-  return { nodes, cables, moves, splits };
+  const zones = items
+    .filter((i): i is CadDraftZone => i.kind === "zone")
+    .map((z) => ({
+      clientTempId: z.id,
+      code: z.code,
+      name: z.name || z.code,
+      zoneType: z.zoneType,
+      fillColor: z.fillColor,
+      areaSqm: z.areaSqm,
+      perimeterM: z.perimeterM,
+      coordinates: z.coordinates,
+      notes: z.notes || null,
+    }));
+  return { nodes, cables, moves, splits, zones };
 }
 
 export function resolveCadHint(
@@ -95,8 +117,12 @@ export function resolveCadHint(
   t: ReturnType<typeof useTranslation>["t"]
 ): string {
   if (tool === "select") return t("gis.cad_hint_select");
+  if (tool === "box_select") return t("gis.cad_hint_box_select");
   if (tool === "measure") return t("gis.cad_hint_measure");
   if (tool === "pan") return t("gis.cad_click_hint_pan");
+  if (tool === "polygon") return t("gis.cad_hint_polygon");
+  if (tool === "rectangle") return t("gis.cad_hint_rectangle");
+  if (tool === "circle") return t("gis.cad_hint_circle");
   if (tool === "redline") {
     return redlineTarget
       ? t("gis.cad_redline_hint_place", { code: redlineTarget.code, type: redlineTarget.assetType })
@@ -162,4 +188,77 @@ export function createStagedSplitItem(
     closureType: closureType === "INLINE" ? "INLINE" : "DOME",
     coordinates: req.splitCoords,
   };
+}
+
+export function createDraftZoneItem(
+  coords: [number, number][],
+  zoneType: CadZoneType = "CLUSTER_BOUNDARY",
+  fillColor = "#38bdf8"
+): CadDraftZone {
+  const code = `ZN-${String(Date.now()).slice(-4)}`;
+  return {
+    id: `cad-zone-${Date.now()}`,
+    kind: "zone",
+    code,
+    name: code,
+    zoneType,
+    fillColor,
+    areaSqm: polygonAreaSqm(coords),
+    perimeterM: polygonPerimeterMeters(coords),
+    coordinates: coords,
+  };
+}
+
+export function autoDeduplicateDraftCodes(
+  items: CadDraftItem[],
+  issues: CadValidationIssue[]
+): { next: CadDraftItem[]; fixedCount: number } {
+  const conflictIds = new Set(
+    issues
+      .filter((i) => (i.category === "DUPLICATE_IN_BATCH" || i.category === "EXISTS_IN_DB") && i.clientTempId)
+      .map((i) => String(i.clientTempId))
+  );
+  if (conflictIds.size === 0) return { next: items, fixedCount: 0 };
+
+  const usedUpper = new Set(items.filter((i) => !conflictIds.has(i.id)).map((i) => i.code.toUpperCase()));
+  issues.forEach((i) => {
+    if (i.category === "EXISTS_IN_DB" && i.code) usedUpper.add(i.code.toUpperCase());
+  });
+
+  let fixedCount = 0;
+  const next = items.map((item) => {
+    if (!conflictIds.has(item.id)) return item;
+    let suffix = 2;
+    let candidate = `${item.code}-${suffix}`;
+    while (usedUpper.has(candidate.toUpperCase())) {
+      suffix += 1;
+      candidate = `${item.code}-${suffix}`;
+    }
+    usedUpper.add(candidate.toUpperCase());
+    fixedCount += 1;
+    if (item.kind === "zone" || isCadDraftNode(item)) {
+      return { ...item, code: candidate, name: item.name === item.code ? candidate : item.name };
+    }
+    return { ...item, code: candidate };
+  });
+  return { next, fixedCount };
+}
+
+export function buildBulkRenumberedItems(
+  items: CadDraftItem[],
+  selectedIds: string[],
+  prefix: string
+): CadDraftItem[] {
+  const selSet = new Set(selectedIds);
+  const cleanPrefix = prefix.trim().toUpperCase().replace(/-+$/, "");
+  let seq = 1;
+  return items.map((item) => {
+    if (!selSet.has(item.id) || item.kind === "move") return item;
+    const nextCode = `${cleanPrefix}-${String(seq).padStart(3, "0")}`;
+    seq += 1;
+    if (item.kind === "zone" || isCadDraftNode(item)) {
+      return { ...item, code: nextCode, name: item.name === item.code ? nextCode : item.name };
+    }
+    return { ...item, code: nextCode };
+  });
 }

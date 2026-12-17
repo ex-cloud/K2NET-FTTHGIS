@@ -9,6 +9,7 @@ import {
   type CadDraftNode,
   type CadNodeKind,
   type CadOpticalBudgetClass,
+  type CadShapeTool,
   type MaterialPriceUnitRates,
   type OpticalBudgetSummary,
   type SnapTarget,
@@ -108,13 +109,100 @@ export function isNodeTool(tool: string): tool is CadNodeKind {
   return tool === "pop" || tool === "pole" || tool === "closure" || tool === "odc" || tool === "odp" || tool === "homepass";
 }
 
+export function isShapeTool(tool: string): tool is CadShapeTool {
+  return tool === "polygon" || tool === "rectangle" || tool === "circle";
+}
+
+export function polygonAreaSqm(ring: [number, number][]): number {
+  if (ring.length < 3) return 0;
+  const closed = [...ring, ring[0]];
+  const R = 6371000;
+  let sum = 0;
+  for (let i = 0; i < closed.length - 1; i += 1) {
+    const lon1 = (closed[i][0] * Math.PI) / 180;
+    const lat1 = (closed[i][1] * Math.PI) / 180;
+    const lon2 = (closed[i + 1][0] * Math.PI) / 180;
+    const lat2 = (closed[i + 1][1] * Math.PI) / 180;
+    sum += (lon2 - lon1) * (2 + Math.sin(lat1) + Math.sin(lat2));
+  }
+  return Math.round(Math.abs((sum * R * R) / 2) * 10) / 10;
+}
+
+export function polygonPerimeterMeters(ring: [number, number][]): number {
+  if (ring.length < 2) return 0;
+  return polylineLengthMeters([...ring, ring[0]]);
+}
+
+export function formatAreaLabel(sqm: number): string {
+  if (sqm >= 10000) return `${(sqm / 10000).toFixed(2)} Ha (${Math.round(sqm).toLocaleString("en-US")} m²)`;
+  return `${Math.round(sqm).toLocaleString("en-US")} m²`;
+}
+
+export function buildRectangleRing(a: [number, number], b: [number, number]): [number, number][] {
+  return [
+    [Number(a[0].toFixed(6)), Number(a[1].toFixed(6))],
+    [Number(b[0].toFixed(6)), Number(a[1].toFixed(6))],
+    [Number(b[0].toFixed(6)), Number(b[1].toFixed(6))],
+    [Number(a[0].toFixed(6)), Number(b[1].toFixed(6))],
+  ];
+}
+
+export function buildCircleRing(center: [number, number], edge: [number, number]): [number, number][] {
+  const radiusKm = Math.max(0.015, haversineMeters(center, edge) / 1000);
+  const poly = circle(center, radiusKm, { steps: 36, units: "kilometers" });
+  const raw = poly.geometry.coordinates[0] || [];
+  return raw.slice(0, -1).map((c) => [Number(c[0].toFixed(6)), Number(c[1].toFixed(6))]);
+}
+
+export function isPointInPolygon(pt: [number, number], ring: [number, number][]): boolean {
+  if (ring.length < 3) return false;
+  let inside = false;
+  const [x, y] = pt;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-15) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function getItemAnchorCoord(item: CadDraftItem): [number, number] {
+  if (item.kind === "cable" || item.kind === "zone") {
+    return item.coordinates[0] || [0, 0];
+  }
+  return item.coordinates;
+}
+
+export function isItemInBounds(item: CadDraftItem, minLng: number, minLat: number, maxLng: number, maxLat: number): boolean {
+  const check = (pt: [number, number]) => pt[0] >= minLng && pt[0] <= maxLng && pt[1] >= minLat && pt[1] <= maxLat;
+  if (item.kind === "cable" || item.kind === "zone") {
+    return item.coordinates.some(check);
+  }
+  return check(item.coordinates);
+}
+
+export function shiftDraftItem(item: CadDraftItem, dLng: number, dLat: number): CadDraftItem {
+  const move = (pt: [number, number]): [number, number] => [
+    Number((pt[0] + dLng).toFixed(6)),
+    Number((pt[1] + dLat).toFixed(6)),
+  ];
+  if (item.kind === "cable" || item.kind === "zone") {
+    return { ...item, coordinates: item.coordinates.map(move) };
+  }
+  return { ...item, coordinates: move(item.coordinates) };
+}
+
 export function buildDraftFeatureCollection(
   items: CadDraftItem[],
   activeLine: [number, number][],
-  selectedId: string | null
+  selectedIds: string[],
+  isActivePolygon = false
 ): FeatureCollection {
+  const selSet = new Set(selectedIds);
   const features: Feature[] = [];
   for (const item of items) {
+    const isSel = selSet.has(item.id);
     if (item.kind === "cable") {
       features.push({
         type: "Feature",
@@ -124,9 +212,23 @@ export function buildDraftFeatureCollection(
           kind: "cable",
           cableTier: item.cableTier,
           code: item.code,
-          selected: item.id === selectedId,
+          selected: isSel,
         },
       });
+    } else if (item.kind === "zone") {
+      if (item.coordinates.length >= 3) {
+        features.push({
+          type: "Feature",
+          geometry: { type: "Polygon", coordinates: [[...item.coordinates, item.coordinates[0]]] },
+          properties: {
+            id: item.id,
+            kind: "zone",
+            code: item.code,
+            fillColor: item.fillColor || "#38bdf8",
+            selected: isSel,
+          },
+        });
+      }
     } else if (item.kind === "move") {
       features.push({
         type: "Feature",
@@ -136,7 +238,7 @@ export function buildDraftFeatureCollection(
           kind: "move_vector",
           cableTier: "move_vector",
           code: item.code,
-          selected: item.id === selectedId,
+          selected: isSel,
         },
       });
       features.push({
@@ -146,7 +248,7 @@ export function buildDraftFeatureCollection(
           id: item.id,
           kind: "move",
           code: item.code,
-          selected: item.id === selectedId,
+          selected: isSel,
         },
       });
     } else {
@@ -157,12 +259,18 @@ export function buildDraftFeatureCollection(
           id: item.id,
           kind: item.kind,
           code: item.code,
-          selected: item.id === selectedId,
+          selected: isSel,
         },
       });
     }
   }
-  if (activeLine.length >= 2) {
+  if (activeLine.length >= 3 && isActivePolygon) {
+    features.push({
+      type: "Feature",
+      geometry: { type: "Polygon", coordinates: [[...activeLine, activeLine[0]]] },
+      properties: { id: "__active_poly__", kind: "zone", fillColor: "#38bdf8", selected: true },
+    });
+  } else if (activeLine.length >= 2) {
     features.push({
       type: "Feature",
       geometry: { type: "LineString", coordinates: activeLine },
@@ -182,15 +290,17 @@ export function buildDraftFeatureCollection(
 export function buildVertexHandlesGeoJson(selectedItem: CadDraftItem | null): FeatureCollection<Point> {
   if (!selectedItem) return { type: "FeatureCollection", features: [] };
   const features: Feature<Point>[] = [];
-  if (selectedItem.kind === "cable") {
-    selectedItem.coordinates.forEach((pt, idx) => {
+  if (selectedItem.kind === "cable" || selectedItem.kind === "zone") {
+    const isClosed = selectedItem.kind === "zone";
+    const coords = selectedItem.coordinates;
+    coords.forEach((pt, idx) => {
       features.push({
         type: "Feature",
         geometry: { type: "Point", coordinates: pt },
         properties: { handleType: "vertex", itemId: selectedItem.id, vertexIndex: idx },
       });
-      if (idx < selectedItem.coordinates.length - 1) {
-        const next = selectedItem.coordinates[idx + 1];
+      if (idx < coords.length - 1 || isClosed) {
+        const next = coords[(idx + 1) % coords.length];
         features.push({
           type: "Feature",
           geometry: { type: "Point", coordinates: [(pt[0] + next[0]) / 2, (pt[1] + next[1]) / 2] },
@@ -335,7 +445,7 @@ export function computeDraftMetrics(items: CadDraftItem[], activeLine: [number, 
       totalMeters += item.lengthMeters;
       const rate = item.cableTier === "feeder" ? rates.feeder : item.cableTier === "drop" ? rates.drop : rates.distribution;
       totalCost += item.lengthMeters * rate;
-    } else if (item.kind === "move") {
+    } else if (item.kind === "move" || item.kind === "zone") {
       nodesCount += 1;
     } else if (item.kind === "split") {
       nodesCount += 1;
@@ -353,7 +463,7 @@ export function computeDraftMetrics(items: CadDraftItem[], activeLine: [number, 
 }
 
 export function exportDraftAsGeoJson(workspaceCode: string, items: CadDraftItem[]): void {
-  const fc = buildDraftFeatureCollection(items, [], null);
+  const fc = buildDraftFeatureCollection(items, [], []);
   const blob = new Blob([JSON.stringify(fc, null, 2)], { type: "application/geo+json;charset=utf-8;" });
   triggerDownload(blob, `${workspaceCode.toLowerCase()}-cad-design.geojson`);
 }
@@ -367,6 +477,10 @@ export function exportDraftAsKml(workspaceCode: string, workspaceName: string, i
     if (item.kind === "cable") {
       const coords = item.coordinates.map((c) => `${c[0]},${c[1]},0`).join(" ");
       return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`${item.cableTier.toUpperCase()} ${item.fiberCount}c · ${item.lengthMeters}m`)}</description><LineString><coordinates>${coords}</coordinates></LineString></Placemark>`;
+    }
+    if (item.kind === "zone") {
+      const ring = [...item.coordinates, item.coordinates[0]].map((c) => `${c[0]},${c[1]},0`).join(" ");
+      return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`${item.zoneType} · ${formatAreaLabel(item.areaSqm)}`)}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
     }
     if (item.kind === "move") {
       return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`AS-BUILT MOVE (${item.assetType})`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;

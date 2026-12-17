@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   Button,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -9,16 +10,7 @@ import {
   Checkbox,
 } from "@k2net/ui";
 import {
-  MousePointer2,
-  Hand,
   Ruler,
-  Network,
-  Building2,
-  Milestone,
-  GitMerge,
-  Layers,
-  Radio,
-  Home,
   Magnet,
   CircleDot,
   Undo,
@@ -30,15 +22,16 @@ import {
   Eye,
   Route,
   Move,
-  Scissors,
   Loader2,
   LocateFixed,
+  Search,
 } from "lucide-react";
 import type { BasemapMode } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
-import type { CadTool, RedlinePickTarget, SnapTarget } from "./cad-types";
+import type { RedlinePickTarget, SnapTarget } from "./cad-types";
 
 export interface MvtLayerToggleState {
+  zones: boolean;
   cables: boolean;
   pop: boolean;
   olt: boolean;
@@ -51,8 +44,10 @@ export interface MvtLayerToggleState {
 }
 
 export function CadStudioToolbar({
-  selectedTool,
-  onSelectTool,
+  searchQuery,
+  onSearchQueryChange,
+  onSearchSubmit,
+  isSearching,
   snapEnabled,
   onToggleSnap,
   followRoad,
@@ -66,6 +61,7 @@ export function CadStudioToolbar({
   layers,
   onToggleLayer,
   hasActiveLine,
+  isPolygonActive,
   canUndo,
   canRedo,
   hasDrafts,
@@ -77,8 +73,10 @@ export function CadStudioToolbar({
   onExportGeoJson,
   onExportKml,
 }: {
-  selectedTool: CadTool;
-  onSelectTool: (t: CadTool) => void;
+  searchQuery: string;
+  onSearchQueryChange: (q: string) => void;
+  onSearchSubmit: () => void;
+  isSearching: boolean;
   snapEnabled: boolean;
   onToggleSnap: () => void;
   followRoad: boolean;
@@ -92,6 +90,7 @@ export function CadStudioToolbar({
   layers: MvtLayerToggleState;
   onToggleLayer: (k: keyof MvtLayerToggleState) => void;
   hasActiveLine: boolean;
+  isPolygonActive: boolean;
   canUndo: boolean;
   canRedo: boolean;
   hasDrafts: boolean;
@@ -106,24 +105,8 @@ export function CadStudioToolbar({
   const { t } = useTranslation();
   const [layersOpen, setLayersOpen] = React.useState(false);
 
-  const tools: Array<{ id: CadTool; label: string; icon: React.ReactNode }> = [
-    { id: "select", label: t("gis.cad_tool_select"), icon: <MousePointer2 className="size-3.5" /> },
-    { id: "pan", label: t("gis.cad_tool_pan"), icon: <Hand className="size-3.5" /> },
-    { id: "measure", label: t("gis.cad_tool_measure"), icon: <Ruler className="size-3.5" /> },
-    { id: "feeder", label: t("gis.cad_tool_feeder"), icon: <Network className="size-3.5" /> },
-    { id: "distribution", label: t("gis.cad_tool_distribution"), icon: <Network className="size-3.5" /> },
-    { id: "drop", label: t("gis.cad_tool_drop"), icon: <Network className="size-3.5" /> },
-    { id: "pop", label: t("gis.cad_tool_pop"), icon: <Building2 className="size-3.5" /> },
-    { id: "pole", label: t("gis.cad_tool_pole"), icon: <Milestone className="size-3.5" /> },
-    { id: "closure", label: t("gis.cad_tool_closure"), icon: <GitMerge className="size-3.5" /> },
-    { id: "odc", label: t("gis.cad_tool_odc"), icon: <Layers className="size-3.5" /> },
-    { id: "odp", label: t("gis.cad_tool_odp"), icon: <Radio className="size-3.5" /> },
-    { id: "homepass", label: t("gis.cad_tool_homepass"), icon: <Home className="size-3.5" /> },
-    { id: "redline", label: t("gis.cad_tool_redline"), icon: <Move className="size-3.5" /> },
-    { id: "split", label: t("gis.cad_tool_split"), icon: <Scissors className="size-3.5" /> },
-  ];
-
   const layerLabels: Array<{ key: keyof MvtLayerToggleState; label: string }> = [
+    { key: "zones", label: t("gis.cad_layer_zones") },
     { key: "cables", label: t("gis.layer_cables") },
     { key: "pop", label: t("gis.layer_pops") },
     { key: "olt", label: t("gis.layer_olts") },
@@ -136,24 +119,32 @@ export function CadStudioToolbar({
   ];
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-border bg-card">
-      <div className="flex flex-wrap items-center gap-1">
-        {tools.map((tool) => (
-          <Button
-            key={tool.id}
-            size="sm"
-            variant={selectedTool === tool.id ? "default" : "outline"}
-            onClick={() => onSelectTool(tool.id)}
-            className="h-7 px-2 text-xs font-medium gap-1"
-          >
-            {tool.icon}
-            {tool.label}
-          </Button>
-        ))}
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-border bg-card">
+      <div className="flex items-center gap-1.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSearchSubmit();
+          }}
+          className="relative flex items-center"
+        >
+          {isSearching ? (
+            <Loader2 className="size-3.5 animate-spin text-muted-foreground absolute left-2 pointer-events-none" />
+          ) : (
+            <Search className="size-3.5 text-muted-foreground absolute left-2 pointer-events-none" />
+          )}
+          <Input
+            value={searchQuery}
+            onChange={(e) => onSearchQueryChange(e.target.value)}
+            placeholder={t("gis.cad_search_placeholder")}
+            className="h-7 w-60 pl-7 pr-2 text-xs"
+          />
+        </form>
+
         {hasActiveLine && (
-          <Button size="sm" variant="secondary" onClick={onFinishLine} className="h-7 px-2.5 text-xs font-medium gap-1">
+          <Button size="sm" variant="default" onClick={onFinishLine} className="h-7 px-2.5 text-xs font-medium gap-1">
             <Check className="size-3.5" />
-            {t("gis.cad_finish_line")}
+            {isPolygonActive ? t("gis.cad_finish_polygon") : t("gis.cad_finish_line")}
           </Button>
         )}
       </div>
@@ -191,7 +182,7 @@ export function CadStudioToolbar({
             {t("gis.layers")}
           </Button>
           {layersOpen && (
-            <div className="absolute right-0 mt-1.5 z-30 w-60 rounded-lg border border-border bg-card p-3 space-y-2 shadow-md">
+            <div className="absolute right-0 mt-1.5 z-30 w-64 rounded-lg border border-border bg-card p-3 space-y-2 shadow-md">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-foreground">{t("gis.layers")}</span>
                 <button type="button" onClick={() => setLayersOpen(false)} className="text-[11px] text-muted-foreground hover:text-foreground">✕</button>

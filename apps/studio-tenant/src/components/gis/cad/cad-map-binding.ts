@@ -3,9 +3,14 @@ import { maplibregl, getBasemapStyle, type BasemapMode } from "@k2net/map";
 import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import {
+  buildCircleRing,
+  buildRectangleRing,
   defaultNodePrefix,
   isCableTool,
+  isItemInBounds,
   isNodeTool,
+  polygonAreaSqm,
+  polygonPerimeterMeters,
   polylineLengthMeters,
 } from "./cad-geometry";
 import {
@@ -23,6 +28,7 @@ import type {
   PendingRedlineMove,
   PendingSplitCable,
   RedlinePickTarget,
+  ScreenSelectionBox,
   SnapTarget,
 } from "./cad-types";
 
@@ -40,7 +46,8 @@ interface CadMapCallbacks {
   setCursorCoord: React.Dispatch<React.SetStateAction<[number, number] | null>>;
   setSnapTarget: React.Dispatch<React.SetStateAction<SnapTarget | null>>;
   setDraftItems: React.Dispatch<React.SetStateAction<CadDraftItem[]>>;
-  setSelectedId: React.Dispatch<React.SetStateAction<string | null>>;
+  setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>;
+  setSelectionBox: React.Dispatch<React.SetStateAction<ScreenSelectionBox | null>>;
   setActiveLine: React.Dispatch<React.SetStateAction<[number, number][]>>;
   setActiveLineStartSnap: React.Dispatch<React.SetStateAction<SnapTarget | null>>;
   setMeasurePoints: React.Dispatch<React.SetStateAction<[number, number][]>>;
@@ -49,6 +56,7 @@ interface CadMapCallbacks {
   setPendingSplit: React.Dispatch<React.SetStateAction<PendingSplitCable | null>>;
   commitSnapshot: (next: CadDraftItem[]) => void;
   finishCurrentLine: (endSnap?: SnapTarget | null) => void;
+  finishPolygonShape: (ring: [number, number][]) => void;
   onViewportChange?: (vp: { lng: number; lat: number; zoom: number }) => void;
 }
 
@@ -76,9 +84,10 @@ function buildNewCadNode(tool: CadDraftNode["kind"], pt: [number, number], snap:
 function handleSelectClick(
   map: maplibregl.Map,
   point: maplibregl.Point,
+  shiftKey: boolean,
   draftItems: CadDraftItem[],
   commitSnapshot: (next: CadDraftItem[]) => void,
-  setSelectedId: (id: string | null) => void
+  setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
 ) {
   const midHit = map.getLayer("k2-cad-midpoints")
     ? map.queryRenderedFeatures(point, { layers: ["k2-cad-midpoints"] })[0]
@@ -90,9 +99,16 @@ function handleSelectClick(
     const cleanPt: [number, number] = [Number(pt[0].toFixed(6)), Number(pt[1].toFixed(6))];
     commitSnapshot(
       draftItems.map((item) => {
-        if (item.id !== itemId || item.kind !== "cable") return item;
-        const nextCoords = [...item.coordinates.slice(0, afterIdx + 1), cleanPt, ...item.coordinates.slice(afterIdx + 1)];
-        return { ...item, coordinates: nextCoords, lengthMeters: polylineLengthMeters(nextCoords) };
+        if (item.id !== itemId) return item;
+        if (item.kind === "cable") {
+          const nextCoords = [...item.coordinates.slice(0, afterIdx + 1), cleanPt, ...item.coordinates.slice(afterIdx + 1)];
+          return { ...item, coordinates: nextCoords, lengthMeters: polylineLengthMeters(nextCoords) };
+        }
+        if (item.kind === "zone") {
+          const nextCoords = [...item.coordinates.slice(0, afterIdx + 1), cleanPt, ...item.coordinates.slice(afterIdx + 1)];
+          return { ...item, coordinates: nextCoords, areaSqm: polygonAreaSqm(nextCoords), perimeterM: polygonPerimeterMeters(nextCoords) };
+        }
+        return item;
       })
     );
     return;
@@ -100,7 +116,15 @@ function handleSelectClick(
   const availLayers = CAD_INTERACTIVE_LAYERS.filter((id) => Boolean(map.getLayer(id)));
   const hit = availLayers.length > 0 ? map.queryRenderedFeatures(point, { layers: availLayers })[0] : undefined;
   const hitId = hit?.properties?.id ? String(hit.properties.id) : null;
-  setSelectedId(hitId && !hitId.startsWith("__") ? hitId : null);
+  if (!hitId || hitId.startsWith("__")) {
+    if (!shiftKey) setSelectedIds([]);
+    return;
+  }
+  if (shiftKey) {
+    setSelectedIds((prev) => (prev.includes(hitId) ? prev.filter((x) => x !== hitId) : [...prev, hitId]));
+  } else {
+    setSelectedIds([hitId]);
+  }
 }
 
 export function createCadMapInstance({
@@ -121,6 +145,7 @@ export function createCadMapInstance({
   callbacks: CadMapCallbacks;
 }): maplibregl.Map {
   const dragStateRef: { current: { itemId: string; vertexIndex: number } | null } = { current: null };
+  const boxStartRef: { current: { x: number; y: number } | null } = { current: null };
 
   const map = new maplibregl.Map({
     container,
@@ -154,6 +179,10 @@ export function createCadMapInstance({
   map.on("mousemove", (e) => {
     const pt: [number, number] = [Number(e.lngLat.lng.toFixed(6)), Number(e.lngLat.lat.toFixed(6))];
     callbacks.setCursorCoord(pt);
+    if (boxStartRef.current) {
+      callbacks.setSelectionBox({ x1: boxStartRef.current.x, y1: boxStartRef.current.y, x2: e.point.x, y2: e.point.y });
+      return;
+    }
     if (dragStateRef.current) {
       const { itemId, vertexIndex } = dragStateRef.current;
       callbacks.setDraftItems((prev) =>
@@ -163,6 +192,10 @@ export function createCadMapInstance({
             const nextCoords = item.coordinates.map((c, idx) => (idx === vertexIndex ? pt : c));
             return { ...item, coordinates: nextCoords, lengthMeters: polylineLengthMeters(nextCoords) };
           }
+          if (item.kind === "zone") {
+            const nextCoords = item.coordinates.map((c, idx) => (idx === vertexIndex ? pt : c));
+            return { ...item, coordinates: nextCoords, areaSqm: polygonAreaSqm(nextCoords), perimeterM: polygonPerimeterMeters(nextCoords) };
+          }
           return { ...item, coordinates: pt };
         })
       );
@@ -170,6 +203,15 @@ export function createCadMapInstance({
     }
     const shouldSnap = refs.snapEnabledRef.current && (isCableTool(refs.toolRef.current) || isNodeTool(refs.toolRef.current));
     callbacks.setSnapTarget(shouldSnap ? findMagneticSnapTarget(map, e.point, refs.draftRef.current) : null);
+  });
+
+  map.on("mousedown", (e) => {
+    if (refs.toolRef.current === "box_select" && e.originalEvent.button === 0) {
+      e.preventDefault();
+      map.dragPan.disable();
+      boxStartRef.current = { x: e.point.x, y: e.point.y };
+      callbacks.setSelectionBox({ x1: e.point.x, y1: e.point.y, x2: e.point.x, y2: e.point.y });
+    }
   });
 
   map.on("mousedown", "k2-cad-vertices", (e) => {
@@ -182,7 +224,21 @@ export function createCadMapInstance({
     dragStateRef.current = { itemId, vertexIndex: Number(feat?.properties?.vertexIndex ?? 0) };
   });
 
-  map.on("mouseup", () => {
+  map.on("mouseup", (e) => {
+    if (boxStartRef.current) {
+      const start = boxStartRef.current;
+      boxStartRef.current = null;
+      map.dragPan.enable();
+      callbacks.setSelectionBox(null);
+      if (Math.hypot(e.point.x - start.x, e.point.y - start.y) > 4) {
+        const sw = map.unproject([Math.min(start.x, e.point.x), Math.max(start.y, e.point.y)]);
+        const ne = map.unproject([Math.max(start.x, e.point.x), Math.min(start.y, e.point.y)]);
+        const matched = refs.draftRef.current
+          .filter((item) => isItemInBounds(item, sw.lng, sw.lat, ne.lng, ne.lat))
+          .map((item) => item.id);
+        callbacks.setSelectedIds(matched);
+      }
+    }
     if (dragStateRef.current) {
       dragStateRef.current = null;
       map.dragPan.enable();
@@ -206,9 +262,9 @@ export function createCadMapInstance({
 
   map.on("click", (e) => {
     const tool = refs.toolRef.current;
-    if (tool === "pan") return;
+    if (tool === "pan" || tool === "box_select") return;
     if (tool === "select") {
-      handleSelectClick(map, e.point, refs.draftRef.current, callbacks.commitSnapshot, callbacks.setSelectedId);
+      handleSelectClick(map, e.point, e.originalEvent.shiftKey, refs.draftRef.current, callbacks.commitSnapshot, callbacks.setSelectedIds);
       return;
     }
     const rawPt: [number, number] = [Number(e.lngLat.lng.toFixed(6)), Number(e.lngLat.lat.toFixed(6))];
@@ -232,12 +288,27 @@ export function createCadMapInstance({
       callbacks.setMeasurePoints((prev) => [...prev, rawPt]);
       return;
     }
+    if (tool === "rectangle" || tool === "circle") {
+      if (refs.activeLineRef.current.length === 0) {
+        callbacks.setActiveLine([rawPt]);
+      } else {
+        const anchor = refs.activeLineRef.current[0];
+        const ring = tool === "rectangle" ? buildRectangleRing(anchor, rawPt) : buildCircleRing(anchor, rawPt);
+        callbacks.setActiveLine([]);
+        callbacks.finishPolygonShape(ring);
+      }
+      return;
+    }
+    if (tool === "polygon") {
+      callbacks.setActiveLine((prev) => [...prev, rawPt]);
+      return;
+    }
     const snap = refs.snapEnabledRef.current ? findMagneticSnapTarget(map, e.point, refs.draftRef.current) : null;
     const pt = snap ? snap.coordinates : rawPt;
     if (isNodeTool(tool)) {
       const node = buildNewCadNode(tool, pt, snap);
       callbacks.commitSnapshot([...refs.draftRef.current, node]);
-      callbacks.setSelectedId(node.id);
+      callbacks.setSelectedIds([node.id]);
       return;
     }
     if (refs.activeLineRef.current.length === 0) callbacks.setActiveLineStartSnap(snap);
@@ -245,6 +316,12 @@ export function createCadMapInstance({
   });
 
   map.on("dblclick", (e) => {
+    if (refs.toolRef.current === "polygon" && refs.activeLineRef.current.length >= 3) {
+      e.preventDefault();
+      callbacks.finishPolygonShape(refs.activeLineRef.current);
+      callbacks.setActiveLine([]);
+      return;
+    }
     if (isCableTool(refs.toolRef.current) && refs.activeLineRef.current.length >= 2) {
       e.preventDefault();
       const snap = refs.snapEnabledRef.current ? findMagneticSnapTarget(map, e.point, refs.draftRef.current) : null;

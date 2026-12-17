@@ -60,7 +60,7 @@ export function computeDraftBounds(
   };
 
   for (const item of items) {
-    if (item.kind === "cable") {
+    if (item.kind === "cable" || item.kind === "zone") {
       item.coordinates.forEach(visit);
     } else {
       visit(item.coordinates);

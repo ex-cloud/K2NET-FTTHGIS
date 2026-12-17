@@ -89,4 +89,15 @@ public final class CadSpatialAutomationDto {
         private UUID closureId;
         private String closureCode;
     }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class GeocodeResponse {
+        private double lat;
+        private double lng;
+        private String formattedAddress;
+        private String provider;
+    }
 }

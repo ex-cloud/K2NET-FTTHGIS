@@ -87,6 +87,7 @@ public class MvtController {
         String closureScopeClause;
         String homepassScopeClause;
         String edgeScopeClause;
+        String zoneScopeClause;
         if (hasProject && hasOrg) {
             nodeScopeClause     = "      AND n.project_id = ?4 AND n.organization_id = ?5\n";
             popScopeClause      = "      AND p.project_id = ?4 AND p.organization_id = ?5\n";
@@ -94,6 +95,7 @@ public class MvtController {
             closureScopeClause  = "      AND jc.project_id = ?4 AND jc.organization_id = ?5\n";
             homepassScopeClause = "      AND hp.project_id = ?4 AND hp.organization_id = ?5\n";
             edgeScopeClause     = "      AND e.project_id = ?4 AND e.organization_id = ?5\n";
+            zoneScopeClause     = "      AND z.project_id = ?4 AND z.organization_id = ?5\n";
         } else if (hasProject) {
             nodeScopeClause     = "      AND n.project_id = ?4\n";
             popScopeClause      = "      AND p.project_id = ?4\n";
@@ -101,6 +103,7 @@ public class MvtController {
             closureScopeClause  = "      AND jc.project_id = ?4\n";
             homepassScopeClause = "      AND hp.project_id = ?4\n";
             edgeScopeClause     = "      AND e.project_id = ?4\n";
+            zoneScopeClause     = "      AND z.project_id = ?4\n";
         } else if (hasOrg) {
             nodeScopeClause     = "      AND n.organization_id = ?4\n";
             popScopeClause      = "      AND p.organization_id = ?4\n";
@@ -108,6 +111,7 @@ public class MvtController {
             closureScopeClause  = "      AND jc.organization_id = ?4\n";
             homepassScopeClause = "      AND hp.organization_id = ?4\n";
             edgeScopeClause     = "      AND e.organization_id = ?4\n";
+            zoneScopeClause     = "      AND z.organization_id = ?4\n";
         } else {
             nodeScopeClause     = "";
             popScopeClause      = "";
@@ -115,6 +119,7 @@ public class MvtController {
             closureScopeClause  = "";
             homepassScopeClause = "";
             edgeScopeClause     = "";
+            zoneScopeClause     = "";
         }
 
         StringBuilder sqlBuilder = new StringBuilder();
@@ -185,9 +190,20 @@ public class MvtController {
         sqlBuilder.append("      AND e.geom && bounds.bbox_geom\n");
         sqlBuilder.append("      AND ST_Intersects(e.geom, bounds.bbox_geom)\n");
         sqlBuilder.append("    LIMIT ").append(MAX_FEATURES_PER_TILE_LAYER).append("\n");
+        sqlBuilder.append("),\n");
+        sqlBuilder.append("mvt_zones AS (\n");
+        sqlBuilder.append("    SELECT ST_AsMvtGeom(ST_Transform(z.geom, 3857), bounds.tile_geom) AS geom,\n");
+        sqlBuilder.append("           z.id, z.code, z.name, z.zone_type, z.fill_color, z.area_sqm\n");
+        sqlBuilder.append("    FROM cad_zones z, bounds\n");
+        sqlBuilder.append("    WHERE z.deleted_at IS NULL\n");
+        sqlBuilder.append(zoneScopeClause);
+        sqlBuilder.append("      AND z.geom && bounds.bbox_geom\n");
+        sqlBuilder.append("      AND ST_Intersects(z.geom, bounds.bbox_geom)\n");
+        sqlBuilder.append("    LIMIT ").append(MAX_FEATURES_PER_TILE_LAYER).append("\n");
         sqlBuilder.append(")\n");
         sqlBuilder.append("SELECT COALESCE((SELECT ST_AsMvt(mvt_nodes.*, 'nodes') FROM mvt_nodes), ''::bytea) ||\n");
-        sqlBuilder.append("       COALESCE((SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges), ''::bytea) AS mvt");
+        sqlBuilder.append("       COALESCE((SELECT ST_AsMvt(mvt_edges.*, 'edges') FROM mvt_edges), ''::bytea) ||\n");
+        sqlBuilder.append("       COALESCE((SELECT ST_AsMvt(mvt_zones.*, 'zones') FROM mvt_zones), ''::bytea) AS mvt");
 
         Query query = entityManager.createNativeQuery(sqlBuilder.toString());
         query.setHint("jakarta.persistence.query.timeout", MVT_QUERY_TIMEOUT_MS);

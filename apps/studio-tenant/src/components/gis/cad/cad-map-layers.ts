@@ -16,8 +16,9 @@ export const CAD_SOURCES = {
 } as const;
 
 export const CAD_INTERACTIVE_LAYERS = [
-  "k2-cad-draft-lines",
   "k2-cad-draft-points",
+  "k2-cad-draft-lines",
+  "k2-cad-draft-zones-fill",
 ];
 
 export const MVT_SNAP_LAYER_IDS = [
@@ -48,6 +49,35 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
       tiles: buildVersionedMvtTiles(projectId),
     });
   }
+
+  // Live PostGIS Coverage / Cluster Zones (from mvt_zones)
+  if (!map.getLayer("ftth-zones-fill")) {
+    map.addLayer({
+      id: "ftth-zones-fill",
+      type: "fill",
+      source: "martin-mvt",
+      "source-layer": "zones",
+      paint: {
+        "fill-color": ["coalesce", ["get", "fill_color"], "#38bdf8"],
+        "fill-opacity": 0.14,
+      },
+    });
+  }
+  if (!map.getLayer("ftth-zones-outline")) {
+    map.addLayer({
+      id: "ftth-zones-outline",
+      type: "line",
+      source: "martin-mvt",
+      "source-layer": "zones",
+      paint: {
+        "line-color": ["coalesce", ["get", "fill_color"], "#38bdf8"],
+        "line-width": 2,
+      },
+    });
+  }
+  const zonesVis = layers.zones ? "visible" : "none";
+  map.setLayoutProperty("ftth-zones-fill", "visibility", zonesVis);
+  map.setLayoutProperty("ftth-zones-outline", "visibility", zonesVis);
 
   const mvtPairs: Array<[keyof MvtLayerToggleState, maplibregl.LayerSpecification]> = [
     ["cables", FTTH_VECTOR_LAYERS.cables],
@@ -101,6 +131,31 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
   if (!map.getSource(CAD_SOURCES.draft)) {
     map.addSource(CAD_SOURCES.draft, { type: "geojson", data: EMPTY_FC });
   }
+  if (!map.getLayer("k2-cad-draft-zones-fill")) {
+    map.addLayer({
+      id: "k2-cad-draft-zones-fill",
+      type: "fill",
+      source: CAD_SOURCES.draft,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: {
+        "fill-color": ["coalesce", ["get", "fillColor"], "#38bdf8"],
+        "fill-opacity": ["case", ["boolean", ["get", "selected"], false], 0.3, 0.16],
+      },
+    });
+  }
+  if (!map.getLayer("k2-cad-draft-zones-outline")) {
+    map.addLayer({
+      id: "k2-cad-draft-zones-outline",
+      type: "line",
+      source: CAD_SOURCES.draft,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: {
+        "line-color": ["coalesce", ["get", "fillColor"], "#38bdf8"],
+        "line-width": ["case", ["boolean", ["get", "selected"], false], 3.5, 2],
+        "line-dasharray": [3, 2],
+      },
+    });
+  }
   if (!map.getLayer("k2-cad-draft-lines")) {
     map.addLayer({
       id: "k2-cad-draft-lines",
@@ -148,6 +203,10 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
     });
   }
 
+  attachInteractiveOverlayLayers(map);
+}
+
+function attachInteractiveOverlayLayers(map: maplibregl.Map) {
   // Rubberband & Magnetic Snap Ring
   if (!map.getSource(CAD_SOURCES.rubberband)) {
     map.addSource(CAD_SOURCES.rubberband, { type: "geojson", data: EMPTY_FC });
@@ -252,6 +311,9 @@ export function applyMvtLayerVisibility(map: maplibregl.Map | null, layers: MvtL
       map.setLayoutProperty(layerId, "visibility", layers[key] ? "visible" : "none");
     }
   }
+  const zonesVis = layers.zones ? "visible" : "none";
+  if (map.getLayer("ftth-zones-fill")) map.setLayoutProperty("ftth-zones-fill", "visibility", zonesVis);
+  if (map.getLayer("ftth-zones-outline")) map.setLayoutProperty("ftth-zones-outline", "visibility", zonesVis);
 }
 
 export function findMagneticSnapTarget(
@@ -265,7 +327,7 @@ export function findMagneticSnapTarget(
   let bestDist = radiusPx;
 
   for (const item of draftItems) {
-    if (item.kind === "cable" || item.kind === "move" || item.kind === "split") continue;
+    if (item.kind === "cable" || item.kind === "move" || item.kind === "split" || item.kind === "zone") continue;
     const projected = map.project(item.coordinates);
     const dist = Math.hypot(projected.x - point.x, projected.y - point.y);
     if (dist <= bestDist) {

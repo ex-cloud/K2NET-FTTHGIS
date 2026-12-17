@@ -22,7 +22,7 @@ export function useCadWorkspaceMutations({
   setUndoStack,
   setRedoStack,
   setActiveLine,
-  setSelectedId,
+  setSelectedIds,
   setCommitModalOpen,
   t,
 }: {
@@ -35,7 +35,7 @@ export function useCadWorkspaceMutations({
   setUndoStack: React.Dispatch<React.SetStateAction<CadDraftItem[][]>>;
   setRedoStack: React.Dispatch<React.SetStateAction<CadDraftItem[][]>>;
   setActiveLine: React.Dispatch<React.SetStateAction<[number, number][]>>;
-  setSelectedId: React.Dispatch<React.SetStateAction<string | null>>;
+  setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>;
   setCommitModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   t: ReturnType<typeof useTranslation>["t"];
 }) {
@@ -102,7 +102,7 @@ export function useCadWorkspaceMutations({
       setUndoStack([]);
       setRedoStack([]);
       setActiveLine([]);
-      setSelectedId(null);
+      setSelectedIds([]);
       void clearLocalDraftBackup(workspaceId);
       refreshMvtSourceTiles(mapRef.current, projectId);
       void queryClient.invalidateQueries({ queryKey: ["cad-workspace-detail", workspaceId] });
@@ -112,9 +112,17 @@ export function useCadWorkspaceMutations({
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const geocodeMutation = useMutation({
+    mutationFn: (q: string) =>
+      apiClient<{ lat: number; lng: number; formattedAddress: string; provider: string }>(
+        `/api/v1/network/cad/geocode?projectId=${encodeURIComponent(projectId)}&q=${encodeURIComponent(q)}`
+      ),
+  });
+
   return {
     snapRouteMutation,
     saveDraftMutation,
     commitMutation,
+    geocodeMutation,
   };
 }

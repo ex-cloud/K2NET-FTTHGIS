@@ -30,6 +30,9 @@ public class CadCommitRequestDto {
     @Builder.Default
     private List<CadDraftSplitPayload> splits = new ArrayList<>();
 
+    @Builder.Default
+    private List<CadDraftZonePayload> zones = new ArrayList<>();
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -105,6 +108,22 @@ public class CadCommitRequestDto {
         private Double splitLat;
         private String closureCode;
         private String closureType;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CadDraftZonePayload {
+        private String clientTempId;
+        private String code;
+        private String name;
+        private String zoneType;
+        private String fillColor;
+        private Double areaSqm;
+        private Double perimeterM;
+        private List<double[]> coordinates;
+        private String notes;
     }
 
     @Data

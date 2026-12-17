@@ -38,7 +38,18 @@ export interface CadWorkspaceRecord {
 
 export type CadNodeKind = "pop" | "pole" | "closure" | "odc" | "odp" | "homepass";
 export type CadCableTier = "feeder" | "distribution" | "drop";
-export type CadTool = "select" | "pan" | "measure" | "redline" | "split" | CadCableTier | CadNodeKind;
+export type CadShapeTool = "polygon" | "rectangle" | "circle";
+export type CadZoneType = "CLUSTER_BOUNDARY" | "FDH_AREA" | "FAT_AREA" | "RESTRICTED_ROW" | "SURVEY_AREA";
+export type CadTool =
+  | "select"
+  | "box_select"
+  | "pan"
+  | "measure"
+  | "redline"
+  | "split"
+  | CadShapeTool
+  | CadCableTier
+  | CadNodeKind;
 
 export interface RedlinePickTarget {
   assetId: string;
@@ -111,10 +122,47 @@ export interface CadDraftSplit {
   coordinates: [number, number];
 }
 
-export type CadDraftItem = CadDraftNode | CadDraftCable | CadDraftMove | CadDraftSplit;
+export interface CadDraftZone {
+  id: string;
+  kind: "zone";
+  code: string;
+  name: string;
+  zoneType: CadZoneType;
+  fillColor: string;
+  areaSqm: number;
+  perimeterM: number;
+  /** Exterior polygon ring vertices (open or closed). */
+  coordinates: [number, number][];
+  notes?: string;
+}
+
+export type CadDraftItem = CadDraftNode | CadDraftCable | CadDraftMove | CadDraftSplit | CadDraftZone;
 
 export function isCadDraftNode(item: CadDraftItem): item is CadDraftNode {
-  return item.kind !== "cable" && item.kind !== "move" && item.kind !== "split";
+  return item.kind !== "cable" && item.kind !== "move" && item.kind !== "split" && item.kind !== "zone";
+}
+
+export interface CadValidationIssue {
+  severity: "ERROR" | "WARNING";
+  category: string;
+  clientTempId?: string | null;
+  kind?: string | null;
+  code?: string | null;
+  message: string;
+}
+
+export interface CadValidationResult {
+  valid: boolean;
+  errorCount: number;
+  warningCount: number;
+  issues: CadValidationIssue[];
+}
+
+export interface ScreenSelectionBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 
 export interface SnapTarget {
