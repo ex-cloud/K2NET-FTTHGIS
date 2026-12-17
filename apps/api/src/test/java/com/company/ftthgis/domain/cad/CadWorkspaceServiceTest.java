@@ -10,6 +10,7 @@ import com.company.ftthgis.domain.cad.service.CadSpatialAutomationService;
 import com.company.ftthgis.domain.cad.service.CadWorkspaceService;
 import com.company.ftthgis.domain.cad.service.CadZoneService;
 import com.company.ftthgis.domain.network.dto.FiberCableDto;
+import com.company.ftthgis.domain.network.dto.NetworkPoleDto;
 import com.company.ftthgis.domain.network.dto.ODCDto;
 import com.company.ftthgis.domain.network.dto.ODPDto;
 import com.company.ftthgis.domain.network.entity.NetworkPop;
@@ -242,5 +243,46 @@ class CadWorkspaceServiceTest {
         assertEquals("AS_BUILT", result.getWorkspace().getStatus());
         verify(spatialAutomationService).updateAssetGeometry(any());
         verify(spatialAutomationService).splitCableAtClosure(any());
+    }
+
+    @Test
+    void commitWorkspace_ignoresIncompatibleParentKindAndPreservesNote() {
+        UUID wsId = UUID.randomUUID();
+        UUID realPoleId = UUID.randomUUID();
+        UUID realOdpId = UUID.randomUUID();
+
+        CadDesignWorkspace ws = CadDesignWorkspace.builder()
+                .id(wsId).organization(org).project(project).code("DES-SNAP-01").name("Snap Guard")
+                .designStage("HLD").status("DRAFT").committedAssetsCount(0).build();
+
+        NetworkPoleDto poleRes = NetworkPoleDto.builder().id(realPoleId).code("CAB-DST-5911-P01").build();
+        ODPDto odpRes = new ODPDto();
+        odpRes.setId(realOdpId);
+        odpRes.setCode("ODP-CAD-2012");
+
+        when(workspaceRepository.findByIdAndOrganizationId(wsId, orgId)).thenReturn(Optional.of(ws));
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(networkPoleService.createPole(any(NetworkPoleDto.class))).thenReturn(poleRes);
+        when(odpService.createOdp(any(ODPDto.class))).thenReturn(odpRes);
+        when(workspaceRepository.save(any(CadDesignWorkspace.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CadCommitRequestDto req = CadCommitRequestDto.builder()
+                .nodes(List.of(
+                        CadCommitRequestDto.CadDraftNodePayload.builder()
+                                .clientTempId("tmp-pole-1").kind("POLE").code("CAB-DST-5911-P01")
+                                .lng(107.637).lat(-6.903).build(),
+                        CadCommitRequestDto.CadDraftNodePayload.builder()
+                                .clientTempId("tmp-odp-1").kind("ODP").code("ODP-CAD-2012")
+                                .parentRefId("tmp-pole-1").parentRefCode("CAB-DST-5911-P01")
+                                .lng(107.637).lat(-6.903).totalPort(16).build()
+                ))
+                .build();
+
+        service.commitWorkspace(wsId, req);
+
+        ArgumentCaptor<ODPDto> odpCaptor = ArgumentCaptor.forClass(ODPDto.class);
+        verify(odpService).createOdp(odpCaptor.capture());
+        assertNull(odpCaptor.getValue().getOdcId(), "POLE UUID must never be assigned as ODP.odcId");
+        assertTrue(odpCaptor.getValue().getLastNote().contains("CAB-DST-5911-P01"));
     }
 }

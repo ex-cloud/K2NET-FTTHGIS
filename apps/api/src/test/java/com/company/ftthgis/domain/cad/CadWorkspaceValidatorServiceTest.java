@@ -94,4 +94,21 @@ class CadWorkspaceValidatorServiceTest {
         assertTrue(res.isValid());
         assertEquals(0, res.getErrorCount());
     }
+
+    @Test
+    void validateBatch_warnsOnIncompatibleParentKind() {
+        CadCommitRequestDto req = CadCommitRequestDto.builder()
+                .nodes(List.of(
+                        CadCommitRequestDto.CadDraftNodePayload.builder().clientTempId("p1").kind("POLE").code("POLE-01").lng(107.6).lat(-6.9).build(),
+                        CadCommitRequestDto.CadDraftNodePayload.builder().clientTempId("o1").kind("ODP").code("ODP-01").lng(107.6).lat(-6.9)
+                                .parentRefId("p1").parentRefCode("POLE-01").build()
+                ))
+                .build();
+
+        CadValidationDto res = service.validateBatch(wsId, req);
+        assertTrue(res.isValid());
+        assertEquals(0, res.getErrorCount());
+        assertEquals(1, res.getWarningCount());
+        assertTrue(res.getIssues().stream().anyMatch(i -> "INVALID_PARENT".equals(i.getCategory()) && "o1".equals(i.getClientTempId())));
+    }
 }
