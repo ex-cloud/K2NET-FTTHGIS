@@ -8,6 +8,7 @@ import {
 } from "./cad-geometry";
 import {
   isCadDraftNode,
+  type CadDraftAnnotation,
   type CadDraftCable,
   type CadDraftItem,
   type CadDraftMove,
@@ -108,7 +109,19 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       coordinates: z.coordinates,
       notes: z.notes || null,
     }));
-  return { nodes, cables, moves, splits, zones };
+  const annotations = items
+    .filter((i): i is CadDraftAnnotation => i.kind === "annotation")
+    .map((a) => ({
+      clientTempId: a.id,
+      code: a.code,
+      title: a.title || a.code,
+      body: a.body || null,
+      category: a.category,
+      photoObjectKey: a.photoObjectKey || null,
+      lng: a.coordinates[0],
+      lat: a.coordinates[1],
+    }));
+  return { nodes, cables, moves, splits, zones, annotations };
 }
 
 export function resolveCadHint(
@@ -119,6 +132,8 @@ export function resolveCadHint(
   if (tool === "select") return t("gis.cad_hint_select");
   if (tool === "box_select") return t("gis.cad_hint_box_select");
   if (tool === "measure") return t("gis.cad_hint_measure");
+  if (tool === "measure_area") return t("gis.cad_hint_measure_area");
+  if (tool === "annotation") return t("gis.cad_hint_annotation");
   if (tool === "pan") return t("gis.cad_click_hint_pan");
   if (tool === "polygon") return t("gis.cad_hint_polygon");
   if (tool === "rectangle") return t("gis.cad_hint_rectangle");
@@ -145,18 +160,20 @@ export function computeLiveHudMeasurements(
   cursorCoord: [number, number] | null,
   measurePoints: [number, number][],
   selectedTool: CadTool
-): { liveSegmentMeters: number; liveTotalMeters: number; measureMeters: number } {
+): { liveSegmentMeters: number; liveTotalMeters: number; measureMeters: number; measureAreaSqm: number } {
   const activeEndCoord = snapTarget?.coordinates || cursorCoord;
   const liveSegmentMeters =
     activeLine.length > 0 && activeEndCoord
       ? haversineMeters(activeLine[activeLine.length - 1], activeEndCoord)
       : 0;
   const liveTotalMeters = activeLine.length > 0 ? polylineLengthMeters(activeLine) + liveSegmentMeters : 0;
-  const measureMeters =
-    measurePoints.length > 0 && cursorCoord && selectedTool === "measure"
-      ? polylineLengthMeters([...measurePoints, cursorCoord])
-      : polylineLengthMeters(measurePoints);
-  return { liveSegmentMeters, liveTotalMeters, measureMeters };
+  const measureFull =
+    measurePoints.length > 0 && cursorCoord && (selectedTool === "measure" || selectedTool === "measure_area")
+      ? [...measurePoints, cursorCoord]
+      : measurePoints;
+  const measureMeters = selectedTool === "measure_area" ? 0 : polylineLengthMeters(measureFull);
+  const measureAreaSqm = selectedTool === "measure_area" && measureFull.length >= 3 ? polygonAreaSqm(measureFull) : 0;
+  return { liveSegmentMeters, liveTotalMeters, measureMeters, measureAreaSqm };
 }
 
 export function createStagedMoveItem(req: {

@@ -18,6 +18,7 @@ import {
   Check,
   Trash2,
   Download,
+  Upload,
   Map as MapIcon,
   Eye,
   Route,
@@ -29,9 +30,11 @@ import {
 import type { BasemapMode } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
 import type { RedlinePickTarget, SnapTarget } from "./cad-types";
+import { formatAreaLabel } from "./cad-geometry";
 
 export interface MvtLayerToggleState {
   zones: boolean;
+  annotations: boolean;
   cables: boolean;
   pop: boolean;
   olt: boolean;
@@ -70,8 +73,9 @@ export function CadStudioToolbar({
   onRedo,
   onFitDraft,
   onClear,
-  onExportGeoJson,
-  onExportKml,
+  onOpenImport,
+  onOpenExport,
+  overlayCount = 0,
   readOnly = false,
 }: {
   searchQuery: string;
@@ -100,8 +104,9 @@ export function CadStudioToolbar({
   onRedo: () => void;
   onFitDraft: () => void;
   onClear: () => void;
-  onExportGeoJson: () => void;
-  onExportKml: () => void;
+  onOpenImport: () => void;
+  onOpenExport: () => void;
+  overlayCount?: number;
   readOnly?: boolean;
 }) {
   const { t } = useTranslation();
@@ -109,6 +114,7 @@ export function CadStudioToolbar({
 
   const layerLabels: Array<{ key: keyof MvtLayerToggleState; label: string }> = [
     { key: "zones", label: t("gis.cad_layer_zones") },
+    { key: "annotations", label: t("gis.cad_layer_annotations") },
     { key: "cables", label: t("gis.layer_cables") },
     { key: "pop", label: t("gis.layer_pops") },
     { key: "olt", label: t("gis.layer_olts") },
@@ -217,13 +223,13 @@ export function CadStudioToolbar({
           <LocateFixed className="size-3.5" />
           {t("gis.cad_fit_draft")}
         </Button>
-        <Button size="sm" variant="outline" disabled={!hasDrafts} onClick={onExportKml} className="h-7 px-2 text-xs font-medium gap-1">
-          <Download className="size-3.5" />
-          KML
+        <Button size="sm" variant={overlayCount > 0 ? "secondary" : "outline"} onClick={onOpenImport} className="h-7 px-2 text-xs font-medium gap-1">
+          <Upload className="size-3.5" />
+          {t("gis.cad_btn_import_overlay")}{overlayCount > 0 ? ` (${overlayCount})` : ""}
         </Button>
-        <Button size="sm" variant="outline" disabled={!hasDrafts} onClick={onExportGeoJson} className="h-7 px-2 text-xs font-medium gap-1">
+        <Button size="sm" variant="outline" onClick={onOpenExport} className="h-7 px-2 text-xs font-medium gap-1">
           <Download className="size-3.5" />
-          GeoJSON
+          {t("gis.cad_btn_export_pdf")}
         </Button>
         {!readOnly && (
           <Button variant="ghost" size="sm" disabled={!hasDrafts && !hasActiveLine} onClick={onClear} className="h-7 px-2 text-xs text-destructive gap-1">
@@ -245,6 +251,7 @@ export function CadMapHudOverlay({
   liveSegmentMeters,
   liveTotalMeters,
   measureMeters,
+  measureAreaSqm = 0,
   canConvertMeasure,
   onConvertMeasure,
   onClearMeasure,
@@ -257,6 +264,7 @@ export function CadMapHudOverlay({
   liveSegmentMeters: number;
   liveTotalMeters: number;
   measureMeters: number;
+  measureAreaSqm?: number;
   canConvertMeasure: boolean;
   onConvertMeasure: () => void;
   onClearMeasure: () => void;
@@ -290,11 +298,15 @@ export function CadMapHudOverlay({
             <span>Total: {(liveTotalMeters / 1000).toFixed(3)} km ({liveTotalMeters.toFixed(0)} m)</span>
           </div>
         )}
-        {measureMeters > 0 && (
+        {(measureMeters > 0 || measureAreaSqm > 0) && (
           <div className="inline-flex items-center gap-2 self-start rounded-md border border-border bg-card/95 px-2.5 py-1 text-[11px] font-mono text-foreground backdrop-blur-md pointer-events-auto">
             <Ruler className="size-3" />
-            <span>{(measureMeters / 1000).toFixed(3)} km ({measureMeters.toFixed(1)} m)</span>
-            {canConvertMeasure && (
+            <span>
+              {measureAreaSqm > 0
+                ? `${t("gis.cad_area_label")}: ${formatAreaLabel(measureAreaSqm)}`
+                : `${(measureMeters / 1000).toFixed(3)} km (${measureMeters.toFixed(1)} m)`}
+            </span>
+            {canConvertMeasure && measureAreaSqm === 0 && (
               <button type="button" onClick={onConvertMeasure} className="underline font-medium text-foreground hover:opacity-80">
                 {t("gis.cad_convert_measure")}
               </button>

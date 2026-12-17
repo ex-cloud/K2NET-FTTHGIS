@@ -130,6 +130,11 @@ function handleSelectClick(
   }
 }
 
+function buildNewAnnotation(rawPt: [number, number]) {
+  const code = `NOTE-${String(Date.now()).slice(-4)}`;
+  return { id: `cad-ann-${Date.now()}`, kind: "annotation" as const, code, title: code, category: "SURVEY_NOTE" as const, coordinates: rawPt };
+}
+
 export function createCadMapInstance({
   container,
   projectId,
@@ -156,6 +161,7 @@ export function createCadMapInstance({
     center,
     zoom,
     doubleClickZoom: false,
+    canvasContextAttributes: { preserveDrawingBuffer: true },
     transformRequest: (url) => {
       const isSameOrigin = url.startsWith("/") || (typeof window !== "undefined" && url.startsWith(window.location.origin));
       if (isSameOrigin && (url.includes("/api/v1/network/mvt") || url.includes("/tiles/"))) {
@@ -287,10 +293,8 @@ export function createCadMapInstance({
       }
       return;
     }
-    if (tool === "measure") {
-      callbacks.setMeasurePoints((prev) => [...prev, rawPt]);
-      return;
-    }
+    if (tool === "measure" || tool === "measure_area") { callbacks.setMeasurePoints((prev) => [...prev, rawPt]); return; }
+    if (tool === "annotation") { const ann = buildNewAnnotation(rawPt); callbacks.commitSnapshot([...refs.draftRef.current, ann]); callbacks.setSelectedIds([ann.id]); return; }
     if (tool === "rectangle" || tool === "circle") {
       if (refs.activeLineRef.current.length === 0) {
         callbacks.setActiveLine([rawPt]);

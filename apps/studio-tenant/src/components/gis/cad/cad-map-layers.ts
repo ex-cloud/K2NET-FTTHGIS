@@ -13,6 +13,7 @@ export const CAD_SOURCES = {
   handles: "k2-cad-handles-source",
   measure: "k2-cad-measure-source",
   odpRings: "k2-cad-odp-rings-source",
+  overlay: "k2-cad-overlay-source",
 } as const;
 
 export const CAD_INTERACTIVE_LAYERS = [
@@ -78,6 +79,23 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
   const zonesVis = layers.zones ? "visible" : "none";
   map.setLayoutProperty("ftth-zones-fill", "visibility", zonesVis);
   map.setLayoutProperty("ftth-zones-outline", "visibility", zonesVis);
+
+  // Live PostGIS Survey Annotations / Photo Pins (from mvt_annotations)
+  if (!map.getLayer("ftth-annotations")) {
+    map.addLayer({
+      id: "ftth-annotations",
+      type: "circle",
+      source: "martin-mvt",
+      "source-layer": "annotations",
+      paint: {
+        "circle-radius": 6,
+        "circle-color": "#ec4899",
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+  map.setLayoutProperty("ftth-annotations", "visibility", layers.annotations ? "visible" : "none");
 
   const mvtPairs: Array<[keyof MvtLayerToggleState, maplibregl.LayerSpecification]> = [
     ["cables", FTTH_VECTOR_LAYERS.cables],
@@ -194,6 +212,7 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
           "closure", MAP_COLORS.jointClosure,
           "split", MAP_COLORS.jointClosure,
           "move", "#f59e0b",
+          "annotation", "#ec4899",
           "homepass", MAP_COLORS.homepass,
           "#38bdf8",
         ],
@@ -282,6 +301,15 @@ function attachInteractiveOverlayLayers(map: maplibregl.Map) {
       paint: { "line-color": "#f59e0b", "line-width": 2.5, "line-dasharray": [3, 2] },
     });
   }
+  if (!map.getLayer("k2-cad-measure-fill")) {
+    map.addLayer({
+      id: "k2-cad-measure-fill",
+      type: "fill",
+      source: CAD_SOURCES.measure,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": "#f59e0b", "fill-opacity": 0.22, "fill-outline-color": "#f59e0b" },
+    });
+  }
   if (!map.getLayer("k2-cad-measure-points")) {
     map.addLayer({
       id: "k2-cad-measure-points",
@@ -289,6 +317,38 @@ function attachInteractiveOverlayLayers(map: maplibregl.Map) {
       source: CAD_SOURCES.measure,
       filter: ["==", ["geometry-type"], "Point"],
       paint: { "circle-radius": 4.5, "circle-color": "#f59e0b", "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff" },
+    });
+  }
+
+  // Reference Overlay (read-only KML/GeoJSON/Shapefile)
+  if (!map.getSource(CAD_SOURCES.overlay)) {
+    map.addSource(CAD_SOURCES.overlay, { type: "geojson", data: EMPTY_FC });
+  }
+  if (!map.getLayer("k2-cad-overlay-fill")) {
+    map.addLayer({
+      id: "k2-cad-overlay-fill",
+      type: "fill",
+      source: CAD_SOURCES.overlay,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": "#a855f7", "fill-opacity": 0.14 },
+    });
+  }
+  if (!map.getLayer("k2-cad-overlay-line")) {
+    map.addLayer({
+      id: "k2-cad-overlay-line",
+      type: "line",
+      source: CAD_SOURCES.overlay,
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": "#a855f7", "line-width": 2, "line-dasharray": [4, 2] },
+    });
+  }
+  if (!map.getLayer("k2-cad-overlay-point")) {
+    map.addLayer({
+      id: "k2-cad-overlay-point",
+      type: "circle",
+      source: CAD_SOURCES.overlay,
+      filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 4.5, "circle-color": "#a855f7", "circle-opacity": 0.85, "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff" },
     });
   }
 }
@@ -314,6 +374,7 @@ export function applyMvtLayerVisibility(map: maplibregl.Map | null, layers: MvtL
   const zonesVis = layers.zones ? "visible" : "none";
   if (map.getLayer("ftth-zones-fill")) map.setLayoutProperty("ftth-zones-fill", "visibility", zonesVis);
   if (map.getLayer("ftth-zones-outline")) map.setLayoutProperty("ftth-zones-outline", "visibility", zonesVis);
+  if (map.getLayer("ftth-annotations")) map.setLayoutProperty("ftth-annotations", "visibility", layers.annotations ? "visible" : "none");
 }
 
 export function findMagneticSnapTarget(

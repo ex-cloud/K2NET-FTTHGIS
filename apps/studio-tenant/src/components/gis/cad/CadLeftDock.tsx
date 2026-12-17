@@ -16,6 +16,8 @@ import {
   Move,
   Scissors,
   Ruler,
+  StickyNote,
+  SquareDashed,
   ChevronRight,
 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
@@ -110,6 +112,14 @@ export function CadLeftDock({
       label: t("gis.cad_dock_measure"),
       options: [
         { id: "measure", label: t("gis.cad_tool_measure"), shortcut: "M", icon: <Ruler className="size-4" /> },
+        { id: "measure_area", label: t("gis.cad_tool_measure_area"), shortcut: "Y", icon: <SquareDashed className="size-4" /> },
+      ],
+    },
+    {
+      key: "annotate",
+      label: t("gis.cad_dock_annotate"),
+      options: [
+        { id: "annotation", label: t("gis.cad_tool_annotation"), shortcut: "A", icon: <StickyNote className="size-4" /> },
       ],
     },
   ];

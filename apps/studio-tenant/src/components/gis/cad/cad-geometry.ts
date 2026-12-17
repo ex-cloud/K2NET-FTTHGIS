@@ -343,10 +343,16 @@ export function buildRubberBandGeoJson(
   return { type: "FeatureCollection", features };
 }
 
-export function buildMeasureGeoJson(points: [number, number][], cursor: [number, number] | null): FeatureCollection {
+export function buildMeasureGeoJson(points: [number, number][], cursor: [number, number] | null, isArea = false): FeatureCollection {
   const features: Feature[] = [];
   const full = cursor && points.length > 0 ? [...points, cursor] : points;
-  if (full.length >= 2) {
+  if (isArea && full.length >= 3) {
+    features.push({
+      type: "Feature",
+      geometry: { type: "Polygon", coordinates: [[...full, full[0]]] },
+      properties: { kind: "measure_area" },
+    });
+  } else if (full.length >= 2) {
     features.push({
       type: "Feature",
       geometry: { type: "LineString", coordinates: full },
@@ -489,7 +495,8 @@ export function exportDraftAsKml(workspaceCode: string, workspaceName: string, i
     if (item.kind === "split") {
       return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`SPLIT ${item.cableCode} (${item.closureType})`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;
     }
-    return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`${item.kind.toUpperCase()} · ${item.name}`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;
+    const label = item.kind === "annotation" ? item.title : item.name;
+    return `    <Placemark><name>${escapeXml(item.code)}</name><description>${escapeXml(`${item.kind.toUpperCase()} · ${label}`)}</description><Point><coordinates>${item.coordinates[0]},${item.coordinates[1]},0</coordinates></Point></Placemark>`;
   });
   const kml = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n    <name>${escapeXml(`${workspaceCode} - ${workspaceName}`)}</name>\n${placemarks.join("\n")}\n  </Document>\n</kml>`;
   const blob = new Blob([kml], { type: "application/vnd.google-earth.kml+xml;charset=utf-8;" });

@@ -13,6 +13,7 @@ import {
 } from "@k2net/ui";
 import {
   Activity,
+  ArrowLeftRight,
   Crosshair,
   Milestone,
   Scan,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import { formatAreaLabel, getItemAnchorCoord, isPointInPolygon } from "./cad-geometry";
+import { CadAnnotationInspector } from "./CadAnnotationInspector";
 import {
   expectedParentAssetType,
   isCadDraftNode,
@@ -57,6 +59,7 @@ function formatDraftSubtitle(item: CadDraftItem): string {
   if (item.kind === "move") return `AS-BUILT MOVE · ${item.assetType}`;
   if (item.kind === "split") return `SPLIT ${item.cableCode} · ${item.closureType}`;
   if (item.kind === "zone") return `${item.zoneType} · ${formatAreaLabel(item.areaSqm)}`;
+  if (item.kind === "annotation") return `${item.category}${item.photoObjectKey ? " · 📷" : ""}`;
   return `${item.kind.toUpperCase()}${item.parentRefCode ? ` → ${item.parentRefCode}` : ""}`;
 }
 
@@ -155,6 +158,8 @@ function CableInspectorFields({
   onPoleOwnershipChange,
   onUpdateItem,
   onGeneratePoles,
+  onReverseCable,
+  onOffsetCable,
 }: {
   cable: CadDraftCable;
   poleSpacing: number;
@@ -163,6 +168,8 @@ function CableInspectorFields({
   onPoleOwnershipChange: (v: CadDraftNode["ownershipType"]) => void;
   onUpdateItem: (id: string, patch: Partial<CadDraftItem>) => void;
   onGeneratePoles?: (cable: CadDraftCable, spacingM: number, ownership: CadDraftNode["ownershipType"]) => void;
+  onReverseCable?: (cableId: string) => void;
+  onOffsetCable?: (cableId: string, meters: number) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -187,6 +194,22 @@ function CableInspectorFields({
           </div>
         </div>
       </div>
+      {(onReverseCable || onOffsetCable) && (
+        <div className="flex flex-wrap items-center gap-1">
+          {onReverseCable && (
+            <Button type="button" size="xs" variant="outline" onClick={() => onReverseCable(cable.id)} className="h-6 px-2 text-[11px] font-medium gap-1">
+              <ArrowLeftRight className="size-3" />
+              {t("gis.cad_cable_reverse")}
+            </Button>
+          )}
+          {onOffsetCable && (
+            <>
+              <Button type="button" size="xs" variant="outline" onClick={() => onOffsetCable(cable.id, -3)} className="h-6 px-1.5 text-[11px] font-mono">-3m</Button>
+              <Button type="button" size="xs" variant="outline" onClick={() => onOffsetCable(cable.id, 3)} className="h-6 px-1.5 text-[11px] font-mono">+3m</Button>
+            </>
+          )}
+        </div>
+      )}
       {onGeneratePoles && (
         <div className="rounded-md border border-border bg-background/60 p-2 space-y-2">
           <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
@@ -316,6 +339,7 @@ function NodeInspectorFields({
 }
 
 export function CadDraftInspector({
+  projectId,
   items,
   selectedIds,
   onSelectIds,
@@ -326,10 +350,13 @@ export function CadDraftInspector({
   onDeleteItem,
   defaultPoleSpacingM = 50,
   onGeneratePoles,
+  onReverseCable,
+  onOffsetCable,
   opticalBudget,
   totalMeters,
   totalCost,
 }: {
+  projectId?: string;
   items: CadDraftItem[];
   selectedIds: string[];
   onSelectIds: (ids: string[]) => void;
@@ -340,6 +367,8 @@ export function CadDraftInspector({
   onDeleteItem: (id: string) => void;
   defaultPoleSpacingM?: number;
   onGeneratePoles?: (cable: CadDraftCable, spacingM: number, ownership: CadDraftNode["ownershipType"]) => void;
+  onReverseCable?: (cableId: string) => void;
+  onOffsetCable?: (cableId: string, meters: number) => void;
   opticalBudget: OpticalBudgetSummary;
   totalMeters: number;
   totalCost: number;
@@ -465,6 +494,13 @@ export function CadDraftInspector({
                     onSelectInsideZone={onSelectInsideZone}
                   />
                 )}
+                {selected.kind === "annotation" && (
+                  <CadAnnotationInspector
+                    projectId={projectId || ""}
+                    item={selected}
+                    onUpdate={(patch) => onUpdateItem(selected.id, patch)}
+                  />
+                )}
                 {selected.kind === "cable" && (
                   <CableInspectorFields
                     cable={selected}
@@ -474,6 +510,8 @@ export function CadDraftInspector({
                     onPoleOwnershipChange={setPoleOwnership}
                     onUpdateItem={onUpdateItem}
                     onGeneratePoles={onGeneratePoles}
+                    onReverseCable={onReverseCable}
+                    onOffsetCable={onOffsetCable}
                   />
                 )}
                 {isCadDraftNode(selected) && (

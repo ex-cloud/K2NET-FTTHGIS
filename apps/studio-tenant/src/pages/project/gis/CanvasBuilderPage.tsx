@@ -18,8 +18,6 @@ import {
   cableSpecForTier,
   computeDraftMetrics,
   computeOpticalLinkBudget,
-  exportDraftAsGeoJson,
-  exportDraftAsKml,
   generatePolesAlongCable,
   isCableTool,
   loadLocalDraftBackup,
@@ -34,6 +32,10 @@ import { CadDraftInspector, CadPreCommitModal } from "../../../components/gis/ca
 import { CadRedlineConfirmModal, CadSplitCableModal } from "../../../components/gis/cad/CadAutomationModals";
 import { CadStudioHeader } from "../../../components/gis/cad/CadStudioHeader";
 import { CadWorkspaceWizardModal } from "../../../components/gis/cad/CadWorkspaceWizardModal";
+import { CadImportOverlayModal } from "../../../components/gis/cad/CadImportOverlayModal";
+import { CadExportModal } from "../../../components/gis/cad/CadExportModal";
+import { CadSelectionBoxOverlay, useCadKeyboardShortcuts } from "../../../components/gis/cad/cad-shortcuts";
+import { useCadWaveBHandlers } from "../../../components/gis/cad/useCadWaveBHandlers";
 import { isWorkspaceLocked, UnlockCadWorkspaceDialog, useCadLifecycleMutations } from "../../../components/gis/cad/CadGovernanceModals";
 import { CadMapHudOverlay, CadStudioToolbar, type MvtLayerToggleState } from "../../../components/gis/cad/CadStudioControls";
 import {
@@ -67,97 +69,9 @@ import {
 } from "../../../components/gis/cad/cad-types";
 
 const DEFAULT_LAYERS: MvtLayerToggleState = {
-  zones: true, cables: true, pop: true, olt: true, odc: true, odp: true,
+  zones: true, annotations: true, cables: true, pop: true, olt: true, odc: true, odp: true,
   pole: true, closure: true, homepass: true, customer: true,
 };
-
-const TOOL_SHORTCUTS: Record<string, CadTool> = {
-  v: "select",
-  b: "box_select",
-  h: "pan",
-  l: "distribution",
-  f: "feeder",
-  d: "drop",
-  p: "pole",
-  o: "odp",
-  c: "odc",
-  j: "closure",
-  n: "homepass",
-  k: "pop",
-  g: "polygon",
-  r: "rectangle",
-  q: "circle",
-  e: "redline",
-  x: "split",
-  m: "measure",
-};
-
-function CadSelectionBoxOverlay({ box }: { box: ScreenSelectionBox | null }) {
-  if (!box) return null;
-  return (
-    <div
-      className="pointer-events-none absolute z-20 border-2 border-primary bg-primary/15"
-      style={{
-        left: Math.min(box.x1, box.x2),
-        top: Math.min(box.y1, box.y2),
-        width: Math.abs(box.x2 - box.x1),
-        height: Math.abs(box.y2 - box.y1),
-      }}
-    />
-  );
-}
-
-function useCadKeyboardShortcuts({
-  isLocked,
-  toolRef,
-  activeLineRef,
-  selectedCount,
-  handleSelectTool,
-  finishPolygonShape,
-  finishCurrentLine,
-  handleUndo,
-  handleRedo,
-  handleBulkDelete,
-  onEscape,
-}: {
-  isLocked: boolean;
-  toolRef: React.MutableRefObject<CadTool>;
-  activeLineRef: React.MutableRefObject<[number, number][]>;
-  selectedCount: number;
-  handleSelectTool: (t: CadTool) => void;
-  finishPolygonShape: (ring: [number, number][]) => void;
-  finishCurrentLine: (s: SnapTarget | null) => void;
-  handleUndo: () => void;
-  handleRedo: () => void;
-  handleBulkDelete: () => void;
-  onEscape: () => void;
-}) {
-  React.useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || isLocked) return;
-      const key = e.key.toLowerCase();
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && TOOL_SHORTCUTS[key]) {
-        e.preventDefault(); handleSelectTool(TOOL_SHORTCUTS[key]); return;
-      }
-      if (e.key === "Enter" && toolRef.current === "polygon" && activeLineRef.current.length >= 3) {
-        e.preventDefault(); finishPolygonShape(activeLineRef.current);
-      } else if (e.key === "Enter" && activeLineRef.current.length >= 2) {
-        e.preventDefault(); finishCurrentLine(null);
-      } else if (e.key === "Escape") {
-        onEscape();
-      } else if ((e.ctrlKey || e.metaKey) && key === "z") {
-        e.preventDefault(); if (e.shiftKey) handleRedo(); else handleUndo();
-      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
-        e.preventDefault(); handleRedo();
-      } else if (e.key === "Delete" && selectedCount > 0) {
-        e.preventDefault(); handleBulkDelete();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isLocked, toolRef, activeLineRef, selectedCount, handleSelectTool, finishPolygonShape, finishCurrentLine, handleUndo, handleRedo, handleBulkDelete, onEscape]);
-}
 
 function resolveWorkspaceMeta(ws?: CadWorkspaceRecord) {
   return {
@@ -172,7 +86,7 @@ function resolveWorkspaceMeta(ws?: CadWorkspaceRecord) {
 }
 
 export function CanvasBuilderPage() {
-  const { t } = useTranslation();
+  const { t, formatCurrency } = useTranslation();
   const params = useParams({ strict: false }) as { projectId?: string; workspaceId?: string };
   const navigate = useNavigate();
   const projectId = params?.projectId || "";
@@ -304,6 +218,11 @@ export function CanvasBuilderPage() {
   });
 
   const bulk = useCadBulkHandlers({ draftRef, selectedIds, setSelectedIds, commitSnapshot, t });
+  const waveB = useCadWaveBHandlers({
+    projectId, workspace, mapRef, draftRef, selectedIds, setSelectedIds, commitSnapshot,
+    odpRadiusM: wsMeta.odpRadiusM, byKind: metrics.byKind, totalMeters: metrics.totalMeters,
+    totalCost: metrics.totalCost, opticalBudget, t, formatCurrency,
+  });
   const { transitionStatusMutation, cloneRevisionMutation, unlockMutation } = useCadLifecycleMutations({
     projectId,
     workspaceId,
@@ -388,6 +307,7 @@ export function CanvasBuilderPage() {
   useCadKeyboardShortcuts({
     isLocked, toolRef, activeLineRef, selectedCount: selectedIds.length,
     handleSelectTool, finishPolygonShape, finishCurrentLine, handleUndo, handleRedo,
+    handleCopy: waveB.handleCopy, handlePaste: waveB.handlePaste, handleDuplicate: waveB.handleDuplicate,
     handleBulkDelete: bulk.handleBulkDelete, onEscape: handleEscape,
   });
 
@@ -432,10 +352,12 @@ export function CanvasBuilderPage() {
     setData(CAD_SOURCES.draft, buildDraftFeatureCollection(draftItems, activeLine, selectedIds, isPolygonActive));
     setData(CAD_SOURCES.handles, selectedTool === "select" ? buildVertexHandlesGeoJson(selectedItem) : empty);
     setData(CAD_SOURCES.rubberband, buildRubberBandGeoJson(anchor, cursorCoord, snapTarget));
-    setData(CAD_SOURCES.measure, buildMeasureGeoJson(measurePoints, selectedTool === "measure" ? cursorCoord : null));
+    const isMeasuring = selectedTool === "measure" || selectedTool === "measure_area";
+    setData(CAD_SOURCES.measure, buildMeasureGeoJson(measurePoints, isMeasuring ? cursorCoord : null, selectedTool === "measure_area"));
     setData(CAD_SOURCES.odpRings, showOdpRings ? buildOdpCoverageRingsGeoJson(draftItems, wsMeta.odpRadiusM, cursorCoord, selectedTool === "odp") : empty);
+    setData(CAD_SOURCES.overlay, waveB.combinedOverlayGeoJson);
     map.getCanvas().style.cursor = resolveMapCursor(selectedTool);
-  }, [draftItems, activeLine, selectedIds, primarySelectedId, isPolygonActive, selectedTool, cursorCoord, snapTarget, measurePoints, showOdpRings, wsMeta.odpRadiusM, styleVersion]);
+  }, [draftItems, activeLine, selectedIds, primarySelectedId, isPolygonActive, selectedTool, cursorCoord, snapTarget, measurePoints, showOdpRings, wsMeta.odpRadiusM, waveB.combinedOverlayGeoJson, styleVersion]);
 
   const handleConvertMeasureToCable = React.useCallback(() => {
     if (measurePoints.length < 2) return;
@@ -469,7 +391,7 @@ export function CanvasBuilderPage() {
     toast.success(t("gis.cad_split_success", { code: req.cableCode, closure: closureCode }));
   }, [commitSnapshot, t]);
 
-  const { liveSegmentMeters, liveTotalMeters, measureMeters } = computeLiveHudMeasurements(activeLine, snapTarget, cursorCoord, measurePoints, selectedTool);
+  const { liveSegmentMeters, liveTotalMeters, measureMeters, measureAreaSqm } = computeLiveHudMeasurements(activeLine, snapTarget, cursorCoord, measurePoints, selectedTool);
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
@@ -517,8 +439,9 @@ export function CanvasBuilderPage() {
           onUndo={handleUndo} onRedo={handleRedo}
           onFitDraft={() => fitMapToDrafts(mapRef.current, draftRef.current)}
           onClear={() => { commitSnapshot([]); setActiveLine([]); setSelectedIds([]); }}
-          onExportGeoJson={() => exportDraftAsGeoJson(wsMeta.exportCode, draftItems)}
-          onExportKml={() => exportDraftAsKml(wsMeta.exportCode, wsMeta.exportName, draftItems)}
+          onOpenImport={() => waveB.setImportModalOpen(true)}
+          onOpenExport={() => waveB.setExportModalOpen(true)}
+          overlayCount={waveB.overlays.length}
           readOnly={isLocked}
         />
 
@@ -533,7 +456,7 @@ export function CanvasBuilderPage() {
               cursorCoord={cursorCoord} snapTarget={snapTarget} redlineTarget={redlineTarget}
               onCancelRedline={() => setRedlineTarget(null)}
               liveSegmentMeters={liveSegmentMeters} liveTotalMeters={liveTotalMeters}
-              measureMeters={measureMeters} canConvertMeasure={measurePoints.length >= 2}
+              measureMeters={measureMeters} measureAreaSqm={measureAreaSqm} canConvertMeasure={measurePoints.length >= 2}
               onConvertMeasure={handleConvertMeasureToCable} onClearMeasure={() => setMeasurePoints([])}
             />
             <CadBulkActionBar
@@ -545,11 +468,16 @@ export function CanvasBuilderPage() {
               onBulkAssignParent={bulk.handleBulkAssignParent}
               onBulkRenumber={bulk.handleBulkRenumber}
               onBulkNudge={bulk.handleBulkNudge}
+              onDuplicate={waveB.handleDuplicate}
+              onRotate={waveB.handleRotate}
+              onScale={waveB.handleScale}
+              onAutoDrop={() => void waveB.handleAutoDrop()}
             />
           </div>
 
           {inspectorOpen && (
             <CadDraftInspector
+              projectId={projectId}
               items={draftItems} selectedIds={selectedIds}
               onSelectIds={setSelectedIds} onToggleSelect={bulk.handleToggleSelect}
               onSelectInsideZone={bulk.handleSelectInsideZone}
@@ -558,6 +486,8 @@ export function CanvasBuilderPage() {
               onDeleteItem={(id) => { commitSnapshot(draftItems.filter((i) => i.id !== id)); setSelectedIds((prev) => prev.filter((x) => x !== id)); }}
               defaultPoleSpacingM={wsMeta.poleSpacingM}
               onGeneratePoles={handleGeneratePoles}
+              onReverseCable={waveB.handleReverseCable}
+              onOffsetCable={waveB.handleOffsetCable}
               opticalBudget={opticalBudget} totalMeters={metrics.totalMeters} totalCost={metrics.totalCost}
             />
           )}
@@ -580,6 +510,8 @@ export function CanvasBuilderPage() {
         onConfirm={(id, reason) => unlockMutation.mutate({ id, reason })}
       />
       <CadWorkspaceWizardModal open={cloneModalOpen} onOpenChange={setCloneModalOpen} projectId={projectId} editing={null} cloning={workspace || null} isSubmitting={cloneRevisionMutation.isPending} onSubmit={(payload, launch) => cloneRevisionMutation.mutate({ payload, launch })} />
+      <CadImportOverlayModal open={waveB.importModalOpen} onOpenChange={waveB.setImportModalOpen} readOnly={isLocked} overlays={waveB.overlays} onAddOverlay={waveB.addOverlay} onRemoveOverlay={waveB.removeOverlay} onImportIntoDraft={waveB.handleImportIntoDraft} />
+      <CadExportModal open={waveB.exportModalOpen} onOpenChange={waveB.setExportModalOpen} projectId={projectId} workspace={workspace} onExportPdf={waveB.handleExportPdf} />
 
       <CadRedlineConfirmModal
         pending={pendingRedline} isPending={false}

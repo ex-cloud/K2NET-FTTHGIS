@@ -40,11 +40,14 @@ export type CadNodeKind = "pop" | "pole" | "closure" | "odc" | "odp" | "homepass
 export type CadCableTier = "feeder" | "distribution" | "drop";
 export type CadShapeTool = "polygon" | "rectangle" | "circle";
 export type CadZoneType = "CLUSTER_BOUNDARY" | "FDH_AREA" | "FAT_AREA" | "RESTRICTED_ROW" | "SURVEY_AREA";
+export type CadAnnotationCategory = "SURVEY_NOTE" | "OBSTACLE" | "PERMIT" | "PHOTO_PIN";
 export type CadTool =
   | "select"
   | "box_select"
   | "pan"
   | "measure"
+  | "measure_area"
+  | "annotation"
   | "redline"
   | "split"
   | CadShapeTool
@@ -136,10 +139,21 @@ export interface CadDraftZone {
   notes?: string;
 }
 
-export type CadDraftItem = CadDraftNode | CadDraftCable | CadDraftMove | CadDraftSplit | CadDraftZone;
+export interface CadDraftAnnotation {
+  id: string;
+  kind: "annotation";
+  code: string;
+  title: string;
+  body?: string;
+  category: CadAnnotationCategory;
+  photoObjectKey?: string;
+  coordinates: [number, number];
+}
+
+export type CadDraftItem = CadDraftNode | CadDraftCable | CadDraftMove | CadDraftSplit | CadDraftZone | CadDraftAnnotation;
 
 export function isCadDraftNode(item: CadDraftItem): item is CadDraftNode {
-  return item.kind !== "cable" && item.kind !== "move" && item.kind !== "split" && item.kind !== "zone";
+  return item.kind !== "cable" && item.kind !== "move" && item.kind !== "split" && item.kind !== "zone" && item.kind !== "annotation";
 }
 
 /**

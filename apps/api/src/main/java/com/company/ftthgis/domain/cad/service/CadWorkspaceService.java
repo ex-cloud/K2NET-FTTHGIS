@@ -3,6 +3,7 @@ package com.company.ftthgis.domain.cad.service;
 import com.company.ftthgis.config.logging.AuditRequired;
 import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
 import com.company.ftthgis.config.tenant.OrganizationContext;
+import com.company.ftthgis.domain.cad.dto.CadAnnotationDto;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
 import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
@@ -76,6 +77,9 @@ public class CadWorkspaceService {
 
     @Autowired(required = false)
     private TenantSecurityPolicyRepository tenantSecurityPolicyRepository;
+
+    @Autowired(required = false)
+    private CadAnnotationService cadAnnotationService;
 
     @Autowired(required = false)
     private CadWorkspaceValidatorService validatorService;
@@ -420,8 +424,9 @@ public class CadWorkspaceService {
         List<CadCommitRequestDto.CadDraftMovePayload> moves = req != null && req.getMoves() != null ? req.getMoves() : List.of();
         List<CadCommitRequestDto.CadDraftSplitPayload> splits = req != null && req.getSplits() != null ? req.getSplits() : List.of();
         List<CadCommitRequestDto.CadDraftZonePayload> zones = req != null && req.getZones() != null ? req.getZones() : List.of();
-        if (nodes.isEmpty() && cables.isEmpty() && moves.isEmpty() && splits.isEmpty() && zones.isEmpty()) {
-            throw new IllegalArgumentException("At least one draft node, cable, zone, relocation, or cable split is required to commit.");
+        List<CadCommitRequestDto.CadDraftAnnotationPayload> annotations = req != null && req.getAnnotations() != null ? req.getAnnotations() : List.of();
+        if (nodes.isEmpty() && cables.isEmpty() && moves.isEmpty() && splits.isEmpty() && zones.isEmpty() && annotations.isEmpty()) {
+            throw new IllegalArgumentException("At least one draft node, cable, zone, annotation, relocation, or cable split is required to commit.");
         }
 
         Map<String, UUID> idMap = new LinkedHashMap<>();
@@ -502,6 +507,27 @@ public class CadWorkspaceService {
             }
             createdByType.merge("ZONE", 1, Integer::sum);
             totalCreated++;
+        }
+
+        if (cadAnnotationService != null) {
+            for (CadCommitRequestDto.CadDraftAnnotationPayload ann : annotations) {
+                CadAnnotationDto createdAnn = cadAnnotationService.create(CadAnnotationDto.builder()
+                        .projectId(project.getId())
+                        .workspaceId(ws.getId())
+                        .code(ann.getCode())
+                        .title(ann.getTitle())
+                        .body(ann.getBody())
+                        .category(ann.getCategory())
+                        .photoObjectKey(ann.getPhotoObjectKey())
+                        .lng(ann.getLng())
+                        .lat(ann.getLat())
+                        .build());
+                if (StringUtils.hasText(ann.getClientTempId()) && createdAnn != null && createdAnn.getId() != null) {
+                    idMap.put(ann.getClientTempId(), createdAnn.getId());
+                }
+                createdByType.merge("ANNOTATION", 1, Integer::sum);
+                totalCreated++;
+            }
         }
 
         ws.setStatus("AS_BUILT".equals(ws.getDesignStage()) ? "AS_BUILT" : "COMMITTED");

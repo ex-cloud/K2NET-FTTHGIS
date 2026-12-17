@@ -14,6 +14,10 @@ spring:
     name: ftth-gis-core
   cache:
     type: redis
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 20MB
 
   datasource:
     url: jdbc:postgresql://localhost:5432/ftth_gis

@@ -158,6 +158,9 @@ function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
       paint: { "line-color": ["coalesce", ["get", "fill_color"], "#38bdf8"], "line-width": 2 },
     });
   }
+  if (!map.getLayer("ftth-annotations")) {
+    map.addLayer({ id: "ftth-annotations", type: "circle", source: "martin-mvt", "source-layer": "annotations", paint: { "circle-radius": 6, "circle-color": "#ec4899", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
+  }
   const layerSpecs = [
     FTTH_VECTOR_LAYERS.cables,
     FTTH_VECTOR_LAYERS.pole,
@@ -188,6 +191,7 @@ export function TopologyPage() {
 
   const { layerVisibility, setLayerVisibility, mapCenter, setMapCenter } = useMapStore();
   const [showZones, setShowZones] = React.useState(true);
+  const [showAnnotations, setShowAnnotations] = React.useState(true);
   const [showSimModal, setShowSimModal] = React.useState(false);
   const [simKm, setSimKm] = React.useState(4.5);
   const [basemapMode, setBasemapMode] = React.useState<BasemapMode>(isDark ? "dark" : "light");
@@ -338,7 +342,8 @@ export function TopologyPage() {
     toggle(FTTH_VECTOR_LAYERS.customer.id, layerVisibility.CUSTOMER);
     toggle("ftth-zones-fill", showZones);
     toggle("ftth-zones-outline", showZones);
-  }, [layerVisibility, showZones, styleVersion]);
+    toggle("ftth-annotations", showAnnotations);
+  }, [layerVisibility, showZones, showAnnotations, styleVersion]);
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
@@ -507,6 +512,10 @@ export function TopologyPage() {
                 <span className="text-foreground font-medium">{t("gis.cad_layer_zones")}</span>
               </div>
               {showZones ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+            <div onClick={() => setShowAnnotations((v) => !v)} className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer">
+              <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-primary" /><span className="text-foreground font-medium">{t("gis.cad_layer_annotations")}</span></div>
+              {showAnnotations ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
             </div>
           </div>
         </div>

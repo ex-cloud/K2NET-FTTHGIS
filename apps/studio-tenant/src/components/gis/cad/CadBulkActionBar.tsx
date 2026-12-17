@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Hash, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Hash, RotateCcw, RotateCw, Trash2, Wand2, X } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import { isCadDraftNode, isValidLogicalParent, type CadDraftItem, type CadDraftNode } from "./cad-types";
 
@@ -26,6 +26,10 @@ export function CadBulkActionBar({
   onBulkAssignParent,
   onBulkRenumber,
   onBulkNudge,
+  onDuplicate,
+  onRotate,
+  onScale,
+  onAutoDrop,
 }: {
   items: CadDraftItem[];
   selectedIds: string[];
@@ -36,6 +40,10 @@ export function CadBulkActionBar({
   onBulkAssignParent: (parentId: string, parentCode: string) => void;
   onBulkRenumber: (prefix: string) => void;
   onBulkNudge: (dLng: number, dLat: number) => void;
+  onDuplicate?: () => void;
+  onRotate?: (deg: number) => void;
+  onScale?: (factor: number) => void;
+  onAutoDrop?: () => void;
 }) {
   const { t } = useTranslation();
   const [renumberPrefix, setRenumberPrefix] = React.useState("");
@@ -53,6 +61,7 @@ export function CadBulkActionBar({
   const selectedNodes = selectedItems.filter(isCadDraftNode);
   const hasPoles = selectedItems.some((i) => i.kind === "pole");
   const hasCables = selectedItems.some((i) => i.kind === "cable");
+  const canAutoDrop = selectedItems.some((i) => i.kind === "homepass" || i.kind === "zone");
   const candidateParents = items.filter(
     (i): i is CadDraftNode =>
       isCadDraftNode(i) && !selSet.has(i.id) && selectedNodes.some((n) => isValidLogicalParent(n.kind, i.kind))
@@ -171,6 +180,31 @@ export function CadBulkActionBar({
           <ArrowRight className="size-3.5" />
         </button>
       </div>
+
+      {onDuplicate && (
+        <Button type="button" size="sm" variant="outline" onClick={onDuplicate} className="h-7 px-2 text-xs font-medium gap-1 shrink-0 whitespace-nowrap" title="Ctrl+D">
+          <Copy className="size-3.5" />
+          {t("gis.cad_bulk_duplicate")}
+        </Button>
+      )}
+      {onRotate && (
+        <div className="flex items-center gap-0.5 rounded-md border border-border bg-background px-1 h-7 shrink-0" title={t("gis.cad_bulk_rotate")}>
+          <button type="button" onClick={() => onRotate(-15)} className="p-0.5 text-muted-foreground hover:text-foreground"><RotateCcw className="size-3.5" /></button>
+          <button type="button" onClick={() => onRotate(15)} className="p-0.5 text-muted-foreground hover:text-foreground"><RotateCw className="size-3.5" /></button>
+        </div>
+      )}
+      {onScale && (
+        <div className="flex items-center gap-0.5 rounded-md border border-border bg-background px-1 h-7 shrink-0 text-[10px] font-mono" title={t("gis.cad_bulk_scale")}>
+          <button type="button" onClick={() => onScale(0.9)} className="px-1 text-muted-foreground hover:text-foreground">0.9×</button>
+          <button type="button" onClick={() => onScale(1.1)} className="px-1 text-muted-foreground hover:text-foreground">1.1×</button>
+        </div>
+      )}
+      {canAutoDrop && onAutoDrop && (
+        <Button type="button" size="sm" variant="secondary" onClick={onAutoDrop} className="h-7 px-2 text-xs font-medium gap-1 shrink-0 whitespace-nowrap">
+          <Wand2 className="size-3.5" />
+          {t("gis.cad_bulk_autodrop")}
+        </Button>
+      )}
 
       <Button
         type="button"

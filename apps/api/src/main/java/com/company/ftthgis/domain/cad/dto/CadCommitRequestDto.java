@@ -33,6 +33,9 @@ public class CadCommitRequestDto {
     @Builder.Default
     private List<CadDraftZonePayload> zones = new ArrayList<>();
 
+    @Builder.Default
+    private List<CadDraftAnnotationPayload> annotations = new ArrayList<>();
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -124,6 +127,21 @@ public class CadCommitRequestDto {
         private Double perimeterM;
         private List<double[]> coordinates;
         private String notes;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CadDraftAnnotationPayload {
+        private String clientTempId;
+        private String code;
+        private String title;
+        private String body;
+        private String category;
+        private String photoObjectKey;
+        private Double lng;
+        private Double lat;
     }
 
     @Data
