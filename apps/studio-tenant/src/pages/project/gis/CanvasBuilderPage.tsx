@@ -179,11 +179,12 @@ export function CanvasBuilderPage() {
   layersRef.current = layers;
   redlineTargetRef.current = redlineTarget;
 
-  const { data: workspace } = useQuery<CadWorkspaceRecord>({
+  const { data: workspace, isFetchedAfterMount } = useQuery<CadWorkspaceRecord>({
     queryKey: ["cad-workspace-detail", workspaceId],
     queryFn: () => apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${workspaceId}`),
     enabled: Boolean(workspaceId) && canAccessCadBuilder,
-    staleTime: 10 * 1000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const { data: priceCatalog = [] } = useQuery<MaterialPriceCatalogItem[]>({
@@ -195,7 +196,7 @@ export function CanvasBuilderPage() {
   const viewportKey = workspaceId ? `k2net-cad-viewport:${workspaceId}` : `k2net-map-viewport:${projectId}`;
 
   React.useEffect(() => {
-    if (!workspace || hydratedWsId === workspace.id) return;
+    if (!workspace || !isFetchedAfterMount || hydratedWsId === workspace.id) return;
     setBasemapMode(enumToBasemapMode(workspace.defaultBasemap));
     const serverItems = parseDraftJson(workspace.draftJson);
     void loadLocalDraftBackup(workspace.id).then((local) => {
@@ -208,7 +209,7 @@ export function CanvasBuilderPage() {
         fitMapToDrafts(mapRef.current, restored);
       }
     });
-  }, [workspace, hydratedWsId, viewportKey]);
+  }, [workspace, isFetchedAfterMount, hydratedWsId, viewportKey]);
 
   React.useEffect(() => {
     if (!workspaceId || hydratedWsId !== workspaceId) return;

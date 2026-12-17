@@ -78,7 +78,10 @@ export function useCadWorkspaceMutations({
           estimatedBoqIdr: metrics.totalCost,
         }),
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      if (updated) {
+        queryClient.setQueryData(["cad-workspace-detail", workspaceId], updated);
+      }
       toast.success(t("gis.cad_ws_toast_draft_saved", { nodes: metrics.nodesCount, cables: metrics.cablesCount }));
       void queryClient.invalidateQueries({ queryKey: ["cad-workspaces", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["cad-workspaces-summary", projectId] });
