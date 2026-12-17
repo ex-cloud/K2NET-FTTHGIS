@@ -318,5 +318,11 @@
   "zones_toast_boundary_applied": "Zone applied as project geofence boundary.",
   "cad_ws_sudo_active_hint": "Sudo Mode active — action will proceed immediately without re-prompting.",
   "cad_ws_sudo_prompt_hint": "You will be asked to confirm your identity (Sudo Mode) after clicking.",
-  "cad_ws_approved_not_live": "Ready to commit (not yet live)"
+  "cad_ws_sudo_optional_hint": "Sudo Mode is optional for CAD lock actions per tenant policy — confirmation only.",
+  "cad_ws_approved_not_live": "Ready to commit (not yet live)",
+  "cad_ws_wiz_clone_title": "Clone CAD Design Workspace",
+  "cad_ws_wiz_clone_clean_note": "Cloning from {{code}} (previously committed). This new revision starts with an empty draft; live PostGIS assets remain untouched.",
+  "cad_ws_wiz_clone_draft_note": "Cloning from {{code}}. Existing draft items will be copied into this new workspace; review and adjust metadata before proceeding.",
+  "cad_ws_btn_clone_draft": "Clone as Draft",
+  "cad_ws_btn_clone_launch": "Clone & Launch Studio"
 }

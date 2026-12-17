@@ -140,6 +140,7 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
   const [ipAllowlistPlatformAllowed, setIpAllowlistPlatformAllowed] = React.useState<boolean>(true);
   const [callerIp, setCallerIp] = React.useState<string | null>(null);
   const [callerCountry, setCallerCountry] = React.useState<string | null>(null);
+  const savedStrictNoGraceRef = React.useRef<boolean>(false);
 
   React.useEffect(() => {
     if (!slug) return;
@@ -156,6 +157,7 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
           setAllowSocialLogin(Boolean(res.allowSocialLogin));
           setGoogleHostedDomain(res.googleHostedDomain || "");
           setSudoStrictNoGrace(Boolean(res.sudoStrictNoGrace));
+          savedStrictNoGraceRef.current = Boolean(res.sudoStrictNoGrace);
           setSudoRequireCadLock(res.sudoRequireCadLock ?? true);
           setSessionTimeout(res.sessionIdleMinutes ?? res.sessionIdleTimeoutMinutes ?? 30);
           setIsPlatformEnforced(
@@ -184,6 +186,12 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
     if (!slug) return;
     try {
       setIsSaving(true);
+      const { ensureSudoElevation } = await import("../../lib/sudo-guard");
+      const elevated = await ensureSudoElevation("tenant.security_policy.update", {
+        strictNoGrace: savedStrictNoGraceRef.current,
+        required: true,
+      });
+      if (!elevated) return;
       const { apiClient } = await import("../../lib/api-client");
       const updated = await apiClient<TenantSecurityPolicyResponse>(
         `/api/v1/organizations/${encodeURIComponent(slug)}/security-policy`,
@@ -208,6 +216,7 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
         setAllowSocialLogin(Boolean(updated.allowSocialLogin));
         setGoogleHostedDomain(updated.googleHostedDomain || "");
         setSudoStrictNoGrace(Boolean(updated.sudoStrictNoGrace));
+        savedStrictNoGraceRef.current = Boolean(updated.sudoStrictNoGrace);
         setSudoRequireCadLock(updated.sudoRequireCadLock ?? true);
         if (updated.sessionIdleMinutes) {
           setSessionTimeout(updated.sessionIdleMinutes);

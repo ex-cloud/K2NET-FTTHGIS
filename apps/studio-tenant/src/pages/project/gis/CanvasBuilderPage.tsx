@@ -33,6 +33,7 @@ import { CadBulkActionBar } from "../../../components/gis/cad/CadBulkActionBar";
 import { CadDraftInspector, CadPreCommitModal } from "../../../components/gis/cad/CadDraftInspector";
 import { CadRedlineConfirmModal, CadSplitCableModal } from "../../../components/gis/cad/CadAutomationModals";
 import { CadStudioHeader } from "../../../components/gis/cad/CadStudioHeader";
+import { CadWorkspaceWizardModal } from "../../../components/gis/cad/CadWorkspaceWizardModal";
 import { isWorkspaceLocked, UnlockCadWorkspaceDialog, useCadLifecycleMutations } from "../../../components/gis/cad/CadGovernanceModals";
 import { CadMapHudOverlay, CadStudioToolbar, type MvtLayerToggleState } from "../../../components/gis/cad/CadStudioControls";
 import {
@@ -206,6 +207,7 @@ export function CanvasBuilderPage() {
   const [pendingSplit, setPendingSplit] = React.useState<PendingSplitCable | null>(null);
   const [commitModalOpen, setCommitModalOpen] = React.useState(false);
   const [unlockModalOpen, setUnlockModalOpen] = React.useState(false);
+  const [cloneModalOpen, setCloneModalOpen] = React.useState(false);
   const [hydratedWsId, setHydratedWsId] = React.useState("");
   const [styleVersion, setStyleVersion] = React.useState(0);
 
@@ -305,8 +307,9 @@ export function CanvasBuilderPage() {
   const { transitionStatusMutation, cloneRevisionMutation, unlockMutation } = useCadLifecycleMutations({
     projectId,
     workspaceId,
-    onCloned: (newId) => void navigate({ to: "/project/$projectId/infrastructure/canvas/$workspaceId", params: { projectId, workspaceId: newId } }),
+    onCloned: (newId, launch) => { setCloneModalOpen(false); if (launch) void navigate({ to: "/project/$projectId/infrastructure/canvas/$workspaceId", params: { projectId, workspaceId: newId } }); },
     onUnlocked: () => setUnlockModalOpen(false),
+    onConflict: () => { if (draftRef.current.length > 0) setCommitModalOpen(true); },
     t,
   });
 
@@ -479,7 +482,7 @@ export function CanvasBuilderPage() {
         onBack={() => void navigate({ to: "/project/$projectId/infrastructure/canvas", params: { projectId } })}
         onSaveDraft={() => saveDraftMutation.mutate()}
         onTransitionStatus={(st) => transitionStatusMutation.mutate(st)}
-        onCloneRevision={() => cloneRevisionMutation.mutate()}
+        onCloneRevision={() => setCloneModalOpen(true)}
         onOpenUnlock={() => setUnlockModalOpen(true)}
         onOpenCommit={() => setCommitModalOpen(true)}
         onToggleInspector={() => setInspectorOpen((v) => !v)}
@@ -576,6 +579,7 @@ export function CanvasBuilderPage() {
         isSubmitting={unlockMutation.isPending}
         onConfirm={(id, reason) => unlockMutation.mutate({ id, reason })}
       />
+      <CadWorkspaceWizardModal open={cloneModalOpen} onOpenChange={setCloneModalOpen} projectId={projectId} editing={null} cloning={workspace || null} isSubmitting={cloneRevisionMutation.isPending} onSubmit={(payload, launch) => cloneRevisionMutation.mutate({ payload, launch })} />
 
       <CadRedlineConfirmModal
         pending={pendingRedline} isPending={false}

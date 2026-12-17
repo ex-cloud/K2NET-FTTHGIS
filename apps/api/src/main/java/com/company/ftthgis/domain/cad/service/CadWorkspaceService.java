@@ -16,7 +16,9 @@ import com.company.ftthgis.domain.network.repository.NetworkPopRepository;
 import com.company.ftthgis.domain.network.repository.OLTRepository;
 import com.company.ftthgis.domain.network.service.*;
 import com.company.ftthgis.domain.tenant.entity.Project;
+import com.company.ftthgis.domain.tenant.entity.TenantSecurityPolicy;
 import com.company.ftthgis.domain.tenant.repository.ProjectRepository;
+import com.company.ftthgis.domain.tenant.repository.TenantSecurityPolicyRepository;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -71,6 +73,9 @@ public class CadWorkspaceService {
 
     @Autowired(required = false)
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired(required = false)
+    private TenantSecurityPolicyRepository tenantSecurityPolicyRepository;
 
     @Autowired(required = false)
     private CadWorkspaceValidatorService validatorService;
@@ -299,31 +304,73 @@ public class CadWorkspaceService {
         return toDto(workspaceRepository.save(ws), true);
     }
 
+    @Transactional(readOnly = true)
+    public Map<String, Boolean> getCadSudoPolicy() {
+        UUID orgId = requireOrgId();
+        boolean strictNoGrace = false;
+        boolean requireCadLock = true;
+        if (tenantSecurityPolicyRepository != null) {
+            TenantSecurityPolicy policy = tenantSecurityPolicyRepository.findByOrganizationIdNative(orgId).orElse(null);
+            if (policy != null) {
+                strictNoGrace = policy.isSudoStrictNoGrace();
+                requireCadLock = policy.isSudoRequireCadLock();
+            }
+        }
+        return Map.of("sudoStrictNoGrace", strictNoGrace, "sudoRequireCadLock", requireCadLock);
+    }
+
     @AuditRequired(action = "CAD_WORKSPACE_CLONED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public CadDesignWorkspaceDto cloneWorkspace(UUID id) {
+        return cloneWorkspace(id, null);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_CLONED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto cloneWorkspace(UUID id, CadDesignWorkspaceDto overrides) {
         UUID orgId = requireOrgId();
         CadDesignWorkspace src = findWorkspaceForOrg(id, orgId);
-        resolveAndAuthorizeProject(orgId, src.getProject().getId(), "network.manage");
+        UUID projectId = src.getProject().getId();
+        resolveAndAuthorizeProject(orgId, projectId, "network.manage");
 
-        String suffix = String.valueOf(System.currentTimeMillis() % 10000);
-        String newCode = (src.getCode().length() > 65 ? src.getCode().substring(0, 65) : src.getCode()) + "-C" + suffix;
+        String newCode;
+        if (overrides != null && StringUtils.hasText(overrides.getCode())) {
+            newCode = overrides.getCode().trim().toUpperCase(Locale.ROOT);
+            if (workspaceRepository.existsByOrganizationIdAndProjectIdAndCodeIgnoreCase(orgId, projectId, newCode)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Design workspace code '" + newCode + "' already exists in this project.");
+            }
+        } else {
+            String suffix = String.valueOf(System.currentTimeMillis() % 10000);
+            newCode = (src.getCode().length() > 65 ? src.getCode().substring(0, 65) : src.getCode()) + "-C" + suffix;
+        }
+
+        UUID targetPopId = overrides != null ? overrides.getTargetPopId() : src.getTargetPopId();
+        UUID targetOltId = overrides != null ? overrides.getTargetOltId() : src.getTargetOltId();
+        if (overrides != null) {
+            validateHierarchyRefs(orgId, projectId, targetPopId, targetOltId);
+        }
+
         boolean clearDraft = isLockedStatus(src.getStatus()) || src.getCommittedAt() != null;
         CadDesignWorkspace copy = CadDesignWorkspace.builder()
                 .organization(src.getOrganization())
                 .project(src.getProject())
                 .code(newCode)
-                .name(src.getName() + " (Copy)")
-                .designStage(src.getDesignStage())
+                .name(overrides != null && StringUtils.hasText(overrides.getName()) ? overrides.getName().trim() : src.getName() + " (Copy)")
+                .designStage(overrides != null && StringUtils.hasText(overrides.getDesignStage())
+                        ? normalizeEnum(overrides.getDesignStage(), VALID_STAGES, src.getDesignStage()) : src.getDesignStage())
                 .status("DRAFT")
-                .surveyorName(src.getSurveyorName())
-                .surveyDate(src.getSurveyDate())
-                .surveyNotes(src.getSurveyNotes())
-                .targetPopId(src.getTargetPopId())
-                .targetOltId(src.getTargetOltId())
-                .defaultBasemap(src.getDefaultBasemap())
-                .odpCoverageRadiusM(src.getOdpCoverageRadiusM())
-                .opticalBudgetClass(src.getOpticalBudgetClass())
-                .defaultPoleSpacingM(src.getDefaultPoleSpacingM())
+                .surveyorName(overrides != null ? trimOrNull(overrides.getSurveyorName()) : src.getSurveyorName())
+                .surveyDate(overrides != null && overrides.getSurveyDate() != null ? overrides.getSurveyDate() : src.getSurveyDate())
+                .surveyNotes(overrides != null ? trimOrNull(overrides.getSurveyNotes()) : src.getSurveyNotes())
+                .targetPopId(targetPopId)
+                .targetOltId(targetOltId)
+                .defaultBasemap(overrides != null && StringUtils.hasText(overrides.getDefaultBasemap())
+                        ? normalizeEnum(overrides.getDefaultBasemap(), VALID_BASEMAPS, src.getDefaultBasemap()) : src.getDefaultBasemap())
+                .odpCoverageRadiusM(overrides != null && overrides.getOdpCoverageRadiusM() != null
+                        ? clampInt(overrides.getOdpCoverageRadiusM(), 50, 500, 150) : src.getOdpCoverageRadiusM())
+                .opticalBudgetClass(overrides != null && StringUtils.hasText(overrides.getOpticalBudgetClass())
+                        ? normalizeEnum(overrides.getOpticalBudgetClass(), VALID_BUDGETS, src.getOpticalBudgetClass()) : src.getOpticalBudgetClass())
+                .defaultPoleSpacingM(overrides != null && overrides.getDefaultPoleSpacingM() != null
+                        ? clampInt(overrides.getDefaultPoleSpacingM(), 20, 100, 40) : src.getDefaultPoleSpacingM())
                 .draftJson(clearDraft ? "[]" : src.getDraftJson())
                 .plannedNodesCount(clearDraft ? 0 : src.getPlannedNodesCount())
                 .plannedCablesCount(clearDraft ? 0 : src.getPlannedCablesCount())

@@ -19,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@k2net/ui";
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Compass, Loader2, Rocket } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Compass, Copy, Info, Loader2, Rocket } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
@@ -33,6 +33,95 @@ import type {
 const STAGES: CadDesignStage[] = ["HLD", "LLD", "AS_BUILT", "EXPANSION"];
 const BASEMAPS: CadBasemapEnum[] = ["SATELLITE_HYBRID", "SATELLITE", "DARK", "LIGHT"];
 const BUDGETS: CadOpticalBudgetClass[] = ["CLASS_B_PLUS", "CLASS_C_PLUS"];
+
+function resolveWizardTitleKey(editing: CadWorkspaceRecord | null, isCloneMode: boolean): string {
+  if (editing) return "gis.cad_ws_wiz_edit_title";
+  return isCloneMode ? "gis.cad_ws_wiz_clone_title" : "gis.cad_ws_wiz_title";
+}
+
+function normalizeList<T>(raw: T[] | { content?: T[] } | undefined): T[] {
+  return Array.isArray(raw) ? raw : raw?.content || [];
+}
+
+function buildCloneDefaults(src: CadWorkspaceRecord) {
+  const baseCode = src.code.replace(/(?:-[CR]\d{3,4})+$/i, "").slice(0, 62);
+  const suffix = String(Date.now()).slice(-3);
+  const baseName = src.name.replace(/(?:\s*\((?:Copy|Rev)\))+$/gi, "").trim();
+  return {
+    code: `${baseCode}-R${suffix}`,
+    name: `${baseName || src.code} (Rev)`,
+    notes: `Cloned from ${src.code} (${src.status})`,
+    startsClean: src.status === "COMMITTED" || src.status === "AS_BUILT" || Boolean(src.committedAt),
+  };
+}
+
+function resolveWizardDefaults(editing: CadWorkspaceRecord | null, cloning: CadWorkspaceRecord | null) {
+  const today = new Date().toISOString().slice(0, 10);
+  const source = editing || cloning;
+  if (!source) {
+    return {
+      code: `DES-${new Date().getFullYear()}-${String(Date.now()).slice(-3)}`,
+      name: "", designStage: "HLD" as CadDesignStage, surveyorName: "", surveyDate: today, surveyNotes: "",
+      targetPopId: "NONE", targetOltId: "NONE", defaultBasemap: "SATELLITE_HYBRID" as CadBasemapEnum,
+      odpRadius: "150", budgetClass: "CLASS_B_PLUS" as CadOpticalBudgetClass, poleSpacing: "40",
+    };
+  }
+  const cloneMeta = !editing && cloning ? buildCloneDefaults(cloning) : null;
+  return {
+    code: cloneMeta ? cloneMeta.code : source.code,
+    name: cloneMeta ? cloneMeta.name : source.name,
+    designStage: source.designStage,
+    surveyorName: source.surveyorName || "",
+    surveyDate: cloneMeta ? today : source.surveyDate || "",
+    surveyNotes: cloneMeta ? cloneMeta.notes : source.surveyNotes || "",
+    targetPopId: source.targetPopId || "NONE",
+    targetOltId: source.targetOltId || "NONE",
+    defaultBasemap: source.defaultBasemap || "SATELLITE_HYBRID",
+    odpRadius: String(source.odpCoverageRadiusM || 150),
+    budgetClass: source.opticalBudgetClass || "CLASS_B_PLUS",
+    poleSpacing: String(source.defaultPoleSpacingM || 40),
+  };
+}
+
+function CadWizardFooter({
+  step, isEditing, isCloneMode, isSubmitting, onCancel, onPrev, onNext, onSubmit,
+}: {
+  step: 1 | 2 | 3; isEditing: boolean; isCloneMode: boolean; isSubmitting: boolean;
+  onCancel: () => void; onPrev: () => void; onNext: () => void; onSubmit: (launch: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DialogFooter className="gap-2 pt-2 flex-wrap">
+      {step > 1 ? (
+        <Button type="button" size="sm" variant="outline" onClick={onPrev} className="h-7 px-2.5 text-xs font-medium gap-1">
+          <ArrowLeft className="size-3.5" />{t("gis.cad_ws_btn_prev")}
+        </Button>
+      ) : (
+        <Button type="button" size="sm" variant="outline" onClick={onCancel} className="h-7 px-2.5 text-xs font-medium">{t("common.cancel")}</Button>
+      )}
+      {step < 3 ? (
+        <Button type="button" size="sm" onClick={onNext} className="h-7 px-2.5 text-xs font-medium gap-1">
+          {t("gis.cad_ws_btn_next")}<ArrowRight className="size-3.5" />
+        </Button>
+      ) : isEditing ? (
+        <Button type="button" size="sm" disabled={isSubmitting} onClick={() => onSubmit(false)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+          {isSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
+          {t("common.save")}
+        </Button>
+      ) : (
+        <>
+          <Button type="button" size="sm" variant="outline" disabled={isSubmitting} onClick={() => onSubmit(false)} className="h-7 px-2.5 text-xs font-medium">
+            {t(isCloneMode ? "gis.cad_ws_btn_clone_draft" : "gis.cad_ws_btn_save_draft")}
+          </Button>
+          <Button type="button" size="sm" disabled={isSubmitting} onClick={() => onSubmit(true)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+            {isSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : isCloneMode ? <Copy className="size-3.5" /> : <Rocket className="size-3.5" />}
+            {t(isCloneMode ? "gis.cad_ws_btn_clone_launch" : "gis.cad_ws_btn_create_launch")}
+          </Button>
+        </>
+      )}
+    </DialogFooter>
+  );
+}
 
 interface PopOption {
   id: string;
@@ -51,6 +140,7 @@ export function CadWorkspaceWizardModal({
   onOpenChange,
   projectId,
   editing,
+  cloning = null,
   isSubmitting,
   onSubmit,
 }: {
@@ -58,6 +148,7 @@ export function CadWorkspaceWizardModal({
   onOpenChange: (open: boolean) => void;
   projectId: string;
   editing: CadWorkspaceRecord | null;
+  cloning?: CadWorkspaceRecord | null;
   isSubmitting: boolean;
   onSubmit: (payload: Record<string, unknown>, launchAfterCreate: boolean) => void;
 }) {
@@ -92,42 +183,18 @@ export function CadWorkspaceWizardModal({
     staleTime: 30 * 1000,
   });
 
-  const pops: PopOption[] = Array.isArray(popsRaw) ? popsRaw : popsRaw?.content || [];
-  const olts: OltOption[] = Array.isArray(oltsRaw) ? oltsRaw : oltsRaw?.content || [];
+  const pops = normalizeList(popsRaw);
+  const olts = normalizeList(oltsRaw);
 
   React.useEffect(() => {
     if (!open) return;
     setStep(1);
-    if (editing) {
-      setCode(editing.code);
-      setName(editing.name);
-      setDesignStage(editing.designStage);
-      setSurveyorName(editing.surveyorName || "");
-      setSurveyDate(editing.surveyDate || "");
-      setSurveyNotes(editing.surveyNotes || "");
-      setTargetPopId(editing.targetPopId || "NONE");
-      setTargetOltId(editing.targetOltId || "NONE");
-      setDefaultBasemap(editing.defaultBasemap || "SATELLITE_HYBRID");
-      setOdpRadius(String(editing.odpCoverageRadiusM || 150));
-      setBudgetClass(editing.opticalBudgetClass || "CLASS_B_PLUS");
-      setPoleSpacing(String(editing.defaultPoleSpacingM || 40));
-    } else {
-      const year = new Date().getFullYear();
-      const suffix = String(Date.now()).slice(-3);
-      setCode(`DES-${year}-${suffix}`);
-      setName("");
-      setDesignStage("HLD");
-      setSurveyorName("");
-      setSurveyDate(new Date().toISOString().slice(0, 10));
-      setSurveyNotes("");
-      setTargetPopId("NONE");
-      setTargetOltId("NONE");
-      setDefaultBasemap("SATELLITE_HYBRID");
-      setOdpRadius("150");
-      setBudgetClass("CLASS_B_PLUS");
-      setPoleSpacing("40");
-    }
-  }, [open, editing]);
+    const d = resolveWizardDefaults(editing, cloning);
+    setCode(d.code); setName(d.name); setDesignStage(d.designStage);
+    setSurveyorName(d.surveyorName); setSurveyDate(d.surveyDate); setSurveyNotes(d.surveyNotes);
+    setTargetPopId(d.targetPopId); setTargetOltId(d.targetOltId); setDefaultBasemap(d.defaultBasemap);
+    setOdpRadius(d.odpRadius); setBudgetClass(d.budgetClass); setPoleSpacing(d.poleSpacing);
+  }, [open, editing, cloning]);
 
   const buildPayload = () => ({
     projectId,
@@ -164,14 +231,16 @@ export function CadWorkspaceWizardModal({
 
   const selectedPop = pops.find((p) => p.id === targetPopId);
   const selectedOlt = olts.find((o) => o.id === targetOltId);
+  const isCloneMode = !editing && Boolean(cloning);
+  const cloneStartsClean = Boolean(cloning && buildCloneDefaults(cloning).startsClean);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl border-border bg-card max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-            <Compass className="size-4 text-muted-foreground" />
-            {editing ? t("gis.cad_ws_wiz_edit_title") : t("gis.cad_ws_wiz_title")}
+            {isCloneMode ? <Copy className="size-4 text-muted-foreground" /> : <Compass className="size-4 text-muted-foreground" />}
+            {t(resolveWizardTitleKey(editing, isCloneMode))}
           </DialogTitle>
           <DialogDescription className="text-xs">{t("gis.cad_ws_wiz_subtitle")}</DialogDescription>
         </DialogHeader>
@@ -204,6 +273,14 @@ export function CadWorkspaceWizardModal({
         {/* Step 1: Survey & Identity */}
         {step === 1 && (
           <div className="space-y-3 pt-1">
+            {isCloneMode && cloning && (
+              <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-2 text-[11px] text-muted-foreground">
+                <Info className="size-3.5 shrink-0 mt-0.5 text-primary" />
+                <span>
+                  {t(cloneStartsClean ? "gis.cad_ws_wiz_clone_clean_note" : "gis.cad_ws_wiz_clone_draft_note", { code: cloning.code })}
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1 min-w-0">
                 <Label className="text-xs">{t("gis.cad_ws_field_code")} <span className="text-destructive">*</span></Label>
@@ -323,37 +400,13 @@ export function CadWorkspaceWizardModal({
           </div>
         )}
 
-        <DialogFooter className="gap-2 pt-2 flex-wrap">
-          {step > 1 ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => setStep((s) => ((s - 1) as 1 | 2 | 3))} className="h-7 px-2.5 text-xs font-medium gap-1">
-              <ArrowLeft className="size-3.5" />
-              {t("gis.cad_ws_btn_prev")}
-            </Button>
-          ) : (
-            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)} className="h-7 px-2.5 text-xs font-medium">{t("common.cancel")}</Button>
-          )}
-          {step < 3 ? (
-            <Button type="button" size="sm" onClick={handleNext} className="h-7 px-2.5 text-xs font-medium gap-1">
-              {t("gis.cad_ws_btn_next")}
-              <ArrowRight className="size-3.5" />
-            </Button>
-          ) : editing ? (
-            <Button type="button" size="sm" disabled={isSubmitting} onClick={() => handleFinalSubmit(false)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-              {isSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
-              {t("common.save")}
-            </Button>
-          ) : (
-            <>
-              <Button type="button" size="sm" variant="outline" disabled={isSubmitting} onClick={() => handleFinalSubmit(false)} className="h-7 px-2.5 text-xs font-medium">
-                {t("gis.cad_ws_btn_save_draft")}
-              </Button>
-              <Button type="button" size="sm" disabled={isSubmitting} onClick={() => handleFinalSubmit(true)} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-                {isSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : <Rocket className="size-3.5" />}
-                {t("gis.cad_ws_btn_create_launch")}
-              </Button>
-            </>
-          )}
-        </DialogFooter>
+        <CadWizardFooter
+          step={step} isEditing={Boolean(editing)} isCloneMode={isCloneMode} isSubmitting={isSubmitting}
+          onCancel={() => onOpenChange(false)}
+          onPrev={() => setStep((s) => ((s - 1) as 1 | 2 | 3))}
+          onNext={handleNext}
+          onSubmit={handleFinalSubmit}
+        />
       </DialogContent>
     </Dialog>
   );

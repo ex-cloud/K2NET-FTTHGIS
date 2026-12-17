@@ -38,6 +38,7 @@ import {
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
+import { ensureSudoElevation, fetchCadSudoPolicy } from "../../../lib/sudo-guard";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
 import { CadWorkspaceWizardModal } from "../../../components/gis/cad/CadWorkspaceWizardModal";
@@ -81,7 +82,7 @@ function buildWorkspaceColumns({
   onOpenStudio: (ws: CadWorkspaceRecord) => void;
   onTransition: (id: string, status: string) => void;
   onEdit: (ws: CadWorkspaceRecord) => void;
-  onClone: (id: string) => void;
+  onClone: (ws: CadWorkspaceRecord) => void;
   onArchive: (ws: CadWorkspaceRecord) => void;
   onUnlock: (ws: CadWorkspaceRecord) => void;
   onDelete: (ws: CadWorkspaceRecord) => void;
@@ -202,7 +203,7 @@ function buildWorkspaceColumns({
             )}
             {canManage && (
               <>
-                <Button size="xs" variant="ghost" onClick={() => onClone(w.id)} title={t("gis.cad_ws_btn_clone")} className="h-6 px-1.5">
+                <Button size="xs" variant="ghost" onClick={() => onClone(w)} title={t("gis.cad_ws_btn_clone")} className="h-6 px-1.5">
                   <Copy className="size-3" />
                 </Button>
                 {locked && (
@@ -262,6 +263,7 @@ export function CadWorkspacesPage() {
 
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<CadWorkspaceRecord | null>(null);
+  const [cloning, setCloning] = React.useState<CadWorkspaceRecord | null>(null);
   const [archiveTarget, setArchiveTarget] = React.useState<CadWorkspaceRecord | null>(null);
   const [unlockTarget, setUnlockTarget] = React.useState<CadWorkspaceRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CadWorkspaceRecord | null>(null);
@@ -309,22 +311,41 @@ export function CadWorkspacesPage() {
   );
 
   const saveMutation = useMutation({
-    mutationFn: ({ payload }: { payload: Record<string, unknown>; launch: boolean }) =>
-      editing
-        ? apiClient<CadWorkspaceRecord>(
-            isWorkspaceLocked(editing.status)
-              ? `/api/v1/network/cad/workspaces/${editing.id}/locked-metadata`
-              : `/api/v1/network/cad/workspaces/${editing.id}`,
-            { method: "PUT", body: JSON.stringify(payload) }
-          )
-        : apiClient<CadWorkspaceRecord>("/api/v1/network/cad/workspaces", {
-            method: "POST",
-            body: JSON.stringify(payload),
-          }),
+    mutationFn: async ({ payload }: { payload: Record<string, unknown>; launch: boolean }) => {
+      if (editing) {
+        const locked = isWorkspaceLocked(editing.status);
+        if (locked) {
+          const policy = await fetchCadSudoPolicy();
+          const ok = await ensureSudoElevation("cad.workspace.edit_locked", {
+            strictNoGrace: policy.sudoStrictNoGrace,
+            required: policy.sudoRequireCadLock,
+          });
+          if (!ok) return null;
+        }
+        return apiClient<CadWorkspaceRecord>(
+          locked
+            ? `/api/v1/network/cad/workspaces/${editing.id}/locked-metadata`
+            : `/api/v1/network/cad/workspaces/${editing.id}`,
+          { method: "PUT", body: JSON.stringify(payload) }
+        );
+      }
+      if (cloning) {
+        return apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${cloning.id}/clone`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      }
+      return apiClient<CadWorkspaceRecord>("/api/v1/network/cad/workspaces", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: (res, vars) => {
-      toast.success(editing ? t("gis.cad_ws_toast_updated") : t("gis.cad_ws_toast_created"));
+      if (!res) return;
+      toast.success(editing ? t("gis.cad_ws_toast_updated") : cloning ? t("gis.cad_ws_toast_cloned") : t("gis.cad_ws_toast_created"));
       setWizardOpen(false);
       setEditing(null);
+      setCloning(null);
       invalidateAll();
       if (vars.launch && res?.id) {
         openStudio(res);
@@ -348,12 +369,20 @@ export function CadWorkspacesPage() {
   });
 
   const unlockMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${id}/unlock`, {
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const policy = await fetchCadSudoPolicy();
+      const ok = await ensureSudoElevation("cad.workspace.unlock", {
+        strictNoGrace: policy.sudoStrictNoGrace,
+        required: policy.sudoRequireCadLock,
+      });
+      if (!ok) return null;
+      return apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${id}/unlock`, {
         method: "POST",
         body: JSON.stringify({ reason }),
-      }),
-    onSuccess: () => {
+      });
+    },
+    onSuccess: (res) => {
+      if (!res) return;
       toast.success(t("gis.cad_ws_toast_unlocked"));
       setUnlockTarget(null);
       invalidateAll();
@@ -361,25 +390,27 @@ export function CadWorkspacesPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const cloneMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${id}/clone`, { method: "POST" }),
-    onSuccess: () => {
-      toast.success(t("gis.cad_ws_toast_cloned"));
-      invalidateAll();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   const deleteMutation = useMutation({
-    mutationFn: (ws: CadWorkspaceRecord) =>
-      apiClient<void>(
-        isWorkspaceLocked(ws.status)
+    mutationFn: async (ws: CadWorkspaceRecord) => {
+      const locked = isWorkspaceLocked(ws.status);
+      if (locked) {
+        const policy = await fetchCadSudoPolicy();
+        const ok = await ensureSudoElevation("cad.workspace.force_delete", {
+          strictNoGrace: policy.sudoStrictNoGrace,
+          required: policy.sudoRequireCadLock,
+        });
+        if (!ok) return false;
+      }
+      await apiClient<void>(
+        locked
           ? `/api/v1/network/cad/workspaces/${ws.id}/force`
           : `/api/v1/network/cad/workspaces/${ws.id}`,
         { method: "DELETE" }
-      ),
-    onSuccess: () => {
+      );
+      return true;
+    },
+    onSuccess: (deleted) => {
+      if (!deleted) return;
       toast.success(t("gis.cad_ws_toast_deleted"));
       setDeleteTarget(null);
       invalidateAll();
@@ -398,15 +429,20 @@ export function CadWorkspacesPage() {
         onOpenStudio: openStudio,
         onTransition: (id, status) => transitionMutation.mutate({ id, status }),
         onEdit: (ws) => {
+          setCloning(null);
           setEditing(ws);
           setWizardOpen(true);
         },
-        onClone: (id) => cloneMutation.mutate(id),
+        onClone: (ws) => {
+          setEditing(null);
+          setCloning(ws);
+          setWizardOpen(true);
+        },
         onArchive: (ws) => setArchiveTarget(ws),
         onUnlock: (ws) => setUnlockTarget(ws),
         onDelete: (ws) => setDeleteTarget(ws),
       }),
-    [t, canManage, openStudio, transitionMutation, cloneMutation]
+    [t, canManage, openStudio, transitionMutation]
   );
 
   return (
@@ -463,7 +499,7 @@ export function CadWorkspacesPage() {
             }
             primaryAction={
               canManage ? (
-                <Button size="sm" onClick={() => { setEditing(null); setWizardOpen(true); }} className="h-7 px-2.5 text-xs font-medium gap-1.5">
+                <Button size="sm" onClick={() => { setEditing(null); setCloning(null); setWizardOpen(true); }} className="h-7 px-2.5 text-xs font-medium gap-1.5">
                   <Plus className="size-3.5" />
                   {t("gis.cad_ws_btn_new")}
                 </Button>
@@ -477,9 +513,10 @@ export function CadWorkspacesPage() {
 
       <CadWorkspaceWizardModal
         open={wizardOpen}
-        onOpenChange={(o) => { setWizardOpen(o); if (!o) setEditing(null); }}
+        onOpenChange={(o) => { setWizardOpen(o); if (!o) { setEditing(null); setCloning(null); } }}
         projectId={projectId}
         editing={editing}
+        cloning={cloning}
         isSubmitting={saveMutation.isPending}
         onSubmit={(payload, launch) => saveMutation.mutate({ payload, launch })}
       />

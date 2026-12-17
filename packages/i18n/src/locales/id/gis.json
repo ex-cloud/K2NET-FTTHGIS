@@ -318,5 +318,11 @@
   "zones_toast_boundary_applied": "Zona diterapkan sebagai batas geofence proyek.",
   "cad_ws_sudo_active_hint": "Sudo Mode aktif — aksi akan langsung diproses tanpa prompt ulang.",
   "cad_ws_sudo_prompt_hint": "Anda akan diminta mengonfirmasi identitas (Sudo Mode) setelah klik.",
-  "cad_ws_approved_not_live": "Siap di-commit (belum live)"
+  "cad_ws_sudo_optional_hint": "Sudo Mode bersifat opsional untuk aksi kunci CAD sesuai kebijakan tenant — cukup konfirmasi.",
+  "cad_ws_approved_not_live": "Siap di-commit (belum live)",
+  "cad_ws_wiz_clone_title": "Kloning Workspace Desain CAD",
+  "cad_ws_wiz_clone_clean_note": "Mengkloning dari {{code}} (sudah pernah di-commit). Revisi baru ini dimulai dengan draft kosong; aset live PostGIS tetap utuh.",
+  "cad_ws_wiz_clone_draft_note": "Mengkloning dari {{code}}. Item draft eksisting akan disalin ke workspace baru ini; tinjau dan ubah metadata sebelum melanjutkan.",
+  "cad_ws_btn_clone_draft": "Kloning sebagai Draft",
+  "cad_ws_btn_clone_launch": "Kloning & Buka Studio"
 }

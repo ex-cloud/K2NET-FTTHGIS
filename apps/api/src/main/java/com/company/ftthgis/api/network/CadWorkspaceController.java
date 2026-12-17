@@ -33,6 +33,12 @@ public class CadWorkspaceController {
     private final CadWorkspaceValidatorService cadWorkspaceValidatorService;
     private final CadZoneService cadZoneService;
 
+    @GetMapping("/sudo-policy")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<Map<String, Boolean>> getCadSudoPolicy() {
+        return ResponseEntity.ok(cadWorkspaceService.getCadSudoPolicy());
+    }
+
     @GetMapping("/workspaces/summary")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> getSummary(@RequestParam UUID projectId) {
@@ -106,8 +112,10 @@ public class CadWorkspaceController {
 
     @PostMapping("/workspaces/{id}/clone")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
-    public ResponseEntity<CadDesignWorkspaceDto> cloneWorkspace(@PathVariable UUID id) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(cadWorkspaceService.cloneWorkspace(id));
+    public ResponseEntity<CadDesignWorkspaceDto> cloneWorkspace(
+            @PathVariable UUID id,
+            @RequestBody(required = false) CadDesignWorkspaceDto overrides) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(cadWorkspaceService.cloneWorkspace(id, overrides));
     }
 
     @PostMapping("/workspaces/{id}/commit")

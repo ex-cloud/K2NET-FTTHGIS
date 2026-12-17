@@ -79,7 +79,7 @@ export function CadStudioHeader({
           ) : (
             <>
               {st === "DRAFT" && (
-                <Button size="sm" variant="outline" disabled={isTransitioning} onClick={() => onTransitionStatus("IN_REVIEW")} className="h-7 px-2.5 text-xs font-medium gap-1">
+                <Button size="sm" variant="outline" disabled={isTransitioning || !hasDrafts} onClick={() => onTransitionStatus("IN_REVIEW")} className="h-7 px-2.5 text-xs font-medium gap-1">
                   <Send className="size-3.5" />
                   {t("gis.cad_ws_status_submit")}
                 </Button>
