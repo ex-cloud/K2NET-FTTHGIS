@@ -149,7 +149,7 @@ export function buildRectangleRing(a: [number, number], b: [number, number]): [n
 
 export function buildCircleRing(center: [number, number], edge: [number, number]): [number, number][] {
   const radiusKm = Math.max(0.015, haversineMeters(center, edge) / 1000);
-  const poly = circle(center, radiusKm, { steps: 36, units: "kilometers" });
+  const poly = circle(center, radiusKm, { steps: 24, units: "kilometers" });
   const raw = poly.geometry.coordinates[0] || [];
   return raw.slice(0, -1).map((c) => [Number(c[0].toFixed(6)), Number(c[1].toFixed(6))]);
 }
@@ -293,13 +293,14 @@ export function buildVertexHandlesGeoJson(selectedItem: CadDraftItem | null): Fe
   if (selectedItem.kind === "cable" || selectedItem.kind === "zone") {
     const isClosed = selectedItem.kind === "zone";
     const coords = selectedItem.coordinates;
+    const includeMidpoints = coords.length <= 16;
     coords.forEach((pt, idx) => {
       features.push({
         type: "Feature",
         geometry: { type: "Point", coordinates: pt },
         properties: { handleType: "vertex", itemId: selectedItem.id, vertexIndex: idx },
       });
-      if (idx < coords.length - 1 || isClosed) {
+      if (includeMidpoints && (idx < coords.length - 1 || isClosed)) {
         const next = coords[(idx + 1) % coords.length];
         features.push({
           type: "Feature",
@@ -446,7 +447,7 @@ export function computeDraftMetrics(items: CadDraftItem[], activeLine: [number, 
       const rate = item.cableTier === "feeder" ? rates.feeder : item.cableTier === "drop" ? rates.drop : rates.distribution;
       totalCost += item.lengthMeters * rate;
     } else if (item.kind === "move" || item.kind === "zone") {
-      nodesCount += 1;
+      // Staged moves & polygon zones are counted in byKind, not as physical network nodes
     } else if (item.kind === "split") {
       nodesCount += 1;
       totalCost += rates.closure;

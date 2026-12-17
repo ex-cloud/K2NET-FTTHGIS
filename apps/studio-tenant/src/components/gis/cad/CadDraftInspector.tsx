@@ -21,7 +21,9 @@ import {
 import { useTranslation } from "@k2net/i18n";
 import { formatAreaLabel, getItemAnchorCoord, isPointInPolygon } from "./cad-geometry";
 import {
+  expectedParentAssetType,
   isCadDraftNode,
+  isValidLogicalParent,
   type CadDraftCable,
   type CadDraftItem,
   type CadDraftNode,
@@ -280,7 +282,7 @@ function NodeInspectorFields({
           </Select>
         </div>
       )}
-      {candidateParents.length > 0 && (
+      {expectedParentAssetType(node.kind) && (candidateParents.length > 0 || Boolean(node.parentRefId)) && (
         <div className="space-y-1">
           <Label className="text-[11px]">{t("gis.cad_inspector_parent")}</Label>
           <Select
@@ -290,13 +292,18 @@ function NodeInspectorFields({
                 onUpdateItem(node.id, { parentRefId: undefined, parentRefCode: undefined });
               } else {
                 const p = candidateParents.find((x) => x.id === v);
-                onUpdateItem(node.id, { parentRefId: v, parentRefCode: p?.code });
+                if (p) onUpdateItem(node.id, { parentRefId: v, parentRefCode: p.code });
               }
             }}
           >
             <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="NONE" className="text-xs">—</SelectItem>
+              {node.parentRefId && !candidateParents.some((p) => p.id === node.parentRefId) && (
+                <SelectItem value={node.parentRefId} className="text-xs font-mono">
+                  {node.parentRefCode || node.parentRefId.slice(0, 8)} (LIVE)
+                </SelectItem>
+              )}
               {candidateParents.map((p) => (
                 <SelectItem key={p.id} value={p.id} className="text-xs font-mono">{p.code} ({p.kind.toUpperCase()})</SelectItem>
               ))}
@@ -348,7 +355,10 @@ export function CadDraftInspector({
   const selSet = React.useMemo(() => new Set(selectedIds), [selectedIds]);
   const primaryId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selected = primaryId ? items.find((i) => i.id === primaryId) || null : null;
-  const candidateParents = items.filter((i): i is CadDraftNode => isCadDraftNode(i) && i.id !== primaryId);
+  const candidateParents =
+    selected && isCadDraftNode(selected)
+      ? items.filter((i): i is CadDraftNode => isCadDraftNode(i) && i.id !== primaryId && isValidLogicalParent(selected.kind, i.kind))
+      : [];
   const allSelected = items.length > 0 && selectedIds.length === items.length;
 
   const verdictVariant =

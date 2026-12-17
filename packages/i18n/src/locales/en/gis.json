@@ -55,7 +55,7 @@
   "cad_draft_items": "Draft Items",
   "cad_click_hint_line": "Click on the map to plot cable vertices, then click Finish Cable.",
   "cad_click_hint_point": "Click anywhere on the map to place a new node.",
-  "cad_click_hint_pan": "Pan and inspect live PostGIS layers. Select a tool above to draw.",
+  "cad_click_hint_pan": "Pan and inspect live PostGIS layers. Select a tool on the left dock to draw.",
   "cad_commit_success": "Committed {{count}} drafted FTTH asset(s) to PostGIS!",
   "cad_nothing_to_commit": "Draw at least one cable or node before committing.",
   "cad_live_mvt_overlay": "Live PostGIS MVT",

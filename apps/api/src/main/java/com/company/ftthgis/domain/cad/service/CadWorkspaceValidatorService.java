@@ -57,10 +57,11 @@ public class CadWorkspaceValidatorService {
 
         List<ValidationIssue> issues = new ArrayList<>();
         Set<String> seenNodeKeys = new HashSet<>();
-        Set<String> batchTempIds = new HashSet<>();
+        Map<String, String> batchTempKinds = new HashMap<>();
         for (CadCommitRequestDto.CadDraftNodePayload n : nodes) {
             if (StringUtils.hasText(n.getClientTempId())) {
-                batchTempIds.add(n.getClientTempId());
+                String nk = n.getKind() != null ? n.getKind().trim().toUpperCase(Locale.ROOT) : "UNKNOWN";
+                batchTempKinds.put(n.getClientTempId(), nk);
             }
         }
 
@@ -86,9 +87,29 @@ public class CadWorkspaceValidatorService {
                 issues.add(error("EXISTS_IN_DB", n.getClientTempId(), kind, code,
                         kind + " code '" + code + "' already exists in live PostGIS for this project."));
             }
-            if (StringUtils.hasText(n.getParentRefId()) && !batchTempIds.contains(n.getParentRefId()) && !isUuid(n.getParentRefId())) {
-                issues.add(warning("MISSING_PARENT", n.getClientTempId(), kind, code,
-                        "Parent reference '" + n.getParentRefCode() + "' is no longer in this draft."));
+            if (StringUtils.hasText(n.getParentRefId())) {
+                String expectedParent = CadWorkspaceService.expectedParentKind(kind);
+                String refId = n.getParentRefId().trim();
+                String refLabel = StringUtils.hasText(n.getParentRefCode()) ? n.getParentRefCode().trim() : refId;
+                if (expectedParent != null) {
+                    if (batchTempKinds.containsKey(refId)) {
+                        String actual = batchTempKinds.get(refId);
+                        if (!expectedParent.equals(actual)) {
+                            issues.add(warning("INVALID_PARENT", n.getClientTempId(), kind, code,
+                                    kind + " '" + code + "' linked to " + actual + " '" + refLabel
+                                            + "' (expected " + expectedParent + "); link will be saved in notes only."));
+                        }
+                    } else if (isUuid(refId)) {
+                        if (!existsParentInProject(projectId, expectedParent, UUID.fromString(refId))) {
+                            issues.add(warning("INVALID_PARENT", n.getClientTempId(), kind, code,
+                                    kind + " '" + code + "' snapped to '" + refLabel
+                                            + "' which is not a live " + expectedParent + "; link will be saved in notes only."));
+                        }
+                    } else {
+                        issues.add(warning("MISSING_PARENT", n.getClientTempId(), kind, code,
+                                "Parent reference '" + refLabel + "' is no longer in this draft."));
+                    }
+                }
             }
         }
 
@@ -187,6 +208,21 @@ public class CadWorkspaceValidatorService {
             case "HOMEPASS" -> "HOMEPASS";
             default -> "NODE";
         };
+    }
+
+    private boolean existsParentInProject(UUID projectId, String expectedParent, UUID parentId) {
+        if (jdbcTemplate == null) return true;
+        String sql = "POLE".equals(expectedParent)
+                ? "SELECT COUNT(*) FROM network_poles WHERE id = ? AND project_id = ? AND deleted_at IS NULL"
+                : "SELECT COUNT(*) FROM network_nodes WHERE id = ? AND project_id = ? AND node_type = ? AND deleted_at IS NULL";
+        try {
+            Integer cnt = "POLE".equals(expectedParent)
+                    ? jdbcTemplate.queryForObject(sql, Integer.class, parentId, projectId)
+                    : jdbcTemplate.queryForObject(sql, Integer.class, parentId, projectId, expectedParent);
+            return cnt != null && cnt > 0;
+        } catch (Exception ignored) {
+            return true;
+        }
     }
 
     private static boolean isUuid(String val) {

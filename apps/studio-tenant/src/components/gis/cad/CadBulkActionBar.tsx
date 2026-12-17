@@ -11,7 +11,7 @@ import {
 } from "@k2net/ui";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Hash, Trash2, X } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
-import { isCadDraftNode, type CadDraftItem, type CadDraftNode } from "./cad-types";
+import { isCadDraftNode, isValidLogicalParent, type CadDraftItem, type CadDraftNode } from "./cad-types";
 
 const OWNERSHIP_OPTIONS = ["OWN", "PLN_RENT", "TELKOM_RENT", "JOINT_POLE"] as const;
 const CORE_OPTIONS = [2, 4, 6, 12, 24, 48, 96, 144] as const;
@@ -41,27 +41,35 @@ export function CadBulkActionBar({
   const [renumberPrefix, setRenumberPrefix] = React.useState("");
   const [renumberOpen, setRenumberOpen] = React.useState(false);
 
-  if (selectedIds.length === 0) return null;
+  React.useEffect(() => {
+    setRenumberOpen(false);
+    setRenumberPrefix("");
+  }, [selectedIds]);
+
+  if (selectedIds.length < 2) return null;
 
   const selSet = new Set(selectedIds);
   const selectedItems = items.filter((i) => selSet.has(i.id));
+  const selectedNodes = selectedItems.filter(isCadDraftNode);
   const hasPoles = selectedItems.some((i) => i.kind === "pole");
   const hasCables = selectedItems.some((i) => i.kind === "cable");
-  const hasNodes = selectedItems.some(isCadDraftNode);
-  const candidateParents = items.filter((i): i is CadDraftNode => isCadDraftNode(i) && !selSet.has(i.id));
+  const candidateParents = items.filter(
+    (i): i is CadDraftNode =>
+      isCadDraftNode(i) && !selSet.has(i.id) && selectedNodes.some((n) => isValidLogicalParent(n.kind, i.kind))
+  );
 
   // ~2 meters shift per click at equator/Indonesia latitude
   const STEP_DEG = 0.000018;
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card/95 px-3 py-2 shadow-lg backdrop-blur-xl max-w-[92%]">
-      <Badge variant="secondary" className="text-[11px] font-mono font-medium">
+    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-nowrap items-center gap-1.5 rounded-xl border border-border bg-card/95 px-2.5 py-1.5 shadow-lg backdrop-blur-xl max-w-[96%] overflow-x-auto">
+      <Badge variant="secondary" className="text-[11px] font-mono font-medium whitespace-nowrap shrink-0">
         {t("gis.cad_bulk_selected", { count: selectedItems.length })}
       </Badge>
 
       {hasPoles && (
-        <Select onValueChange={(v) => onBulkSetOwnership(v as CadDraftNode["ownershipType"])}>
-          <SelectTrigger className="h-7 w-32 text-xs font-medium">
+        <Select value="" onValueChange={(v) => onBulkSetOwnership(v as CadDraftNode["ownershipType"])}>
+          <SelectTrigger className="h-7 w-28 text-xs font-medium shrink-0">
             <SelectValue placeholder={t("gis.cad_bulk_ownership")} />
           </SelectTrigger>
           <SelectContent>
@@ -73,8 +81,8 @@ export function CadBulkActionBar({
       )}
 
       {hasCables && (
-        <Select onValueChange={(v) => onBulkSetCores(Number.parseInt(v, 10))}>
-          <SelectTrigger className="h-7 w-28 text-xs font-medium">
+        <Select value="" onValueChange={(v) => onBulkSetCores(Number.parseInt(v, 10))}>
+          <SelectTrigger className="h-7 w-24 text-xs font-medium shrink-0">
             <SelectValue placeholder={t("gis.cad_bulk_cores")} />
           </SelectTrigger>
           <SelectContent>
@@ -85,14 +93,15 @@ export function CadBulkActionBar({
         </Select>
       )}
 
-      {hasNodes && candidateParents.length > 0 && (
+      {candidateParents.length > 0 && (
         <Select
+          value=""
           onValueChange={(v) => {
             const p = candidateParents.find((x) => x.id === v);
             if (p) onBulkAssignParent(p.id, p.code);
           }}
         >
-          <SelectTrigger className="h-7 w-36 text-xs font-medium">
+          <SelectTrigger className="h-7 w-32 text-xs font-medium shrink-0">
             <SelectValue placeholder={t("gis.cad_bulk_parent")} />
           </SelectTrigger>
           <SelectContent>
@@ -141,14 +150,14 @@ export function CadBulkActionBar({
           size="sm"
           variant="outline"
           onClick={() => setRenumberOpen(true)}
-          className="h-7 px-2 text-xs font-medium gap-1"
+          className="h-7 px-2 text-xs font-medium gap-1 shrink-0 whitespace-nowrap"
         >
           <Hash className="size-3.5" />
           {t("gis.cad_bulk_renumber")}
         </Button>
       )}
 
-      <div className="flex items-center gap-0.5 rounded-md border border-border bg-background px-1 h-7" title={t("gis.cad_bulk_nudge")}>
+      <div className="flex items-center gap-0.5 rounded-md border border-border bg-background px-1 h-7 shrink-0" title={t("gis.cad_bulk_nudge")}>
         <button type="button" onClick={() => onBulkNudge(-STEP_DEG, 0)} className="p-0.5 text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" />
         </button>
@@ -168,7 +177,7 @@ export function CadBulkActionBar({
         size="sm"
         variant="ghost"
         onClick={onBulkDelete}
-        className="h-7 px-2 text-xs font-medium text-destructive hover:text-destructive gap-1"
+        className="h-7 px-2 text-xs font-medium text-destructive hover:text-destructive gap-1 shrink-0 whitespace-nowrap"
       >
         <Trash2 className="size-3.5" />
         {t("gis.cad_bulk_delete")}
@@ -179,7 +188,7 @@ export function CadBulkActionBar({
         size="sm"
         variant="ghost"
         onClick={onClearSelection}
-        className="h-7 w-7 p-0"
+        className="h-7 w-7 p-0 shrink-0"
         title={t("gis.cad_bulk_clear")}
       >
         <X className="size-3.5" />

@@ -55,7 +55,7 @@
   "cad_draft_items": "Item Draf",
   "cad_click_hint_line": "Klik pada peta untuk menggambar titik kabel, lalu klik Selesai Kabel.",
   "cad_click_hint_point": "Klik di mana saja pada peta untuk meletakkan node baru.",
-  "cad_click_hint_pan": "Geser dan inspeksi layer PostGIS live. Pilih alat di atas untuk menggambar.",
+  "cad_click_hint_pan": "Geser dan inspeksi layer PostGIS live. Pilih alat di dock kiri untuk menggambar.",
   "cad_commit_success": "Berhasil menyimpan {{count}} aset FTTH hasil desain ke PostGIS!",
   "cad_nothing_to_commit": "Gambar minimal satu kabel atau node sebelum menyimpan.",
   "cad_live_mvt_overlay": "PostGIS MVT Live",

@@ -70,8 +70,8 @@ export function CadLeftDock({
       label: t("gis.cad_dock_cable"),
       options: [
         { id: "distribution", label: t("gis.cad_tool_distribution"), shortcut: "L", icon: <Network className="size-4" /> },
-        { id: "feeder", label: t("gis.cad_tool_feeder"), icon: <Network className="size-4" /> },
-        { id: "drop", label: t("gis.cad_tool_drop"), icon: <Network className="size-4" /> },
+        { id: "feeder", label: t("gis.cad_tool_feeder"), shortcut: "F", icon: <Network className="size-4" /> },
+        { id: "drop", label: t("gis.cad_tool_drop"), shortcut: "D", icon: <Network className="size-4" /> },
       ],
     },
     {
@@ -80,10 +80,10 @@ export function CadLeftDock({
       options: [
         { id: "pole", label: t("gis.cad_tool_pole"), shortcut: "P", icon: <Milestone className="size-4" /> },
         { id: "odp", label: t("gis.cad_tool_odp"), shortcut: "O", icon: <Radio className="size-4" /> },
-        { id: "odc", label: t("gis.cad_tool_odc"), icon: <Layers className="size-4" /> },
-        { id: "closure", label: t("gis.cad_tool_closure"), icon: <GitMerge className="size-4" /> },
-        { id: "homepass", label: t("gis.cad_tool_homepass"), icon: <Home className="size-4" /> },
-        { id: "pop", label: t("gis.cad_tool_pop"), icon: <Building2 className="size-4" /> },
+        { id: "odc", label: t("gis.cad_tool_odc"), shortcut: "C", icon: <Layers className="size-4" /> },
+        { id: "closure", label: t("gis.cad_tool_closure"), shortcut: "J", icon: <GitMerge className="size-4" /> },
+        { id: "homepass", label: t("gis.cad_tool_homepass"), shortcut: "N", icon: <Home className="size-4" /> },
+        { id: "pop", label: t("gis.cad_tool_pop"), shortcut: "K", icon: <Building2 className="size-4" /> },
       ],
     },
     {
@@ -91,16 +91,16 @@ export function CadLeftDock({
       label: t("gis.cad_dock_shape"),
       options: [
         { id: "polygon", label: t("gis.cad_tool_polygon"), shortcut: "G", icon: <Pentagon className="size-4" /> },
-        { id: "rectangle", label: t("gis.cad_tool_rectangle"), icon: <Square className="size-4" /> },
-        { id: "circle", label: t("gis.cad_tool_circle"), icon: <Circle className="size-4" /> },
+        { id: "rectangle", label: t("gis.cad_tool_rectangle"), shortcut: "R", icon: <Square className="size-4" /> },
+        { id: "circle", label: t("gis.cad_tool_circle"), shortcut: "Q", icon: <Circle className="size-4" /> },
       ],
     },
     {
       key: "modify",
       label: t("gis.cad_dock_modify"),
       options: [
-        { id: "redline", label: t("gis.cad_tool_redline"), icon: <Move className="size-4" /> },
-        { id: "split", label: t("gis.cad_tool_split"), icon: <Scissors className="size-4" /> },
+        { id: "redline", label: t("gis.cad_tool_redline"), shortcut: "E", icon: <Move className="size-4" /> },
+        { id: "split", label: t("gis.cad_tool_split"), shortcut: "X", icon: <Scissors className="size-4" /> },
       ],
     },
     {
@@ -127,7 +127,7 @@ export function CadLeftDock({
           <div key={group.key} className="relative">
             <button
               type="button"
-              title={`${group.label}: ${activeOpt.label}${activeOpt.shortcut ? ` (${activeOpt.shortcut})` : ""}`}
+              title={openGroup ? undefined : `${group.label}: ${activeOpt.label}${activeOpt.shortcut ? ` (${activeOpt.shortcut})` : ""}`}
               onClick={() => {
                 if (hasMultiple) {
                   if (!isGroupActive) onSelectTool(activeOpt.id);

@@ -21,15 +21,16 @@ import {
   findMagneticSnapTarget,
 } from "./cad-map-layers";
 import type { MvtLayerToggleState } from "./CadStudioControls";
-import type {
-  CadDraftItem,
-  CadDraftNode,
-  CadTool,
-  PendingRedlineMove,
-  PendingSplitCable,
-  RedlinePickTarget,
-  ScreenSelectionBox,
-  SnapTarget,
+import {
+  isValidLogicalParent,
+  type CadDraftItem,
+  type CadDraftNode,
+  type CadTool,
+  type PendingRedlineMove,
+  type PendingSplitCable,
+  type RedlinePickTarget,
+  type ScreenSelectionBox,
+  type SnapTarget,
 } from "./cad-types";
 
 interface CadMapRefs {
@@ -63,14 +64,16 @@ interface CadMapCallbacks {
 function buildNewCadNode(tool: CadDraftNode["kind"], pt: [number, number], snap: SnapTarget | null): CadDraftNode {
   const suffix = String(Date.now()).slice(-4);
   const code = `${defaultNodePrefix(tool)}-${suffix}`;
+  const isLogicalParent = Boolean(snap && isValidLogicalParent(tool, snap.assetType));
   return {
     id: `cad-${tool}-${Date.now()}`,
     kind: tool,
     code,
     name: code,
     coordinates: pt,
-    parentRefId: snap?.id,
-    parentRefCode: snap?.code,
+    parentRefId: isLogicalParent && snap ? snap.id : undefined,
+    parentRefCode: isLogicalParent && snap ? snap.code : undefined,
+    notes: snap && !isLogicalParent ? `Snapped at ${snap.code} (${snap.assetType})` : undefined,
     capacity: tool === "odc" ? 48 : undefined,
     totalPort: tool === "odp" ? 16 : undefined,
     ownershipType: tool === "pole" ? "OWN" : undefined,

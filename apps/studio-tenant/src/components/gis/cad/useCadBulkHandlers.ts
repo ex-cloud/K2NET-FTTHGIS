@@ -5,6 +5,7 @@ import { getItemAnchorCoord, isPointInPolygon, shiftDraftItem } from "./cad-geom
 import { autoDeduplicateDraftCodes, buildBulkRenumberedItems } from "./cad-studio-helpers";
 import {
   isCadDraftNode,
+  isValidLogicalParent,
   type CadDraftItem,
   type CadDraftNode,
   type CadDraftZone,
@@ -80,10 +81,11 @@ export function useCadBulkHandlers({
 
   const handleBulkAssignParent = React.useCallback(
     (parentId: string, parentCode: string) => {
+      const parentItem = draftRef.current.find((i) => i.id === parentId);
       const selSet = new Set(selectedIds);
       let count = 0;
       const next = draftRef.current.map((item) => {
-        if (selSet.has(item.id) && isCadDraftNode(item)) {
+        if (selSet.has(item.id) && isCadDraftNode(item) && (!parentItem || isValidLogicalParent(item.kind, parentItem.kind))) {
           count += 1;
           return { ...item, parentRefId: parentId, parentRefCode: parentCode };
         }

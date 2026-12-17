@@ -22,6 +22,7 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -67,6 +68,9 @@ public class CadWorkspaceService {
 
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
 
     @Transactional(readOnly = true)
     public Map<String, Object> getProjectSummary(UUID projectId) {
@@ -297,6 +301,7 @@ public class CadWorkspaceService {
         }
 
         Map<String, UUID> idMap = new LinkedHashMap<>();
+        Map<UUID, String> createdKindMap = new HashMap<>();
         Map<String, Integer> createdByType = new LinkedHashMap<>();
         int totalCreated = 0;
 
@@ -304,10 +309,11 @@ public class CadWorkspaceService {
         for (String kind : order) {
             for (CadCommitRequestDto.CadDraftNodePayload node : nodes) {
                 if (!kind.equalsIgnoreCase(node.getKind())) continue;
-                UUID createdId = createSingleNode(project.getId(), ws, node, idMap);
+                UUID createdId = createSingleNode(project.getId(), ws, node, idMap, createdKindMap);
                 if (StringUtils.hasText(node.getClientTempId())) {
                     idMap.put(node.getClientTempId(), createdId);
                 }
+                createdKindMap.put(createdId, kind);
                 createdByType.merge(kind, 1, Integer::sum);
                 totalCreated++;
             }
@@ -397,7 +403,8 @@ public class CadWorkspaceService {
             UUID projectId,
             CadDesignWorkspace ws,
             CadCommitRequestDto.CadDraftNodePayload n,
-            Map<String, UUID> idMap) {
+            Map<String, UUID> idMap,
+            Map<UUID, String> createdKindMap) {
         if (n.getLng() == null || n.getLat() == null || !StringUtils.hasText(n.getCode())) {
             throw new IllegalArgumentException("Every CAD node must have code, lng, and lat.");
         }
@@ -405,7 +412,8 @@ public class CadWorkspaceService {
         String code = n.getCode().trim();
         String name = StringUtils.hasText(n.getName()) ? n.getName().trim() : code;
         String status = StringUtils.hasText(n.getStatus()) ? n.getStatus().trim().toUpperCase(Locale.ROOT) : "ACTIVE";
-        UUID resolvedParentId = resolveRefUuid(n.getParentRefId(), idMap);
+        UUID rawParentId = resolveRefUuid(n.getParentRefId(), idMap);
+        UUID resolvedParentId = resolveValidatedParentId(projectId, kind, code, rawParentId, createdKindMap);
         String note = buildCommitNote(ws.getCode(), n.getNotes(), n.getParentRefCode());
 
         return switch (kind) {
@@ -489,6 +497,48 @@ public class CadWorkspaceService {
                     .notes(note)
                     .build()).getId();
             default -> throw new IllegalArgumentException("Unsupported CAD node kind: " + kind);
+        };
+    }
+
+    private UUID resolveValidatedParentId(
+            UUID projectId,
+            String childKind,
+            String childCode,
+            UUID candidateId,
+            Map<UUID, String> createdKindMap) {
+        if (candidateId == null) return null;
+        String expected = expectedParentKind(childKind);
+        if (expected == null) return null;
+        if (createdKindMap.containsKey(candidateId)) {
+            if (expected.equals(createdKindMap.get(candidateId))) return candidateId;
+            log.warn("Ignoring incompatible batch parentRefId {} (kind {}) for {} {} (expected {})",
+                    candidateId, createdKindMap.get(candidateId), childKind, childCode, expected);
+            return null;
+        }
+        if (jdbcTemplate == null) return candidateId;
+        String sql = "POLE".equals(expected)
+                ? "SELECT COUNT(*) FROM network_poles WHERE id = ? AND project_id = ? AND deleted_at IS NULL"
+                : "SELECT COUNT(*) FROM network_nodes WHERE id = ? AND project_id = ? AND node_type = ? AND deleted_at IS NULL";
+        try {
+            Integer cnt = "POLE".equals(expected)
+                    ? jdbcTemplate.queryForObject(sql, Integer.class, candidateId, projectId)
+                    : jdbcTemplate.queryForObject(sql, Integer.class, candidateId, projectId, expected);
+            if (cnt != null && cnt > 0) return candidateId;
+        } catch (Exception ignored) {
+            return null;
+        }
+        log.warn("Ignoring incompatible/missing live parentRefId {} for {} {} (expected {})",
+                candidateId, childKind, childCode, expected);
+        return null;
+    }
+
+    static String expectedParentKind(String childKind) {
+        return switch (childKind) {
+            case "CLOSURE" -> "POLE";
+            case "ODC" -> "OLT";
+            case "ODP" -> "ODC";
+            case "HOMEPASS" -> "ODP";
+            default -> null;
         };
     }
 

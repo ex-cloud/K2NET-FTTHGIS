@@ -142,6 +142,32 @@ export function isCadDraftNode(item: CadDraftItem): item is CadDraftNode {
   return item.kind !== "cable" && item.kind !== "move" && item.kind !== "split" && item.kind !== "zone";
 }
 
+/**
+ * Expected FTTH logical parent asset type for a drafted node.
+ * Separates visual coordinate snapping (e.g. mounting an ODP on a Pole)
+ * from optical/database FK parenting (e.g. ODP -> ODC).
+ */
+export function expectedParentAssetType(kind: CadNodeKind): string | null {
+  switch (kind) {
+    case "closure":
+      return "POLE";
+    case "odc":
+      return "OLT";
+    case "odp":
+      return "ODC";
+    case "homepass":
+      return "ODP";
+    default:
+      return null;
+  }
+}
+
+export function isValidLogicalParent(childKind: CadNodeKind, parentType?: string | null): boolean {
+  const expected = expectedParentAssetType(childKind);
+  if (!expected || !parentType) return false;
+  return parentType.trim().toUpperCase() === expected;
+}
+
 export interface CadValidationIssue {
   severity: "ERROR" | "WARNING";
   category: string;
