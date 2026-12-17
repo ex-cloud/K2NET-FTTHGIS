@@ -215,14 +215,22 @@ export function autoDeduplicateDraftCodes(
 ): { next: CadDraftItem[]; fixedCount: number } {
   const conflictIds = new Set(
     issues
-      .filter((i) => (i.category === "DUPLICATE_IN_BATCH" || i.category === "EXISTS_IN_DB") && i.clientTempId)
+      .filter(
+        (i) =>
+          (i.category === "DUPLICATE_IN_BATCH" ||
+            i.category === "EXISTS_IN_DB" ||
+            i.category === "CONFLICT_OTHER_WORKSPACE") &&
+          i.clientTempId
+      )
       .map((i) => String(i.clientTempId))
   );
   if (conflictIds.size === 0) return { next: items, fixedCount: 0 };
 
   const usedUpper = new Set(items.filter((i) => !conflictIds.has(i.id)).map((i) => i.code.toUpperCase()));
   issues.forEach((i) => {
-    if (i.category === "EXISTS_IN_DB" && i.code) usedUpper.add(i.code.toUpperCase());
+    if ((i.category === "EXISTS_IN_DB" || i.category === "CONFLICT_OTHER_WORKSPACE") && i.code) {
+      usedUpper.add(i.code.toUpperCase());
+    }
   });
 
   let fixedCount = 0;

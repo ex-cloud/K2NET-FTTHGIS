@@ -1,5 +1,7 @@
 package com.company.ftthgis.domain.cad.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
 import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
@@ -34,6 +36,9 @@ public class CadWorkspaceValidatorService {
     @Autowired(required = false)
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired(required = false)
+    private ObjectMapper objectMapper;
+
     public CadValidationDto validateBatch(UUID workspaceId, CadCommitRequestDto req) {
         UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId == null) {
@@ -66,6 +71,7 @@ public class CadWorkspaceValidatorService {
         }
 
         Map<String, Set<String>> existingCodes = loadExistingProjectCodes(projectId);
+        Map<String, String> otherWorkspaceCodes = loadOtherActiveWorkspaceCodes(orgId, projectId, workspaceId);
 
         for (CadCommitRequestDto.CadDraftNodePayload n : nodes) {
             String kind = n.getKind() != null ? n.getKind().trim().toUpperCase(Locale.ROOT) : "UNKNOWN";
@@ -86,6 +92,9 @@ public class CadWorkspaceValidatorService {
             } else if (existingCodes.getOrDefault(bucket, Set.of()).contains(upper)) {
                 issues.add(error("EXISTS_IN_DB", n.getClientTempId(), kind, code,
                         kind + " code '" + code + "' already exists in live PostGIS for this project."));
+            } else if (otherWorkspaceCodes.containsKey(dedupKey)) {
+                issues.add(warning("CONFLICT_OTHER_WORKSPACE", n.getClientTempId(), kind, code,
+                        kind + " code '" + code + "' also exists in " + otherWorkspaceCodes.get(dedupKey) + "."));
             }
             if (StringUtils.hasText(n.getParentRefId())) {
                 String expectedParent = CadWorkspaceService.expectedParentKind(kind);
@@ -130,6 +139,9 @@ public class CadWorkspaceValidatorService {
             } else if (existingCodes.getOrDefault("CABLE", Set.of()).contains(upper)) {
                 issues.add(error("EXISTS_IN_DB", c.getClientTempId(), "CABLE", code,
                         "CABLE code '" + code + "' already exists in live PostGIS."));
+            } else if (otherWorkspaceCodes.containsKey("CABLE::" + upper)) {
+                issues.add(warning("CONFLICT_OTHER_WORKSPACE", c.getClientTempId(), "CABLE", code,
+                        "CABLE code '" + code + "' also exists in " + otherWorkspaceCodes.get("CABLE::" + upper) + "."));
             }
         }
 
@@ -150,6 +162,9 @@ public class CadWorkspaceValidatorService {
             } else if (existingCodes.getOrDefault("ZONE", Set.of()).contains(upper)) {
                 issues.add(error("EXISTS_IN_DB", z.getClientTempId(), "ZONE", code,
                         "ZONE code '" + code + "' already exists in live PostGIS."));
+            } else if (otherWorkspaceCodes.containsKey("ZONE::" + upper)) {
+                issues.add(warning("CONFLICT_OTHER_WORKSPACE", z.getClientTempId(), "ZONE", code,
+                        "ZONE code '" + code + "' also exists in " + otherWorkspaceCodes.get("ZONE::" + upper) + "."));
             }
         }
 
@@ -176,6 +191,79 @@ public class CadWorkspaceValidatorService {
                 .warningCount(warnings)
                 .issues(issues)
                 .build();
+    }
+
+    /**
+     * Validates a workspace's stored draftJson before transitioning to IN_REVIEW or APPROVED.
+     * Blocks empty drafts, internal/live duplicate codes, and code collisions with other
+     * IN_REVIEW/APPROVED workspaces in the same project.
+     */
+    public List<String> findWorkflowBlockingConflicts(CadDesignWorkspace ws) {
+        if (ws == null || !StringUtils.hasText(ws.getDraftJson())) {
+            return List.of("Workspace draft is empty. Draw and save at least 1 asset before submitting or approving.");
+        }
+        ObjectMapper mapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        JsonNode root;
+        try {
+            root = mapper.readTree(ws.getDraftJson());
+        } catch (Exception ex) {
+            return List.of("Workspace draft JSON is invalid.");
+        }
+        if (!root.isArray() || root.isEmpty()) {
+            return List.of("Workspace draft is empty. Draw and save at least 1 asset before submitting or approving.");
+        }
+        UUID orgId = ws.getOrganization().getId();
+        UUID projectId = ws.getProject().getId();
+        Map<String, Set<String>> existingCodes = loadExistingProjectCodes(projectId);
+        Map<String, String> reviewedCodes = loadOtherActiveWorkspaceCodes(orgId, projectId, ws.getId(), Set.of("IN_REVIEW", "APPROVED"));
+        Set<String> seen = new HashSet<>();
+        List<String> conflicts = new ArrayList<>();
+        for (JsonNode item : root) {
+            String kind = item.path("kind").asText("").trim().toUpperCase(Locale.ROOT);
+            if ("MOVE".equals(kind)) continue;
+            String code = item.path("code").asText("").trim();
+            if (code.isEmpty()) continue;
+            String bucket = "CABLE".equals(kind) ? "CABLE" : "ZONE".equals(kind) ? "ZONE" : "SPLIT".equals(kind) ? "CLOSURE" : bucketForKind(kind);
+            String key = bucket + "::" + code.toUpperCase(Locale.ROOT);
+            if (!seen.add(key)) {
+                conflicts.add(code + " (duplicate inside draft)");
+            } else if (existingCodes.getOrDefault(bucket, Set.of()).contains(code.toUpperCase(Locale.ROOT))) {
+                conflicts.add(code + " (already exists in live PostGIS)");
+            } else if (reviewedCodes.containsKey(key)) {
+                conflicts.add(code + " (conflicts with " + reviewedCodes.get(key) + ")");
+            }
+        }
+        return conflicts;
+    }
+
+    private Map<String, String> loadOtherActiveWorkspaceCodes(UUID orgId, UUID projectId, UUID currentWsId) {
+        return loadOtherActiveWorkspaceCodes(orgId, projectId, currentWsId, Set.of("DRAFT", "IN_REVIEW", "APPROVED"));
+    }
+
+    private Map<String, String> loadOtherActiveWorkspaceCodes(UUID orgId, UUID projectId, UUID currentWsId, Set<String> statuses) {
+        Map<String, String> out = new HashMap<>();
+        List<CadDesignWorkspace> others = workspaceRepository.findByOrganizationIdAndProjectIdOrderByUpdatedAtDesc(orgId, projectId);
+        if (others == null || others.isEmpty()) return out;
+        ObjectMapper mapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        for (CadDesignWorkspace w : others) {
+            if (w.getId().equals(currentWsId) || !statuses.contains(w.getStatus()) || !StringUtils.hasText(w.getDraftJson())) continue;
+            try {
+                JsonNode arr = mapper.readTree(w.getDraftJson());
+                if (!arr.isArray()) continue;
+                String label = w.getCode() + " [" + w.getStatus() + "]";
+                for (JsonNode item : arr) {
+                    String kind = item.path("kind").asText("").trim().toUpperCase(Locale.ROOT);
+                    if ("MOVE".equals(kind)) continue;
+                    String code = item.path("code").asText("").trim();
+                    if (code.isEmpty()) continue;
+                    String bucket = "CABLE".equals(kind) ? "CABLE" : "ZONE".equals(kind) ? "ZONE" : "SPLIT".equals(kind) ? "CLOSURE" : bucketForKind(kind);
+                    out.putIfAbsent(bucket + "::" + code.toUpperCase(Locale.ROOT), label);
+                }
+            } catch (Exception ignored) {
+                // Ignore malformed historical draft JSON
+            }
+        }
+        return out;
     }
 
     private Map<String, Set<String>> loadExistingProjectCodes(UUID projectId) {

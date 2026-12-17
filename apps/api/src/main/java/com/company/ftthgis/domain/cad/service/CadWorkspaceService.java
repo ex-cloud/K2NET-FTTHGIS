@@ -72,6 +72,9 @@ public class CadWorkspaceService {
     @Autowired(required = false)
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired(required = false)
+    private CadWorkspaceValidatorService validatorService;
+
     @Transactional(readOnly = true)
     public Map<String, Object> getProjectSummary(UUID projectId) {
         UUID orgId = requireOrgId();
@@ -85,11 +88,11 @@ public class CadWorkspaceService {
                 .filter(w -> "COMMITTED".equals(w.getStatus()) || "AS_BUILT".equals(w.getStatus()))
                 .count();
         BigDecimal plannedMeters = list.stream()
-                .filter(w -> !"ARCHIVED".equals(w.getStatus()))
+                .filter(w -> "DRAFT".equals(w.getStatus()) || "IN_REVIEW".equals(w.getStatus()) || "APPROVED".equals(w.getStatus()))
                 .map(w -> w.getPlannedLengthMeters() != null ? w.getPlannedLengthMeters() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal estBoq = list.stream()
-                .filter(w -> !"ARCHIVED".equals(w.getStatus()))
+                .filter(w -> "DRAFT".equals(w.getStatus()) || "IN_REVIEW".equals(w.getStatus()) || "APPROVED".equals(w.getStatus()))
                 .map(w -> w.getEstimatedBoqIdr() != null ? w.getEstimatedBoqIdr() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         int totalCommittedAssets = list.stream()
@@ -267,6 +270,15 @@ public class CadWorkspaceService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Status COMMITTED/AS_BUILT can only be set by Atomic Commit.");
         }
+        if (("IN_REVIEW".equals(target) || "APPROVED".equals(target)) && validatorService != null) {
+            List<String> conflicts = validatorService.findWorkflowBlockingConflicts(ws);
+            if (!conflicts.isEmpty()) {
+                String sample = String.join(", ", conflicts.subList(0, Math.min(3, conflicts.size())));
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Cannot set status to " + target + ": " + conflicts.size() + " conflict(s) found — "
+                                + sample + (conflicts.size() > 3 ? " (and " + (conflicts.size() - 3) + " more)." : "."));
+            }
+        }
         ws.setStatus(target);
         return toDto(workspaceRepository.save(ws), true);
     }
@@ -295,6 +307,7 @@ public class CadWorkspaceService {
 
         String suffix = String.valueOf(System.currentTimeMillis() % 10000);
         String newCode = (src.getCode().length() > 65 ? src.getCode().substring(0, 65) : src.getCode()) + "-C" + suffix;
+        boolean clearDraft = isLockedStatus(src.getStatus()) || src.getCommittedAt() != null;
         CadDesignWorkspace copy = CadDesignWorkspace.builder()
                 .organization(src.getOrganization())
                 .project(src.getProject())
@@ -311,11 +324,11 @@ public class CadWorkspaceService {
                 .odpCoverageRadiusM(src.getOdpCoverageRadiusM())
                 .opticalBudgetClass(src.getOpticalBudgetClass())
                 .defaultPoleSpacingM(src.getDefaultPoleSpacingM())
-                .draftJson(src.getDraftJson())
-                .plannedNodesCount(src.getPlannedNodesCount())
-                .plannedCablesCount(src.getPlannedCablesCount())
-                .plannedLengthMeters(src.getPlannedLengthMeters())
-                .estimatedBoqIdr(src.getEstimatedBoqIdr())
+                .draftJson(clearDraft ? "[]" : src.getDraftJson())
+                .plannedNodesCount(clearDraft ? 0 : src.getPlannedNodesCount())
+                .plannedCablesCount(clearDraft ? 0 : src.getPlannedCablesCount())
+                .plannedLengthMeters(clearDraft ? BigDecimal.ZERO : src.getPlannedLengthMeters())
+                .estimatedBoqIdr(clearDraft ? BigDecimal.ZERO : src.getEstimatedBoqIdr())
                 .build();
         return toDto(workspaceRepository.save(copy), true);
     }

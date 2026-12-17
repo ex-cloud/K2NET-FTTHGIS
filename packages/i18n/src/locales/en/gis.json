@@ -315,5 +315,8 @@
   "zones_delete_desc": "Delete spatial zone {{code}} ({{name}})? Only the boundary overlay will be soft-deleted. Physical assets inside (ODC, ODP, Poles, Cables, Homepasses) will NOT be deleted.",
   "zones_toast_updated": "Coverage zone updated.",
   "zones_toast_deleted": "Coverage zone deleted (physical assets untouched).",
-  "zones_toast_boundary_applied": "Zone applied as project geofence boundary."
+  "zones_toast_boundary_applied": "Zone applied as project geofence boundary.",
+  "cad_ws_sudo_active_hint": "Sudo Mode active — action will proceed immediately without re-prompting.",
+  "cad_ws_sudo_prompt_hint": "You will be asked to confirm your identity (Sudo Mode) after clicking.",
+  "cad_ws_approved_not_live": "Ready to commit (not yet live)"
 }

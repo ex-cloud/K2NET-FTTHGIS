@@ -66,5 +66,13 @@ public class TenantSecurityPolicy extends OrganizationAwareEntity {
     @Column(name = "allow_break_glass_ip_bypass", nullable = false)
     @Builder.Default
     private boolean allowBreakGlassIpBypass = true;
+
+    @Column(name = "sudo_strict_no_grace", nullable = false)
+    @Builder.Default
+    private boolean sudoStrictNoGrace = false;
+
+    @Column(name = "sudo_require_cad_lock", nullable = false)
+    @Builder.Default
+    private boolean sudoRequireCadLock = true;
 }
 

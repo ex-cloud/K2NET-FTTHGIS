@@ -11,15 +11,40 @@ import {
   Label,
   Textarea,
 } from "@k2net/ui";
-import { AlertTriangle, Archive, Loader2, Lock, Unlock } from "lucide-react";
+import { AlertTriangle, Archive, Loader2, Lock, ShieldCheck, Unlock } from "lucide-react";
+import { fetchSudoStatus } from "@k2net/auth/client";
 import { useTranslation } from "@k2net/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { apiClient } from "../../../lib/api-client";
+import { apiClient, getApiAuthToken } from "../../../lib/api-client";
 import type { CadWorkspaceRecord } from "./cad-types";
 
 export function isWorkspaceLocked(status?: string | null): boolean {
   return status === "COMMITTED" || status === "AS_BUILT";
+}
+
+function SudoStatusHintBanner({ active }: { active: boolean }) {
+  const { t } = useTranslation();
+  const [elevated, setElevated] = React.useState<boolean | null>(null);
+
+  React.useEffect(() => {
+    if (!active) { setElevated(null); return; }
+    let mounted = true;
+    const token = getApiAuthToken();
+    if (!token) return;
+    void fetchSudoStatus(token).then((st) => {
+      if (mounted && st) setElevated(Boolean(st.elevated));
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [active]);
+
+  if (!active || elevated === null) return null;
+  return (
+    <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+      {elevated ? <ShieldCheck className="size-3.5 text-primary shrink-0 mt-0.5" /> : <Lock className="size-3.5 text-foreground shrink-0 mt-0.5" />}
+      <span>{elevated ? t("gis.cad_ws_sudo_active_hint") : t("gis.cad_ws_sudo_prompt_hint")}</span>
+    </div>
+  );
 }
 
 export function useCadLifecycleMutations({
@@ -115,6 +140,7 @@ export function UnlockCadWorkspaceDialog({
             {t("gis.cad_ws_unlock_desc", { code: workspace?.code || "" })}
           </DialogDescription>
         </DialogHeader>
+        <SudoStatusHintBanner active={Boolean(workspace)} />
         <div className="space-y-1.5 py-1">
           <Label className="text-xs">{t("gis.cad_ws_unlock_reason")}</Label>
           <Textarea
@@ -227,17 +253,20 @@ export function DeleteCadWorkspaceGuardDialog({
           </DialogDescription>
         </DialogHeader>
         {locked && workspace && (
-          <div className="space-y-1.5 py-1">
-            <Label className="text-xs font-mono">
-              {t("gis.cad_ws_delete_type_code", { code: workspace.code })}
-            </Label>
-            <Input
-              value={typedCode}
-              onChange={(e) => setTypedCode(e.target.value)}
-              placeholder={workspace.code}
-              className="h-8 text-xs font-mono"
-            />
-          </div>
+          <>
+            <SudoStatusHintBanner active />
+            <div className="space-y-1.5 py-1">
+              <Label className="text-xs font-mono">
+                {t("gis.cad_ws_delete_type_code", { code: workspace.code })}
+              </Label>
+              <Input
+                value={typedCode}
+                onChange={(e) => setTypedCode(e.target.value)}
+                placeholder={workspace.code}
+                className="h-8 text-xs font-mono"
+              />
+            </div>
+          </>
         )}
         <DialogFooter className="gap-2 pt-2">
           <Button type="button" size="sm" variant="outline" onClick={onClose} className="h-7 px-2.5 text-xs font-medium">

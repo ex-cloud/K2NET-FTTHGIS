@@ -32,6 +32,7 @@ import { useTranslation } from "@k2net/i18n";
 import { BrandingSettingsSection } from "../../components/settings/BrandingSettingsSection";
 import { SecuritySiemStreamingCard } from "../../components/settings/SecuritySiemStreamingCard";
 import { TenantIpGeofencingCard, type IpPolicyMode } from "../../components/settings/TenantIpGeofencingCard";
+import { TenantSudoPolicyCard, type TenantSecurityPolicyResponse } from "../../components/settings/TenantSudoPolicyCard";
 import { SsoSettingsSection } from "./SsoSettingsSection";
 
 type SettingsSection = "general" | "branding" | "security" | "sso" | "oauth";
@@ -134,6 +135,8 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
   const [ipPolicyMode, setIpPolicyMode] = React.useState<IpPolicyMode>("ENFORCE");
   const [allowedCountries, setAllowedCountries] = React.useState<string[]>([]);
   const [allowBreakGlassIpBypass, setAllowBreakGlassIpBypass] = React.useState<boolean>(true);
+  const [sudoStrictNoGrace, setSudoStrictNoGrace] = React.useState<boolean>(false);
+  const [sudoRequireCadLock, setSudoRequireCadLock] = React.useState<boolean>(true);
   const [ipAllowlistPlatformAllowed, setIpAllowlistPlatformAllowed] = React.useState<boolean>(true);
   const [callerIp, setCallerIp] = React.useState<string | null>(null);
   const [callerCountry, setCallerCountry] = React.useState<string | null>(null);
@@ -145,27 +148,15 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
       try {
         setLoading(true);
         const { apiClient } = await import("../../lib/api-client");
-        const res = await apiClient<{
-          mfaEnforced: boolean;
-          sessionIdleMinutes?: number;
-          sessionIdleTimeoutMinutes?: number;
-          lockedByPlatform?: boolean;
-          isLockedByPlatform?: boolean;
-          isMfaEnforcedByPlatform?: boolean;
-          ipAllowlistCidrs?: string;
-          ipPolicyMode?: IpPolicyMode;
-          allowedCountries?: string[];
-          allowBreakGlassIpBypass?: boolean;
-          ipAllowlistPlatformAllowed?: boolean;
-          callerIp?: string | null;
-          callerCountry?: string | null;
-          allowSocialLogin?: boolean;
-          googleHostedDomain?: string;
-        }>(`/api/v1/organizations/${encodeURIComponent(slug)}/security-policy`);
+        const res = await apiClient<TenantSecurityPolicyResponse>(
+          `/api/v1/organizations/${encodeURIComponent(slug)}/security-policy`
+        );
         if (res && isMounted) {
           setMfaEnforced(Boolean(res.mfaEnforced));
           setAllowSocialLogin(Boolean(res.allowSocialLogin));
           setGoogleHostedDomain(res.googleHostedDomain || "");
+          setSudoStrictNoGrace(Boolean(res.sudoStrictNoGrace));
+          setSudoRequireCadLock(res.sudoRequireCadLock ?? true);
           setSessionTimeout(res.sessionIdleMinutes ?? res.sessionIdleTimeoutMinutes ?? 30);
           setIsPlatformEnforced(
             Boolean(res.lockedByPlatform ?? res.isLockedByPlatform ?? res.isMfaEnforcedByPlatform)
@@ -194,37 +185,30 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
     try {
       setIsSaving(true);
       const { apiClient } = await import("../../lib/api-client");
-      const updated = await apiClient<{
-        mfaEnforced: boolean;
-        sessionIdleMinutes?: number;
-        lockedByPlatform?: boolean;
-        isLockedByPlatform?: boolean;
-        ipAllowlistCidrs?: string;
-        ipPolicyMode?: IpPolicyMode;
-        allowedCountries?: string[];
-        allowBreakGlassIpBypass?: boolean;
-        ipAllowlistPlatformAllowed?: boolean;
-        callerIp?: string | null;
-        callerCountry?: string | null;
-        allowSocialLogin?: boolean;
-        googleHostedDomain?: string;
-      }>(`/api/v1/organizations/${encodeURIComponent(slug)}/security-policy`, {
-        method: "PUT",
-        body: JSON.stringify({
-          mfaEnforced: isPlatformEnforced ? true : mfaEnforced,
-          sessionIdleMinutes: sessionTimeout,
-          ipAllowlistCidrs: ipAllowlistCidrs.trim(),
-          ipPolicyMode,
-          allowedCountries,
-          allowBreakGlassIpBypass,
-          allowSocialLogin,
-          googleHostedDomain: googleHostedDomain.trim(),
-        }),
-      });
+      const updated = await apiClient<TenantSecurityPolicyResponse>(
+        `/api/v1/organizations/${encodeURIComponent(slug)}/security-policy`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            mfaEnforced: isPlatformEnforced ? true : mfaEnforced,
+            sessionIdleMinutes: sessionTimeout,
+            ipAllowlistCidrs: ipAllowlistCidrs.trim(),
+            ipPolicyMode,
+            allowedCountries,
+            allowBreakGlassIpBypass,
+            allowSocialLogin,
+            googleHostedDomain: googleHostedDomain.trim(),
+            sudoStrictNoGrace,
+            sudoRequireCadLock,
+          }),
+        }
+      );
       if (updated) {
         setMfaEnforced(Boolean(updated.mfaEnforced));
         setAllowSocialLogin(Boolean(updated.allowSocialLogin));
         setGoogleHostedDomain(updated.googleHostedDomain || "");
+        setSudoStrictNoGrace(Boolean(updated.sudoStrictNoGrace));
+        setSudoRequireCadLock(updated.sudoRequireCadLock ?? true);
         if (updated.sessionIdleMinutes) {
           setSessionTimeout(updated.sessionIdleMinutes);
         }
@@ -305,6 +289,14 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
           </div>
         )}
       </div>
+
+      <TenantSudoPolicyCard
+        sudoStrictNoGrace={sudoStrictNoGrace}
+        onChangeStrict={setSudoStrictNoGrace}
+        sudoRequireCadLock={sudoRequireCadLock}
+        onChangeCadLock={setSudoRequireCadLock}
+        disabled={loading || isSaving || !canManageSecurity}
+      />
 
       <div className="space-y-1.5 max-w-xs">
         <Label className="text-xs font-semibold">{t("settings.session_timeout_label")}</Label>

@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,8 +50,8 @@ class CadWorkspaceValidatorServiceTest {
         project.setOrganization(org);
         CadDesignWorkspace ws = CadDesignWorkspace.builder().id(wsId).organization(org).project(project).code("DES-1").name("Test").build();
         OrganizationContext.setOrganizationId(orgId);
-        when(workspaceRepository.findByIdAndOrganizationId(wsId, orgId)).thenReturn(Optional.of(ws));
-        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        lenient().when(workspaceRepository.findByIdAndOrganizationId(wsId, orgId)).thenReturn(Optional.of(ws));
+        lenient().when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
     }
 
     @AfterEach
@@ -110,5 +111,30 @@ class CadWorkspaceValidatorServiceTest {
         assertEquals(0, res.getErrorCount());
         assertEquals(1, res.getWarningCount());
         assertTrue(res.getIssues().stream().anyMatch(i -> "INVALID_PARENT".equals(i.getCategory()) && "o1".equals(i.getClientTempId())));
+    }
+
+    @Test
+    void findWorkflowBlockingConflicts_blocksEmptyAndCrossWorkspaceDuplicate() {
+        Organization org = new Organization();
+        org.setId(orgId);
+        Project project = new Project();
+        project.setId(projectId);
+
+        CadDesignWorkspace emptyWs = CadDesignWorkspace.builder()
+                .id(wsId).organization(org).project(project).code("DES-EMPTY").draftJson("[]").build();
+        assertFalse(service.findWorkflowBlockingConflicts(emptyWs).isEmpty());
+
+        CadDesignWorkspace otherApproved = CadDesignWorkspace.builder()
+                .id(UUID.randomUUID()).organization(org).project(project).code("DES-ORIG").status("APPROVED")
+                .draftJson("[{\"kind\":\"odp\",\"code\":\"ODP-CAD-2012\"}]").build();
+        when(workspaceRepository.findByOrganizationIdAndProjectIdOrderByUpdatedAtDesc(orgId, projectId))
+                .thenReturn(List.of(otherApproved));
+
+        CadDesignWorkspace cloneWs = CadDesignWorkspace.builder()
+                .id(wsId).organization(org).project(project).code("DES-CLONE").status("DRAFT")
+                .draftJson("[{\"kind\":\"odp\",\"code\":\"ODP-CAD-2012\"}]").build();
+        List<String> conflicts = service.findWorkflowBlockingConflicts(cloneWs);
+        assertEquals(1, conflicts.size());
+        assertTrue(conflicts.get(0).contains("DES-ORIG"));
     }
 }

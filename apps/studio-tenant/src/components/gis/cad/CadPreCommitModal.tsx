@@ -40,7 +40,12 @@ export function CadPreCommitModal({
   const { t, formatCurrency } = useTranslation();
   const entries = Object.entries(byKind).filter(([, count]) => count > 0);
   const hasDuplicates = Boolean(
-    validation?.issues.some((i) => i.category === "DUPLICATE_IN_BATCH" || i.category === "EXISTS_IN_DB")
+    validation?.issues.some(
+      (i) =>
+        i.category === "DUPLICATE_IN_BATCH" ||
+        i.category === "EXISTS_IN_DB" ||
+        i.category === "CONFLICT_OTHER_WORKSPACE"
+    )
   );
   const isBlocked = isCommitting || Boolean(isValidating) || Boolean(validation && !validation.valid);
 

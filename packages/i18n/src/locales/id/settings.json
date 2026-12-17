@@ -979,6 +979,12 @@
     "revoked_success": "Personal Access Token berhasil dicabut.",
     "empty_title": "Belum Ada Personal Access Token",
     "empty_desc": "Buat Personal Access Token berjangka waktu untuk skrip CLI, otomasi GIS, atau integrator pribadi Anda."
-  }
+  },
+  "sudo_policy_title": "Sudo Mode (Kebijakan Step-Up Hak Istimewa)",
+  "sudo_strict_label": "Mode Ketat (Nonaktifkan Grace Window Login 15 Menit)",
+  "sudo_strict_desc": "Wajibkan konfirmasi identitas eksplisit (password/MFA/Passkey) meskipun pengguna baru saja login sebelum menjalankan aksi sensitif.",
+  "sudo_cad_lock_label": "Wajibkan Sudo Mode untuk Aksi Kunci Workspace CAD",
+  "sudo_cad_lock_desc": "Terapkan verifikasi Sudo saat membuka kunci, mengedit metadata, atau menghapus paksa workspace CAD berstatus COMMITTED/AS_BUILT. Jika dimatikan, hanya meminta alasan audit / ketik kode.",
+  "sudo_core_mandatory_note": "Aksi keamanan inti (SSO, SCIM, secret Payment Gateway, dan perubahan Kebijakan Keamanan) selalu wajib Sudo Mode dan tidak dapat dimatikan."
 }
 

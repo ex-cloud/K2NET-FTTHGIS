@@ -2,6 +2,9 @@ package com.company.ftthgis.config.security;
 
 import com.company.ftthgis.api.exception.SudoRequiredException;
 import com.company.ftthgis.config.tenant.AuditContext;
+import com.company.ftthgis.config.tenant.OrganizationContext;
+import com.company.ftthgis.domain.tenant.entity.TenantSecurityPolicy;
+import com.company.ftthgis.domain.tenant.repository.TenantSecurityPolicyRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.annotation.Before;
@@ -35,6 +38,9 @@ public class SudoModeAspect {
 
     private final StringRedisTemplate redisTemplate;
 
+    @Autowired(required = false)
+    private TenantSecurityPolicyRepository tenantSecurityPolicyRepository;
+
     public SudoModeAspect(@Autowired(required = false) StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
     }
@@ -52,6 +58,18 @@ public class SudoModeAspect {
         }
 
         String action = requireSudoMode != null ? requireSudoMode.action() : "sensitive_operation";
+
+        boolean strictNoGrace = false;
+        java.util.UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId != null && tenantSecurityPolicyRepository != null) {
+            TenantSecurityPolicy policy = tenantSecurityPolicyRepository.findByOrganizationIdNative(orgId).orElse(null);
+            if (policy != null) {
+                strictNoGrace = policy.isSudoStrictNoGrace();
+                if (action.startsWith("cad.workspace.") && !policy.isSudoRequireCadLock()) {
+                    return;
+                }
+            }
+        }
 
         boolean isMachineToken = (auth.getPrincipal() instanceof ApiTokenPrincipal) || auth.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_API_CLIENT".equals(a.getAuthority())
@@ -90,7 +108,7 @@ public class SudoModeAspect {
         }
 
         boolean isBreakGlass = Boolean.TRUE.equals(redisTemplate.hasKey(PREFIX_BREAK_GLASS + userId));
-        if (!isBreakGlass) {
+        if (!isBreakGlass && !strictNoGrace) {
             String freshKey = (sid != null && !sid.isBlank())
                     ? PREFIX_LOGIN_FRESH + userId + ":" + sid
                     : PREFIX_LOGIN_FRESH + userId;

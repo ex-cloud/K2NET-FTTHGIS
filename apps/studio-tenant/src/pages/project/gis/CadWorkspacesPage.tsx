@@ -152,6 +152,11 @@ function buildWorkspaceColumns({
               {locked && <Lock className="size-2.5" />}
               {row.original.status}
             </Badge>
+            {row.original.status === "APPROVED" && (
+              <div className="text-[10px] text-primary font-medium">
+                {t("gis.cad_ws_approved_not_live")}
+              </div>
+            )}
             {row.original.committedAt && (
               <div className="text-[10px] font-mono text-muted-foreground">
                 {new Date(row.original.committedAt).toLocaleDateString()}

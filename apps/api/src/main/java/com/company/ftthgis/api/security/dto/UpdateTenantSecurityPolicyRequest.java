@@ -13,8 +13,26 @@ public record UpdateTenantSecurityPolicyRequest(
     String googleHostedDomain,
     String ipPolicyMode,
     List<String> allowedCountries,
-    Boolean allowBreakGlassIpBypass
+    Boolean allowBreakGlassIpBypass,
+    Boolean sudoStrictNoGrace,
+    Boolean sudoRequireCadLock
 ) {
+    public UpdateTenantSecurityPolicyRequest(
+        Boolean mfaEnforced,
+        Boolean allowSocialLogin,
+        List<String> allowedMethods,
+        Integer gracePeriodDays,
+        Integer sessionIdleMinutes,
+        Boolean deviceVerificationRequired,
+        String ipAllowlistCidrs,
+        String googleHostedDomain,
+        String ipPolicyMode,
+        List<String> allowedCountries,
+        Boolean allowBreakGlassIpBypass
+    ) {
+        this(mfaEnforced, allowSocialLogin, allowedMethods, gracePeriodDays, sessionIdleMinutes, deviceVerificationRequired, ipAllowlistCidrs, googleHostedDomain, ipPolicyMode, allowedCountries, allowBreakGlassIpBypass, null, null);
+    }
+
     public UpdateTenantSecurityPolicyRequest(
         Boolean mfaEnforced,
         Boolean allowSocialLogin,

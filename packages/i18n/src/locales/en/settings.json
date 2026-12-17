@@ -979,6 +979,12 @@
     "revoked_success": "Personal Access Token revoked.",
     "empty_title": "No Personal Access Tokens",
     "empty_desc": "Create a short-lived Personal Access Token for scripts, CLI automation, or GIS tooling without exposing long-lived user credentials."
-  }
+  },
+  "sudo_policy_title": "Sudo Mode (Privileged Step-Up Policy)",
+  "sudo_strict_label": "Strict Mode (Disable 15-Min Login Grace Window)",
+  "sudo_strict_desc": "Require explicit identity confirmation (password/MFA/Passkey) even immediately after a fresh login before executing sensitive actions.",
+  "sudo_cad_lock_label": "Require Sudo Mode for CAD Workspace Lock Actions",
+  "sudo_cad_lock_desc": "Enforce Sudo verification when unlocking, editing metadata, or force-deleting COMMITTED/AS_BUILT CAD workspaces. When disabled, only an audit reason / typed code confirmation is required.",
+  "sudo_core_mandatory_note": "Core security actions (SSO, SCIM, Payment Gateway secrets, and Security Policy changes) always require Sudo Mode and cannot be disabled."
 }
 

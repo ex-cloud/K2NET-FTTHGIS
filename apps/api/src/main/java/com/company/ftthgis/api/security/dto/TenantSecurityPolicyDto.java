@@ -25,6 +25,8 @@ public class TenantSecurityPolicyDto {
     private String ipPolicyMode;
     private List<String> allowedCountries;
     private boolean allowBreakGlassIpBypass;
+    private boolean sudoStrictNoGrace;
+    private boolean sudoRequireCadLock;
     private boolean ipAllowlistPlatformAllowed;
     private String callerIp;
     private String callerCountry;

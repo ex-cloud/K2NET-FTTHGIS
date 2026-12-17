@@ -315,5 +315,8 @@
   "zones_delete_desc": "Hapus zona spasial {{code}} ({{name}})? Hanya garis/overlay batas wilayah yang di-soft-delete. Aset fisik di dalamnya (ODC, ODP, Tiang, Kabel, Homepass) TIDAK akan ikut terhapus.",
   "zones_toast_updated": "Zona coverage diperbarui.",
   "zones_toast_deleted": "Zona coverage dihapus (aset fisik tetap utuh).",
-  "zones_toast_boundary_applied": "Zona diterapkan sebagai batas geofence proyek."
+  "zones_toast_boundary_applied": "Zona diterapkan sebagai batas geofence proyek.",
+  "cad_ws_sudo_active_hint": "Sudo Mode aktif — aksi akan langsung diproses tanpa prompt ulang.",
+  "cad_ws_sudo_prompt_hint": "Anda akan diminta mengonfirmasi identitas (Sudo Mode) setelah klik.",
+  "cad_ws_approved_not_live": "Siap di-commit (belum live)"
 }

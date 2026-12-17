@@ -210,6 +210,8 @@ public class SecurityPolicyService {
                 .ipPolicyMode(effectiveIpMode)
                 .allowedCountries(ClientIpResolver.parseCountriesCsv(policy.getAllowedCountries()))
                 .allowBreakGlassIpBypass(policy.isAllowBreakGlassIpBypass())
+                .sudoStrictNoGrace(policy.isSudoStrictNoGrace())
+                .sudoRequireCadLock(policy.isSudoRequireCadLock())
                 .ipAllowlistPlatformAllowed(platform.isIpAllowlistTenantAllowed())
                 .callerIp(callerIp)
                 .callerCountry(callerCountry)
@@ -313,6 +315,12 @@ public class SecurityPolicyService {
         }
         if (request.allowSocialLogin() != null) {
             policy.setAllowSocialLogin(request.allowSocialLogin());
+        }
+        if (request.sudoStrictNoGrace() != null) {
+            policy.setSudoStrictNoGrace(request.sudoStrictNoGrace());
+        }
+        if (request.sudoRequireCadLock() != null) {
+            policy.setSudoRequireCadLock(request.sudoRequireCadLock());
         }
         if (request.googleHostedDomain() != null) {
             String rawHd = request.googleHostedDomain().trim().toLowerCase(Locale.ROOT);
