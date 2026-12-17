@@ -53,10 +53,11 @@ function buildMultiFeaturePopupElement(
 
   uniqueFeatures.forEach((f, idx) => {
     const props = f.properties || {};
-    const type = String(props.node_type || props.cable_type || "Asset");
+    const type = String(props.zone_type || props.node_type || props.cable_type || "Asset");
     const code = String(props.code || f.id || "N/A");
     const name = props.name ? String(props.name) : "";
-    const status = String(props.status || "ACTIVE");
+    const status = props.zone_type ? "ZONE" : String(props.status || "ACTIVE");
+    const areaSqm = props.area_sqm != null && props.area_sqm !== "" ? Number(props.area_sqm) : null;
     const signalDb = props.signal_db != null && props.signal_db !== "" ? Number(props.signal_db) : null;
 
     const card = document.createElement("div");
@@ -96,6 +97,20 @@ function buildMultiFeaturePopupElement(
     statusRow.appendChild(stVal);
     card.appendChild(statusRow);
 
+    if (areaSqm !== null && Number.isFinite(areaSqm)) {
+      const areaRow = document.createElement("div");
+      areaRow.className = "flex items-center justify-between gap-3 text-[10px]";
+      const aLabel = document.createElement("span");
+      aLabel.className = "text-muted-foreground";
+      aLabel.textContent = "Area";
+      const aVal = document.createElement("span");
+      aVal.className = "font-mono font-semibold text-foreground";
+      aVal.textContent = areaSqm >= 10000 ? `${(areaSqm / 10000).toFixed(2)} Ha` : `${Math.round(areaSqm).toLocaleString()} m²`;
+      areaRow.appendChild(aLabel);
+      areaRow.appendChild(aVal);
+      card.appendChild(areaRow);
+    }
+
     if (signalDb !== null && Number.isFinite(signalDb)) {
       const sigRow = document.createElement("div");
       sigRow.className = "flex items-center justify-between gap-3 text-[10px]";
@@ -116,6 +131,49 @@ function buildMultiFeaturePopupElement(
   return popupEl;
 }
 
+function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
+  if (!map.getSource("martin-mvt")) {
+    const baseSrc = createTenantMvtSource({ projectId });
+    const cacheBust = Date.now();
+    map.addSource("martin-mvt", {
+      ...baseSrc,
+      tiles: (baseSrc.tiles || []).map((u) => `${u}${u.includes("?") ? "&" : "?"}_v=${cacheBust}`),
+    });
+  }
+  if (!map.getLayer("ftth-zones-fill")) {
+    map.addLayer({
+      id: "ftth-zones-fill",
+      type: "fill",
+      source: "martin-mvt",
+      "source-layer": "zones",
+      paint: { "fill-color": ["coalesce", ["get", "fill_color"], "#38bdf8"], "fill-opacity": 0.14 },
+    });
+  }
+  if (!map.getLayer("ftth-zones-outline")) {
+    map.addLayer({
+      id: "ftth-zones-outline",
+      type: "line",
+      source: "martin-mvt",
+      "source-layer": "zones",
+      paint: { "line-color": ["coalesce", ["get", "fill_color"], "#38bdf8"], "line-width": 2 },
+    });
+  }
+  const layerSpecs = [
+    FTTH_VECTOR_LAYERS.cables,
+    FTTH_VECTOR_LAYERS.pole,
+    FTTH_VECTOR_LAYERS.closure,
+    FTTH_VECTOR_LAYERS.homepass,
+    FTTH_VECTOR_LAYERS.customer,
+    FTTH_VECTOR_LAYERS.odp,
+    FTTH_VECTOR_LAYERS.odc,
+    FTTH_VECTOR_LAYERS.olt,
+    FTTH_VECTOR_LAYERS.pop,
+  ];
+  layerSpecs.forEach((spec) => {
+    if (!map.getLayer(spec.id)) map.addLayer(spec);
+  });
+}
+
 export function TopologyPage() {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
@@ -129,6 +187,7 @@ export function TopologyPage() {
   const popupRef = React.useRef<maplibregl.Popup | null>(null);
 
   const { layerVisibility, setLayerVisibility, mapCenter, setMapCenter } = useMapStore();
+  const [showZones, setShowZones] = React.useState(true);
   const [showSimModal, setShowSimModal] = React.useState(false);
   const [simKm, setSimKm] = React.useState(4.5);
   const [basemapMode, setBasemapMode] = React.useState<BasemapMode>(isDark ? "dark" : "light");
@@ -198,32 +257,11 @@ export function TopologyPage() {
       FTTH_VECTOR_LAYERS.homepass.id,
       FTTH_VECTOR_LAYERS.customer.id,
       FTTH_VECTOR_LAYERS.cables.id,
+      "ftth-zones-fill",
     ];
 
     map.on("style.load", () => {
-      // Re-attach Martin MVT Vector Source & PostGIS Layers on initial load and every basemap switch
-      if (!map.getSource("martin-mvt")) {
-        map.addSource("martin-mvt", createTenantMvtSource({
-          projectId,
-        }));
-      }
-
-      const layerSpecs = [
-        FTTH_VECTOR_LAYERS.cables,
-        FTTH_VECTOR_LAYERS.pole,
-        FTTH_VECTOR_LAYERS.closure,
-        FTTH_VECTOR_LAYERS.homepass,
-        FTTH_VECTOR_LAYERS.customer,
-        FTTH_VECTOR_LAYERS.odp,
-        FTTH_VECTOR_LAYERS.odc,
-        FTTH_VECTOR_LAYERS.olt,
-        FTTH_VECTOR_LAYERS.pop,
-      ];
-      layerSpecs.forEach((spec) => {
-        if (!map.getLayer(spec.id)) {
-          map.addLayer(spec);
-        }
-      });
+      attachTopologyZonesAndLayers(map, projectId);
       setStyleVersion((v) => v + 1);
     });
 
@@ -298,7 +336,9 @@ export function TopologyPage() {
     toggle(FTTH_VECTOR_LAYERS.closure.id, layerVisibility.CLOSURE ?? true);
     toggle(FTTH_VECTOR_LAYERS.homepass.id, layerVisibility.HOMEPASS ?? true);
     toggle(FTTH_VECTOR_LAYERS.customer.id, layerVisibility.CUSTOMER);
-  }, [layerVisibility, styleVersion]);
+    toggle("ftth-zones-fill", showZones);
+    toggle("ftth-zones-outline", showZones);
+  }, [layerVisibility, showZones, styleVersion]);
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
@@ -456,6 +496,17 @@ export function TopologyPage() {
                 <span className="text-foreground font-medium">{t("inventory.customer_title")}</span>
               </div>
               {layerVisibility.CUSTOMER ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+
+            <div
+              onClick={() => setShowZones((v) => !v)}
+              className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer border-t border-border/50 mt-1 pt-2"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-xs border border-primary bg-primary/25" />
+                <span className="text-foreground font-medium">{t("gis.cad_layer_zones")}</span>
+              </div>
+              {showZones ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
             </div>
           </div>
         </div>

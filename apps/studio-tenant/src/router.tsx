@@ -224,6 +224,9 @@ const ClosuresListPage = lazyWithRetry(() =>
 const HomepassesListPage = lazyWithRetry(() =>
   import("./pages/project/inventory/HomepassesListPage").then((m) => ({ default: m.HomepassesListPage }))
 );
+const CoverageZonesPage = lazyWithRetry(() =>
+  import("./pages/project/inventory/CoverageZonesPage").then((m) => ({ default: m.CoverageZonesPage }))
+);
 const OdcListPage = lazyWithRetry(() =>
   import("./pages/project/inventory/OdcListPage").then((m) => ({ default: m.OdcListPage }))
 );
@@ -1099,6 +1102,18 @@ const projectHomepassesRoute = createRoute({
   ),
 });
 
+const projectZonesRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/inventory/zones",
+  component: () => (
+    <InventoryPageWrapper>
+      <Lazy>
+        <CoverageZonesPage />
+      </Lazy>
+    </InventoryPageWrapper>
+  ),
+});
+
 function ProjectSubscribersRedirect() {
   const { projectId } = useParams({ strict: false }) as { projectId: string };
   return <Navigate to="/project/$projectId/subscribers" params={{ projectId }} replace />;
@@ -1479,6 +1494,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectPolesRoute,
   projectClosuresRoute,
   projectHomepassesRoute,
+  projectZonesRoute,
   projectCustomersRoute,
   projectBoqRoute,
   projectInventoryFallbackRoute,

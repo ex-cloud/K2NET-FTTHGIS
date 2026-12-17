@@ -72,6 +72,7 @@ export function CadStudioToolbar({
   onClear,
   onExportGeoJson,
   onExportKml,
+  readOnly = false,
 }: {
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
@@ -101,6 +102,7 @@ export function CadStudioToolbar({
   onClear: () => void;
   onExportGeoJson: () => void;
   onExportKml: () => void;
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const [layersOpen, setLayersOpen] = React.useState(false);
@@ -150,14 +152,18 @@ export function CadStudioToolbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant={snapEnabled ? "secondary" : "outline"} onClick={onToggleSnap} className="h-7 px-2 text-xs font-medium gap-1">
-          <Magnet className="size-3.5" />
-          {snapEnabled ? t("gis.cad_snap_on") : t("gis.cad_snap_off")}
-        </Button>
-        <Button size="sm" variant={followRoad ? "secondary" : "outline"} onClick={onToggleFollowRoad} className="h-7 px-2 text-xs font-medium gap-1">
-          {isSnappingRoad ? <Loader2 className="size-3.5 animate-spin" /> : <Route className="size-3.5" />}
-          {followRoad ? t("gis.cad_follow_road_on") : t("gis.cad_follow_road_off")}
-        </Button>
+        {!readOnly && (
+          <>
+            <Button size="sm" variant={snapEnabled ? "secondary" : "outline"} onClick={onToggleSnap} className="h-7 px-2 text-xs font-medium gap-1">
+              <Magnet className="size-3.5" />
+              {snapEnabled ? t("gis.cad_snap_on") : t("gis.cad_snap_off")}
+            </Button>
+            <Button size="sm" variant={followRoad ? "secondary" : "outline"} onClick={onToggleFollowRoad} className="h-7 px-2 text-xs font-medium gap-1">
+              {isSnappingRoad ? <Loader2 className="size-3.5 animate-spin" /> : <Route className="size-3.5" />}
+              {followRoad ? t("gis.cad_follow_road_on") : t("gis.cad_follow_road_off")}
+            </Button>
+          </>
+        )}
         <Button size="sm" variant={showOdpRings ? "secondary" : "outline"} onClick={onToggleOdpRings} className="h-7 px-2 text-xs font-medium gap-1">
           <CircleDot className="size-3.5" />
           {t("gis.cad_odp_ring", { meters: odpRadiusM })}
@@ -197,12 +203,16 @@ export function CadStudioToolbar({
           )}
         </div>
 
-        <Button variant="ghost" size="sm" disabled={!canUndo} onClick={onUndo} className="h-7 w-7 p-0" aria-label={t("gis.cad_undo")}>
-          <Undo className="size-3.5" />
-        </Button>
-        <Button variant="ghost" size="sm" disabled={!canRedo} onClick={onRedo} className="h-7 w-7 p-0" aria-label={t("gis.cad_redo")}>
-          <Redo className="size-3.5" />
-        </Button>
+        {!readOnly && (
+          <>
+            <Button variant="ghost" size="sm" disabled={!canUndo} onClick={onUndo} className="h-7 w-7 p-0" aria-label={t("gis.cad_undo")}>
+              <Undo className="size-3.5" />
+            </Button>
+            <Button variant="ghost" size="sm" disabled={!canRedo} onClick={onRedo} className="h-7 w-7 p-0" aria-label={t("gis.cad_redo")}>
+              <Redo className="size-3.5" />
+            </Button>
+          </>
+        )}
         <Button size="sm" variant="outline" disabled={!hasDrafts} onClick={onFitDraft} className="h-7 px-2 text-xs font-medium gap-1">
           <LocateFixed className="size-3.5" />
           {t("gis.cad_fit_draft")}
@@ -215,10 +225,12 @@ export function CadStudioToolbar({
           <Download className="size-3.5" />
           GeoJSON
         </Button>
-        <Button variant="ghost" size="sm" disabled={!hasDrafts && !hasActiveLine} onClick={onClear} className="h-7 px-2 text-xs text-destructive gap-1">
-          <Trash2 className="size-3.5" />
-          {t("gis.cad_clear_all")}
-        </Button>
+        {!readOnly && (
+          <Button variant="ghost" size="sm" disabled={!hasDrafts && !hasActiveLine} onClick={onClear} className="h-7 px-2 text-xs text-destructive gap-1">
+            <Trash2 className="size-3.5" />
+            {t("gis.cad_clear_all")}
+          </Button>
+        )}
       </div>
     </div>
   );

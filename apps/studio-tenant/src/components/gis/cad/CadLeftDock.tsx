@@ -37,9 +37,11 @@ interface DockGroup {
 export function CadLeftDock({
   selectedTool,
   onSelectTool,
+  readOnly = false,
 }: {
   selectedTool: CadTool;
   onSelectTool: (tool: CadTool) => void;
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const [openGroup, setOpenGroup] = React.useState<string | null>(null);
@@ -122,13 +124,20 @@ export function CadLeftDock({
         const isGroupActive = group.options.some((o) => o.id === selectedTool);
         const hasMultiple = group.options.length > 1;
         const isOpen = openGroup === group.key;
+        const isDisabled = readOnly && group.key !== "select";
 
         return (
           <div key={group.key} className="relative">
             <button
               type="button"
-              title={openGroup ? undefined : `${group.label}: ${activeOpt.label}${activeOpt.shortcut ? ` (${activeOpt.shortcut})` : ""}`}
+              disabled={isDisabled}
+              title={openGroup || isDisabled ? undefined : `${group.label}: ${activeOpt.label}${activeOpt.shortcut ? ` (${activeOpt.shortcut})` : ""}`}
               onClick={() => {
+                if (readOnly) {
+                  onSelectTool("pan");
+                  setOpenGroup(null);
+                  return;
+                }
                 if (hasMultiple) {
                   if (!isGroupActive) onSelectTool(activeOpt.id);
                   setOpenGroup(isOpen ? null : group.key);
@@ -138,9 +147,11 @@ export function CadLeftDock({
                 }
               }}
               className={`relative h-9 w-9 rounded-md flex items-center justify-center transition-colors border ${
-                isGroupActive
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-background text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                isDisabled
+                  ? "opacity-40 cursor-not-allowed bg-background text-muted-foreground border-border"
+                  : isGroupActive
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-background text-muted-foreground border-border hover:bg-muted hover:text-foreground"
               }`}
             >
               {activeOpt.icon}
@@ -149,7 +160,7 @@ export function CadLeftDock({
               )}
             </button>
 
-            {hasMultiple && isOpen && (
+            {hasMultiple && isOpen && !readOnly && (
               <div className="absolute left-full top-0 ml-2 w-48 rounded-lg border border-border bg-card p-1.5 shadow-md space-y-0.5 z-30">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   {group.label}

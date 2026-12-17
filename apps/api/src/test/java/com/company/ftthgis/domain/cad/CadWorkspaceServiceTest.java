@@ -285,4 +285,41 @@ class CadWorkspaceServiceTest {
         assertNull(odpCaptor.getValue().getOdcId(), "POLE UUID must never be assigned as ODP.odcId");
         assertTrue(odpCaptor.getValue().getLastNote().contains("CAB-DST-5911-P01"));
     }
+
+    @Test
+    void lockedCommittedWorkspace_blocksDirectSaveDeleteAndTransition() {
+        UUID wsId = UUID.randomUUID();
+        CadDesignWorkspace ws = CadDesignWorkspace.builder()
+                .id(wsId).organization(org).project(project).code("DES-LOCK-01").name("Locked Plan")
+                .status("COMMITTED").committedAssetsCount(8).build();
+
+        when(workspaceRepository.findByIdAndOrganizationId(wsId, orgId)).thenReturn(Optional.of(ws));
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+
+        CadCommitRequestDto.CadDraftSaveRequest saveReq = CadCommitRequestDto.CadDraftSaveRequest.builder()
+                .draftJson("[]").plannedNodesCount(0).plannedCablesCount(0)
+                .plannedLengthMeters(BigDecimal.ZERO).estimatedBoqIdr(BigDecimal.ZERO).build();
+
+        assertThrows(ResponseStatusException.class, () -> service.saveDraft(wsId, saveReq));
+        assertThrows(ResponseStatusException.class, () -> service.deleteWorkspace(wsId));
+        assertThrows(ResponseStatusException.class, () -> service.transitionStatus(wsId, "DRAFT"));
+        assertThrows(ResponseStatusException.class, () -> service.updateWorkspace(wsId, CadDesignWorkspaceDto.builder().name("Hack").build()));
+    }
+
+    @Test
+    void unlockWorkspace_returnsCommittedToDraftAndRecordsAuditReason() {
+        UUID wsId = UUID.randomUUID();
+        CadDesignWorkspace ws = CadDesignWorkspace.builder()
+                .id(wsId).organization(org).project(project).code("DES-LOCK-02").name("Locked Plan")
+                .status("COMMITTED").committedAssetsCount(4).build();
+
+        when(workspaceRepository.findByIdAndOrganizationId(wsId, orgId)).thenReturn(Optional.of(ws));
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(workspaceRepository.save(any(CadDesignWorkspace.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThrows(IllegalArgumentException.class, () -> service.unlockWorkspace(wsId, "no"));
+        CadDesignWorkspaceDto unlocked = service.unlockWorkspace(wsId, "Adjust pole route after survey");
+        assertEquals("DRAFT", unlocked.getStatus());
+        assertTrue(unlocked.getSurveyNotes().contains("Adjust pole route after survey"));
+    }
 }

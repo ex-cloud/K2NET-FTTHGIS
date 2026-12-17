@@ -23,6 +23,7 @@ import {
   GitMerge,
   Box,
   Home,
+  Pentagon,
   UtilityPole,
   Zap,
 } from "lucide-react";
@@ -248,6 +249,16 @@ function getInventoryConfig(projectId: string): SecondarySidebarConfig {
             description: "Registrasi homepass, take-up rate & uji kelayakan PSB",
             shortcut: "S then 7",
             requiredPermission: ["inventory.view", "network.view", "sales.feasibility.check", "customers.view"],
+          },
+          {
+            id: "zones",
+            title: "Zona Coverage",
+            translationKey: "nav.inv_zones",
+            href: `/project/${projectId}/inventory/zones`,
+            icon: Pentagon,
+            description: "Batas spasial ter-commit (Cluster, FDH, FAT, RoW)",
+            shortcut: "S then 8",
+            requiredPermission: ["inventory.view", "network.view", "zones.view"],
           },
           {
             id: "boq",

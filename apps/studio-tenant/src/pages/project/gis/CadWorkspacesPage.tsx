@@ -32,16 +32,21 @@ import {
   Send,
   Archive,
   RotateCcw,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
+import { CadWorkspaceWizardModal } from "../../../components/gis/cad/CadWorkspaceWizardModal";
 import {
-  CadWorkspaceWizardModal,
-  DeleteCadWorkspaceDialog,
-} from "../../../components/gis/cad/CadWorkspaceWizardModal";
+  ArchiveCadWorkspaceDialog,
+  DeleteCadWorkspaceGuardDialog,
+  isWorkspaceLocked,
+  UnlockCadWorkspaceDialog,
+} from "../../../components/gis/cad/CadGovernanceModals";
 import type { CadWorkspaceRecord } from "../../../components/gis/cad/cad-types";
 
 const STATUS_FILTERS = ["ALL", "DRAFT", "IN_REVIEW", "APPROVED", "COMMITTED", "AS_BUILT", "ARCHIVED"] as const;
@@ -67,6 +72,8 @@ function buildWorkspaceColumns({
   onTransition,
   onEdit,
   onClone,
+  onArchive,
+  onUnlock,
   onDelete,
 }: {
   t: TranslateFn;
@@ -75,6 +82,8 @@ function buildWorkspaceColumns({
   onTransition: (id: string, status: string) => void;
   onEdit: (ws: CadWorkspaceRecord) => void;
   onClone: (id: string) => void;
+  onArchive: (ws: CadWorkspaceRecord) => void;
+  onUnlock: (ws: CadWorkspaceRecord) => void;
   onDelete: (ws: CadWorkspaceRecord) => void;
 }): ColumnDef<CadWorkspaceRecord>[] {
   return [
@@ -135,35 +144,41 @@ function buildWorkspaceColumns({
     {
       accessorKey: "status",
       header: t("gis.cad_ws_col_status"),
-      cell: ({ row }) => (
-        <div className="space-y-0.5">
-          <Badge variant={statusBadgeVariant(row.original.status)} className="text-[10px] font-medium font-mono">
-            {row.original.status}
-          </Badge>
-          {row.original.committedAt && (
-            <div className="text-[10px] font-mono text-muted-foreground">
-              {new Date(row.original.committedAt).toLocaleDateString()}
-            </div>
-          )}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const locked = isWorkspaceLocked(row.original.status);
+        return (
+          <div className="space-y-0.5">
+            <Badge variant={statusBadgeVariant(row.original.status)} className="text-[10px] font-medium font-mono inline-flex items-center gap-1">
+              {locked && <Lock className="size-2.5" />}
+              {row.original.status}
+            </Badge>
+            {row.original.committedAt && (
+              <div className="text-[10px] font-mono text-muted-foreground">
+                {new Date(row.original.committedAt).toLocaleDateString()}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       id: "actions",
       header: () => <div className="text-right">{t("common.actions")}</div>,
       cell: ({ row }) => {
         const w = row.original;
+        const locked = isWorkspaceLocked(w.status);
+        const isArchivedCommitted = w.status === "ARCHIVED" && Boolean(w.committedAt);
         return (
           <div className="flex items-center justify-end gap-1">
             <Button
               size="xs"
-              variant="default"
+              variant={locked ? "outline" : "default"}
               disabled={w.status === "ARCHIVED"}
               onClick={() => onOpenStudio(w)}
               className="h-6 px-2 text-[11px] font-medium gap-1"
             >
-              <ExternalLink className="size-3" />
-              {t("gis.cad_ws_btn_open")}
+              {locked ? <Lock className="size-3" /> : <ExternalLink className="size-3" />}
+              {locked ? t("gis.cad_ws_btn_view") : t("gis.cad_ws_btn_open")}
             </Button>
             {canManage && w.status === "DRAFT" && (
               <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "IN_REVIEW")} title={t("gis.cad_ws_status_submit")} className="h-6 px-2 text-[11px] gap-1">
@@ -171,24 +186,45 @@ function buildWorkspaceColumns({
               </Button>
             )}
             {canManage && w.status === "IN_REVIEW" && (
-              <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "APPROVED")} title={t("gis.cad_ws_status_approve")} className="h-6 px-2 text-[11px] gap-1">
-                <CheckCircle2 className="size-3" />
-              </Button>
+              <>
+                <Button size="xs" variant="ghost" onClick={() => onTransition(w.id, "DRAFT")} title={t("gis.cad_ws_btn_return_draft")} className="h-6 px-1.5">
+                  <RotateCcw className="size-3" />
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "APPROVED")} title={t("gis.cad_ws_status_approve")} className="h-6 px-2 text-[11px] gap-1">
+                  <CheckCircle2 className="size-3" />
+                </Button>
+              </>
             )}
             {canManage && (
               <>
                 <Button size="xs" variant="ghost" onClick={() => onClone(w.id)} title={t("gis.cad_ws_btn_clone")} className="h-6 px-1.5">
                   <Copy className="size-3" />
                 </Button>
-                <Button size="xs" variant="ghost" onClick={() => onEdit(w)} title={t("common.edit")} className="h-6 px-1.5">
-                  <Pencil className="size-3" />
+                {locked && (
+                  <Button size="xs" variant="ghost" onClick={() => onUnlock(w)} title={t("gis.cad_ws_btn_unlock")} className="h-6 px-1.5">
+                    <Unlock className="size-3" />
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onEdit(w)}
+                  title={locked ? t("gis.cad_ws_edit_locked_hint") : t("common.edit")}
+                  className="h-6 px-1.5"
+                >
+                  {locked ? <Lock className="size-3 text-muted-foreground" /> : <Pencil className="size-3" />}
                 </Button>
                 {w.status !== "ARCHIVED" ? (
-                  <Button size="xs" variant="ghost" onClick={() => onTransition(w.id, "ARCHIVED")} title={t("gis.cad_ws_status_archive")} className="h-6 px-1.5">
+                  <Button size="xs" variant="ghost" onClick={() => onArchive(w)} title={t("gis.cad_ws_status_archive")} className="h-6 px-1.5">
                     <Archive className="size-3" />
                   </Button>
+                ) : isArchivedCommitted ? (
+                  <Button size="xs" variant="outline" onClick={() => onUnlock(w)} title={t("gis.cad_ws_btn_unlock")} className="h-6 px-2 text-[11px] font-medium gap-1">
+                    <Unlock className="size-3" />
+                    {t("gis.cad_ws_status_reopen")}
+                  </Button>
                 ) : (
-                  <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "DRAFT")} title={t("gis.cad_ws_status_reopen")} className="h-6 px-2 text-[11px] gap-1">
+                  <Button size="xs" variant="outline" onClick={() => onTransition(w.id, "DRAFT")} title={t("gis.cad_ws_status_reopen")} className="h-6 px-2 text-[11px] font-medium gap-1">
                     <RotateCcw className="size-3" />
                     {t("gis.cad_ws_status_reopen")}
                   </Button>
@@ -221,6 +257,8 @@ export function CadWorkspacesPage() {
 
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<CadWorkspaceRecord | null>(null);
+  const [archiveTarget, setArchiveTarget] = React.useState<CadWorkspaceRecord | null>(null);
+  const [unlockTarget, setUnlockTarget] = React.useState<CadWorkspaceRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CadWorkspaceRecord | null>(null);
 
   const { data: summary } = useQuery<{
@@ -268,10 +306,12 @@ export function CadWorkspacesPage() {
   const saveMutation = useMutation({
     mutationFn: ({ payload }: { payload: Record<string, unknown>; launch: boolean }) =>
       editing
-        ? apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${editing.id}`, {
-            method: "PUT",
-            body: JSON.stringify(payload),
-          })
+        ? apiClient<CadWorkspaceRecord>(
+            isWorkspaceLocked(editing.status)
+              ? `/api/v1/network/cad/workspaces/${editing.id}/locked-metadata`
+              : `/api/v1/network/cad/workspaces/${editing.id}`,
+            { method: "PUT", body: JSON.stringify(payload) }
+          )
         : apiClient<CadWorkspaceRecord>("/api/v1/network/cad/workspaces", {
             method: "POST",
             body: JSON.stringify(payload),
@@ -296,6 +336,21 @@ export function CadWorkspacesPage() {
       }),
     onSuccess: (res) => {
       toast.success(t("gis.cad_ws_toast_status", { status: res.status }));
+      setArchiveTarget(null);
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const unlockMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiClient<CadWorkspaceRecord>(`/api/v1/network/cad/workspaces/${id}/unlock`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: () => {
+      toast.success(t("gis.cad_ws_toast_unlocked"));
+      setUnlockTarget(null);
       invalidateAll();
     },
     onError: (err: Error) => toast.error(err.message),
@@ -312,7 +367,13 @@ export function CadWorkspacesPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => apiClient<void>(`/api/v1/network/cad/workspaces/${id}`, { method: "DELETE" }),
+    mutationFn: (ws: CadWorkspaceRecord) =>
+      apiClient<void>(
+        isWorkspaceLocked(ws.status)
+          ? `/api/v1/network/cad/workspaces/${ws.id}/force`
+          : `/api/v1/network/cad/workspaces/${ws.id}`,
+        { method: "DELETE" }
+      ),
     onSuccess: () => {
       toast.success(t("gis.cad_ws_toast_deleted"));
       setDeleteTarget(null);
@@ -336,6 +397,8 @@ export function CadWorkspacesPage() {
           setWizardOpen(true);
         },
         onClone: (id) => cloneMutation.mutate(id),
+        onArchive: (ws) => setArchiveTarget(ws),
+        onUnlock: (ws) => setUnlockTarget(ws),
         onDelete: (ws) => setDeleteTarget(ws),
       }),
     [t, canManage, openStudio, transitionMutation, cloneMutation]
@@ -415,11 +478,23 @@ export function CadWorkspacesPage() {
         isSubmitting={saveMutation.isPending}
         onSubmit={(payload, launch) => saveMutation.mutate({ payload, launch })}
       />
-      <DeleteCadWorkspaceDialog
+      <ArchiveCadWorkspaceDialog
+        workspace={archiveTarget}
+        onClose={() => setArchiveTarget(null)}
+        isSubmitting={transitionMutation.isPending}
+        onConfirm={(id) => transitionMutation.mutate({ id, status: "ARCHIVED" })}
+      />
+      <UnlockCadWorkspaceDialog
+        workspace={unlockTarget}
+        onClose={() => setUnlockTarget(null)}
+        isSubmitting={unlockMutation.isPending}
+        onConfirm={(id, reason) => unlockMutation.mutate({ id, reason })}
+      />
+      <DeleteCadWorkspaceGuardDialog
         workspace={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         isSubmitting={deleteMutation.isPending}
-        onConfirm={(id) => deleteMutation.mutate(id)}
+        onConfirm={(ws) => deleteMutation.mutate(ws)}
       />
     </TierQuotaGuard>
   );

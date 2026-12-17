@@ -186,12 +186,31 @@ public class CadWorkspaceService {
         return toDto(workspaceRepository.save(entity), true);
     }
 
+    private static boolean isLockedStatus(String status) {
+        return "COMMITTED".equals(status) || "AS_BUILT".equals(status);
+    }
+
     @AuditRequired(action = "CAD_WORKSPACE_UPDATED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public CadDesignWorkspaceDto updateWorkspace(UUID id, CadDesignWorkspaceDto dto) {
         UUID orgId = requireOrgId();
         CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
         resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        if (isLockedStatus(ws.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Workspace is locked (" + ws.getStatus() + "). Sudo Mode verification is required to edit metadata.");
+        }
+        return applyMetadataUpdate(orgId, ws, dto);
+    }
 
+    @AuditRequired(action = "CAD_WORKSPACE_LOCKED_UPDATED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto updateLockedWorkspace(UUID id, CadDesignWorkspaceDto dto) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        return applyMetadataUpdate(orgId, ws, dto);
+    }
+
+    private CadDesignWorkspaceDto applyMetadataUpdate(UUID orgId, CadDesignWorkspace ws, CadDesignWorkspaceDto dto) {
         if (StringUtils.hasText(dto.getName())) ws.setName(dto.getName().trim());
         if (StringUtils.hasText(dto.getDesignStage())) ws.setDesignStage(normalizeEnum(dto.getDesignStage(), VALID_STAGES, ws.getDesignStage()));
         ws.setSurveyorName(trimOrNull(dto.getSurveyorName()));
@@ -215,6 +234,10 @@ public class CadWorkspaceService {
         if ("ARCHIVED".equals(ws.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Archived workspace cannot be modified.");
         }
+        if (isLockedStatus(ws.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Workspace is locked (" + ws.getStatus() + "). Clone as a new revision or unlock via Sudo Mode first.");
+        }
         ws.setDraftJson(StringUtils.hasText(req.getDraftJson()) ? req.getDraftJson() : "[]");
         ws.setPlannedNodesCount(req.getPlannedNodesCount() != null ? Math.max(0, req.getPlannedNodesCount()) : 0);
         ws.setPlannedCablesCount(req.getPlannedCablesCount() != null ? Math.max(0, req.getPlannedCablesCount()) : 0);
@@ -232,8 +255,36 @@ public class CadWorkspaceService {
         if (target == null) {
             throw new IllegalArgumentException("Invalid workspace status: " + nextStatus);
         }
+        if (isLockedStatus(ws.getStatus()) && !"ARCHIVED".equals(target)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Locked workspace cannot change status directly. Use Unlock (Sudo Mode) or Archive.");
+        }
+        if ("ARCHIVED".equals(ws.getStatus()) && ws.getCommittedAt() != null && !"ARCHIVED".equals(target)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Archived committed workspace requires Unlock (Sudo Mode) to reopen.");
+        }
+        if ("COMMITTED".equals(target) || "AS_BUILT".equals(target)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Status COMMITTED/AS_BUILT can only be set by Atomic Commit.");
+        }
         ws.setStatus(target);
-        return toDto(workspaceRepository.save(ws), false);
+        return toDto(workspaceRepository.save(ws), true);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_UNLOCKED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadDesignWorkspaceDto unlockWorkspace(UUID id, String reason) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        if (!StringUtils.hasText(reason) || reason.trim().length() < 4) {
+            throw new IllegalArgumentException("A brief unlock reason (min 4 characters) is required for audit trail.");
+        }
+        String actor = resolveActorName();
+        String entry = String.format("[%s] UNLOCKED from %s by %s: %s",
+                LocalDateTime.now().withNano(0), ws.getStatus(), actor, reason.trim());
+        ws.setSurveyNotes(StringUtils.hasText(ws.getSurveyNotes()) ? ws.getSurveyNotes() + "\n" + entry : entry);
+        ws.setStatus("DRAFT");
+        return toDto(workspaceRepository.save(ws), true);
     }
 
     @AuditRequired(action = "CAD_WORKSPACE_CLONED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
@@ -274,6 +325,18 @@ public class CadWorkspaceService {
         UUID orgId = requireOrgId();
         CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
         resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
+        if (isLockedStatus(ws.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Locked workspace cannot be deleted directly. Use force delete with Sudo Mode verification.");
+        }
+        workspaceRepository.delete(ws);
+    }
+
+    @AuditRequired(action = "CAD_WORKSPACE_FORCE_DELETED", resourceType = "CAD_DESIGN_WORKSPACE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public void forceDeleteWorkspace(UUID id) {
+        UUID orgId = requireOrgId();
+        CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
+        resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
         workspaceRepository.delete(ws);
     }
 
@@ -287,8 +350,9 @@ public class CadWorkspaceService {
         UUID orgId = requireOrgId();
         CadDesignWorkspace ws = findWorkspaceForOrg(id, orgId);
         Project project = resolveAndAuthorizeProject(orgId, ws.getProject().getId(), "network.manage");
-        if ("ARCHIVED".equals(ws.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Archived workspace cannot be committed.");
+        if ("ARCHIVED".equals(ws.getStatus()) || isLockedStatus(ws.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Workspace is " + ws.getStatus() + " and cannot be committed. Clone or unlock via Sudo Mode first.");
         }
 
         List<CadCommitRequestDto.CadDraftNodePayload> nodes = req != null && req.getNodes() != null ? req.getNodes() : List.of();

@@ -1,8 +1,8 @@
 import * as React from "react";
 import { useParams, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CloudUpload, Loader2, PanelRightClose, PanelRightOpen, Save } from "lucide-react";
-import { Button, Badge, PageHeader, TierQuotaGuard } from "@k2net/ui";
+import { Lock } from "lucide-react";
+import { TierQuotaGuard } from "@k2net/ui";
 import { type maplibregl, getBasemapStyle, type BasemapMode } from "@k2net/map";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
@@ -32,6 +32,8 @@ import { CadLeftDock } from "../../../components/gis/cad/CadLeftDock";
 import { CadBulkActionBar } from "../../../components/gis/cad/CadBulkActionBar";
 import { CadDraftInspector, CadPreCommitModal } from "../../../components/gis/cad/CadDraftInspector";
 import { CadRedlineConfirmModal, CadSplitCableModal } from "../../../components/gis/cad/CadAutomationModals";
+import { CadStudioHeader } from "../../../components/gis/cad/CadStudioHeader";
+import { isWorkspaceLocked, UnlockCadWorkspaceDialog, useCadLifecycleMutations } from "../../../components/gis/cad/CadGovernanceModals";
 import { CadMapHudOverlay, CadStudioToolbar, type MvtLayerToggleState } from "../../../components/gis/cad/CadStudioControls";
 import {
   buildCommitRequestPayload,
@@ -89,67 +91,83 @@ const TOOL_SHORTCUTS: Record<string, CadTool> = {
   m: "measure",
 };
 
-function CadStudioHeader({
-  projectId,
-  workspace,
-  canAccessCadBuilder,
-  isSaving,
-  isCommitting,
-  hasDrafts,
-  inspectorOpen,
-  onBack,
-  onSaveDraft,
-  onOpenCommit,
-  onToggleInspector,
-}: {
-  projectId: string;
-  workspace?: CadWorkspaceRecord;
-  canAccessCadBuilder: boolean;
-  isSaving: boolean;
-  isCommitting: boolean;
-  hasDrafts: boolean;
-  inspectorOpen: boolean;
-  onBack: () => void;
-  onSaveDraft: () => void;
-  onOpenCommit: () => void;
-  onToggleInspector: () => void;
-}) {
-  const { t } = useTranslation();
+function CadSelectionBoxOverlay({ box }: { box: ScreenSelectionBox | null }) {
+  if (!box) return null;
   return (
-    <PageHeader
-      breadcrumbs={[
-        { label: t("nav.projects"), href: "/projects" },
-        { label: t("gis.cad_ws_title"), href: `/project/${projectId}/infrastructure/canvas` },
-        { label: workspace?.code || t("gis.canvas_builder_title") },
-      ]}
-      title={workspace ? `${workspace.code} — ${workspace.name}` : t("gis.canvas_builder_title")}
-      badge={workspace && (
-        <div className="flex items-center gap-1.5">
-          <Badge variant="outline" className="font-mono text-[10px] font-medium">{workspace.designStage}</Badge>
-          <Badge variant="secondary" className="font-mono text-[10px] font-medium">{workspace.status}</Badge>
-        </div>
-      )}
-      actions={canAccessCadBuilder ? (
-        <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="outline" onClick={onBack} className="h-7 px-2.5 text-xs font-medium gap-1">
-            <ArrowLeft className="size-3.5" />
-            {t("gis.cad_ws_btn_back")}
-          </Button>
-          <Button size="sm" variant="outline" disabled={isSaving || !workspace} onClick={onSaveDraft} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-            {isSaving ? <Loader2 className="size-3.5 animate-spin" /> : <CloudUpload className="size-3.5" />}
-            {isSaving ? t("gis.cad_saving") : t("gis.cad_save_draft")}
-          </Button>
-          <Button size="sm" disabled={isCommitting || !hasDrafts} onClick={onOpenCommit} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-            <Save className="size-3.5" />
-            {t("gis.cad_commit_postgis")}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onToggleInspector} className="h-7 w-7 p-0">
-            {inspectorOpen ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
-          </Button>
-        </div>
-      ) : undefined}
+    <div
+      className="pointer-events-none absolute z-20 border-2 border-primary bg-primary/15"
+      style={{
+        left: Math.min(box.x1, box.x2),
+        top: Math.min(box.y1, box.y2),
+        width: Math.abs(box.x2 - box.x1),
+        height: Math.abs(box.y2 - box.y1),
+      }}
     />
   );
+}
+
+function useCadKeyboardShortcuts({
+  isLocked,
+  toolRef,
+  activeLineRef,
+  selectedCount,
+  handleSelectTool,
+  finishPolygonShape,
+  finishCurrentLine,
+  handleUndo,
+  handleRedo,
+  handleBulkDelete,
+  onEscape,
+}: {
+  isLocked: boolean;
+  toolRef: React.MutableRefObject<CadTool>;
+  activeLineRef: React.MutableRefObject<[number, number][]>;
+  selectedCount: number;
+  handleSelectTool: (t: CadTool) => void;
+  finishPolygonShape: (ring: [number, number][]) => void;
+  finishCurrentLine: (s: SnapTarget | null) => void;
+  handleUndo: () => void;
+  handleRedo: () => void;
+  handleBulkDelete: () => void;
+  onEscape: () => void;
+}) {
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || isLocked) return;
+      const key = e.key.toLowerCase();
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && TOOL_SHORTCUTS[key]) {
+        e.preventDefault(); handleSelectTool(TOOL_SHORTCUTS[key]); return;
+      }
+      if (e.key === "Enter" && toolRef.current === "polygon" && activeLineRef.current.length >= 3) {
+        e.preventDefault(); finishPolygonShape(activeLineRef.current);
+      } else if (e.key === "Enter" && activeLineRef.current.length >= 2) {
+        e.preventDefault(); finishCurrentLine(null);
+      } else if (e.key === "Escape") {
+        onEscape();
+      } else if ((e.ctrlKey || e.metaKey) && key === "z") {
+        e.preventDefault(); if (e.shiftKey) handleRedo(); else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
+        e.preventDefault(); handleRedo();
+      } else if (e.key === "Delete" && selectedCount > 0) {
+        e.preventDefault(); handleBulkDelete();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isLocked, toolRef, activeLineRef, selectedCount, handleSelectTool, finishPolygonShape, finishCurrentLine, handleUndo, handleRedo, handleBulkDelete, onEscape]);
+}
+
+function resolveWorkspaceMeta(ws?: CadWorkspaceRecord) {
+  return {
+    code: ws?.code || "",
+    exportCode: ws?.code || "k2net",
+    exportName: ws?.name || "Design",
+    odpRadiusM: ws?.odpCoverageRadiusM || 150,
+    poleSpacingM: ws?.defaultPoleSpacingM || 50,
+    budgetClass: ws?.opticalBudgetClass || "CLASS_B_PLUS",
+    isLocked: isWorkspaceLocked(ws?.status) || ws?.status === "ARCHIVED",
+  };
 }
 
 export function CanvasBuilderPage() {
@@ -187,6 +205,7 @@ export function CanvasBuilderPage() {
   const [pendingRedline, setPendingRedline] = React.useState<PendingRedlineMove | null>(null);
   const [pendingSplit, setPendingSplit] = React.useState<PendingSplitCable | null>(null);
   const [commitModalOpen, setCommitModalOpen] = React.useState(false);
+  const [unlockModalOpen, setUnlockModalOpen] = React.useState(false);
   const [hydratedWsId, setHydratedWsId] = React.useState("");
   const [styleVersion, setStyleVersion] = React.useState(0);
 
@@ -235,9 +254,15 @@ export function CanvasBuilderPage() {
   });
 
   const viewportKey = workspaceId ? `k2net-cad-viewport:${workspaceId}` : `k2net-map-viewport:${projectId}`;
+  const wsMeta = resolveWorkspaceMeta(workspace);
+  const { isLocked } = wsMeta;
   const primarySelectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const isPolygonActive = selectedTool === "polygon";
   const hasFinishableActiveLine = isPolygonActive ? activeLine.length >= 3 : activeLine.length >= 2;
+
+  React.useEffect(() => {
+    if (isLocked) setSelectedTool("pan");
+  }, [isLocked]);
 
   React.useEffect(() => {
     if (!workspace || !isFetchedAfterMount || hydratedWsId === workspace.id) return;
@@ -261,8 +286,8 @@ export function CanvasBuilderPage() {
   const unitRates = React.useMemo(() => buildUnitPriceRates(priceCatalog), [priceCatalog]);
   const metrics = React.useMemo(() => computeDraftMetrics(draftItems, activeLine, unitRates), [draftItems, activeLine, unitRates]);
   const opticalBudget = React.useMemo(
-    () => computeOpticalLinkBudget(draftItems, workspace?.opticalBudgetClass || "CLASS_B_PLUS"),
-    [draftItems, workspace?.opticalBudgetClass]
+    () => computeOpticalLinkBudget(draftItems, wsMeta.budgetClass),
+    [draftItems, wsMeta.budgetClass]
   );
 
   const commitSnapshot = React.useCallback((next: CadDraftItem[]) => {
@@ -277,6 +302,13 @@ export function CanvasBuilderPage() {
   });
 
   const bulk = useCadBulkHandlers({ draftRef, selectedIds, setSelectedIds, commitSnapshot, t });
+  const { transitionStatusMutation, cloneRevisionMutation, unlockMutation } = useCadLifecycleMutations({
+    projectId,
+    workspaceId,
+    onCloned: (newId) => void navigate({ to: "/project/$projectId/infrastructure/canvas/$workspaceId", params: { projectId, workspaceId: newId } }),
+    onUnlocked: () => setUnlockModalOpen(false),
+    t,
+  });
 
   const finishCurrentLine = React.useCallback((endSnap?: SnapTarget | null) => {
     const coords = activeLineRef.current;
@@ -346,33 +378,15 @@ export function CanvasBuilderPage() {
     });
   }, [searchQuery, geocodeMutation, t]);
 
-  React.useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      const key = e.key.toLowerCase();
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && TOOL_SHORTCUTS[key]) {
-        e.preventDefault();
-        handleSelectTool(TOOL_SHORTCUTS[key]);
-        return;
-      }
-      if (e.key === "Enter" && toolRef.current === "polygon" && activeLineRef.current.length >= 3) {
-        e.preventDefault(); finishPolygonShape(activeLineRef.current);
-      } else if (e.key === "Enter" && activeLineRef.current.length >= 2) {
-        e.preventDefault(); finishCurrentLine(null);
-      } else if (e.key === "Escape") {
-        setActiveLine([]); setActiveLineStartSnap(null); setMeasurePoints([]); setRedlineTarget(null); setSelectedIds([]);
-      } else if ((e.ctrlKey || e.metaKey) && key === "z") {
-        e.preventDefault(); if (e.shiftKey) handleRedo(); else handleUndo();
-      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
-        e.preventDefault(); handleRedo();
-      } else if (e.key === "Delete" && selectedIds.length > 0) {
-        e.preventDefault(); bulk.handleBulkDelete();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSelectTool, finishCurrentLine, finishPolygonShape, handleUndo, handleRedo, selectedIds.length, bulk]);
+  const handleEscape = React.useCallback(() => {
+    setActiveLine([]); setActiveLineStartSnap(null); setMeasurePoints([]); setRedlineTarget(null); setSelectedIds([]);
+  }, []);
+
+  useCadKeyboardShortcuts({
+    isLocked, toolRef, activeLineRef, selectedCount: selectedIds.length,
+    handleSelectTool, finishPolygonShape, finishCurrentLine, handleUndo, handleRedo,
+    handleBulkDelete: bulk.handleBulkDelete, onEscape: handleEscape,
+  });
 
   React.useEffect(() => {
     if (!canAccessCadBuilder || !mapContainer.current || mapRef.current) return;
@@ -416,9 +430,9 @@ export function CanvasBuilderPage() {
     setData(CAD_SOURCES.handles, selectedTool === "select" ? buildVertexHandlesGeoJson(selectedItem) : empty);
     setData(CAD_SOURCES.rubberband, buildRubberBandGeoJson(anchor, cursorCoord, snapTarget));
     setData(CAD_SOURCES.measure, buildMeasureGeoJson(measurePoints, selectedTool === "measure" ? cursorCoord : null));
-    setData(CAD_SOURCES.odpRings, showOdpRings ? buildOdpCoverageRingsGeoJson(draftItems, workspace?.odpCoverageRadiusM || 150, cursorCoord, selectedTool === "odp") : empty);
+    setData(CAD_SOURCES.odpRings, showOdpRings ? buildOdpCoverageRingsGeoJson(draftItems, wsMeta.odpRadiusM, cursorCoord, selectedTool === "odp") : empty);
     map.getCanvas().style.cursor = resolveMapCursor(selectedTool);
-  }, [draftItems, activeLine, selectedIds, primarySelectedId, isPolygonActive, selectedTool, cursorCoord, snapTarget, measurePoints, showOdpRings, workspace?.odpCoverageRadiusM, styleVersion]);
+  }, [draftItems, activeLine, selectedIds, primarySelectedId, isPolygonActive, selectedTool, cursorCoord, snapTarget, measurePoints, showOdpRings, wsMeta.odpRadiusM, styleVersion]);
 
   const handleConvertMeasureToCable = React.useCallback(() => {
     if (measurePoints.length < 2) return;
@@ -458,13 +472,25 @@ export function CanvasBuilderPage() {
     <div className="flex flex-col h-full bg-background overflow-hidden select-none">
       <CadStudioHeader
         projectId={projectId} workspace={workspace} canAccessCadBuilder={canAccessCadBuilder}
+        isLocked={isLocked}
         isSaving={saveDraftMutation.isPending} isCommitting={commitMutation.isPending}
+        isTransitioning={transitionStatusMutation.isPending} isCloning={cloneRevisionMutation.isPending}
         hasDrafts={draftItems.length > 0} inspectorOpen={inspectorOpen}
         onBack={() => void navigate({ to: "/project/$projectId/infrastructure/canvas", params: { projectId } })}
         onSaveDraft={() => saveDraftMutation.mutate()}
+        onTransitionStatus={(st) => transitionStatusMutation.mutate(st)}
+        onCloneRevision={() => cloneRevisionMutation.mutate()}
+        onOpenUnlock={() => setUnlockModalOpen(true)}
         onOpenCommit={() => setCommitModalOpen(true)}
         onToggleInspector={() => setInspectorOpen((v) => !v)}
       />
+
+      {isLocked && (
+        <div className="flex items-center gap-2 px-4 py-1.5 border-b border-border bg-muted/40 text-xs text-muted-foreground">
+          <Lock className="size-3.5 shrink-0 text-foreground" />
+          <span>{t("gis.cad_ws_locked_banner")}</span>
+        </div>
+      )}
 
       <TierQuotaGuard
         featureName={t("gis.canvas_builder_title")} featureDescription={t("billing.upgrade_prompt")}
@@ -478,7 +504,7 @@ export function CanvasBuilderPage() {
           followRoad={followRoad} onToggleFollowRoad={() => setFollowRoad((v) => !v)}
           isSnappingRoad={snapRouteMutation.isPending}
           showOdpRings={showOdpRings} onToggleOdpRings={() => setShowOdpRings((v) => !v)}
-          odpRadiusM={workspace?.odpCoverageRadiusM || 150}
+          odpRadiusM={wsMeta.odpRadiusM}
           basemapMode={basemapMode} onChangeBasemap={setBasemapMode}
           layers={layers} onToggleLayer={(k) => setLayers((prev) => ({ ...prev, [k]: !prev[k] }))}
           hasActiveLine={hasFinishableActiveLine} isPolygonActive={isPolygonActive}
@@ -488,26 +514,17 @@ export function CanvasBuilderPage() {
           onUndo={handleUndo} onRedo={handleRedo}
           onFitDraft={() => fitMapToDrafts(mapRef.current, draftRef.current)}
           onClear={() => { commitSnapshot([]); setActiveLine([]); setSelectedIds([]); }}
-          onExportGeoJson={() => exportDraftAsGeoJson(workspace?.code || "k2net", draftItems)}
-          onExportKml={() => exportDraftAsKml(workspace?.code || "k2net", workspace?.name || "Design", draftItems)}
+          onExportGeoJson={() => exportDraftAsGeoJson(wsMeta.exportCode, draftItems)}
+          onExportKml={() => exportDraftAsKml(wsMeta.exportCode, wsMeta.exportName, draftItems)}
+          readOnly={isLocked}
         />
 
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          <CadLeftDock selectedTool={selectedTool} onSelectTool={handleSelectTool} />
+          <CadLeftDock selectedTool={selectedTool} onSelectTool={handleSelectTool} readOnly={isLocked} />
 
           <div className="relative flex-1 min-w-0 bg-muted/20">
             <div ref={mapContainer} className="absolute inset-0 w-full h-full" />
-            {selectionBox && (
-              <div
-                className="pointer-events-none absolute z-20 border-2 border-primary bg-primary/15"
-                style={{
-                  left: Math.min(selectionBox.x1, selectionBox.x2),
-                  top: Math.min(selectionBox.y1, selectionBox.y2),
-                  width: Math.abs(selectionBox.x2 - selectionBox.x1),
-                  height: Math.abs(selectionBox.y2 - selectionBox.y1),
-                }}
-              />
-            )}
+            <CadSelectionBoxOverlay box={selectionBox} />
             <CadMapHudOverlay
               hintText={resolveCadHint(selectedTool, redlineTarget, t)}
               cursorCoord={cursorCoord} snapTarget={snapTarget} redlineTarget={redlineTarget}
@@ -536,7 +553,7 @@ export function CanvasBuilderPage() {
               onFlyTo={(coords) => mapRef.current?.flyTo({ center: coords, zoom: Math.max(mapRef.current.getZoom(), 17), duration: 600 })}
               onUpdateItem={(id, patch) => setDraftItems((prev) => prev.map((item) => (item.id === id ? ({ ...item, ...patch } as CadDraftItem) : item)))}
               onDeleteItem={(id) => { commitSnapshot(draftItems.filter((i) => i.id !== id)); setSelectedIds((prev) => prev.filter((x) => x !== id)); }}
-              defaultPoleSpacingM={workspace?.defaultPoleSpacingM || 50}
+              defaultPoleSpacingM={wsMeta.poleSpacingM}
               onGeneratePoles={handleGeneratePoles}
               opticalBudget={opticalBudget} totalMeters={metrics.totalMeters} totalCost={metrics.totalCost}
             />
@@ -546,11 +563,18 @@ export function CanvasBuilderPage() {
 
       <CadPreCommitModal
         open={commitModalOpen} onOpenChange={setCommitModalOpen}
-        workspaceCode={workspace?.code || ""} byKind={metrics.byKind}
+        workspaceCode={wsMeta.code} byKind={metrics.byKind}
         totalMeters={metrics.totalMeters} totalCost={metrics.totalCost}
         validation={validation} isValidating={isValidating}
         onAutoDeduplicate={() => bulk.handleAutoDeduplicate(validation)}
         isCommitting={commitMutation.isPending} onConfirm={() => commitMutation.mutate()}
+      />
+
+      <UnlockCadWorkspaceDialog
+        workspace={unlockModalOpen ? workspace || null : null}
+        onClose={() => setUnlockModalOpen(false)}
+        isSubmitting={unlockMutation.isPending}
+        onConfirm={(id, reason) => unlockMutation.mutate({ id, reason })}
       />
 
       <CadRedlineConfirmModal

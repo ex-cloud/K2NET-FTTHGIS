@@ -1,5 +1,6 @@
 package com.company.ftthgis.api.network;
 
+import com.company.ftthgis.config.security.RequireSudoMode;
 import com.company.ftthgis.domain.cad.dto.CadCommitRequestDto;
 import com.company.ftthgis.domain.cad.dto.CadDesignWorkspaceDto;
 import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto;
@@ -69,6 +70,24 @@ public class CadWorkspaceController {
         return ResponseEntity.ok(cadWorkspaceService.updateWorkspace(id, dto));
     }
 
+    @PutMapping("/workspaces/{id}/locked-metadata")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    @RequireSudoMode(action = "cad.workspace.edit_locked")
+    public ResponseEntity<CadDesignWorkspaceDto> updateLockedWorkspace(
+            @PathVariable UUID id,
+            @RequestBody CadDesignWorkspaceDto dto) {
+        return ResponseEntity.ok(cadWorkspaceService.updateLockedWorkspace(id, dto));
+    }
+
+    @PostMapping("/workspaces/{id}/unlock")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    @RequireSudoMode(action = "cad.workspace.unlock")
+    public ResponseEntity<CadDesignWorkspaceDto> unlockWorkspace(
+            @PathVariable UUID id,
+            @RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(cadWorkspaceService.unlockWorkspace(id, body != null ? body.get("reason") : null));
+    }
+
     @PutMapping("/workspaces/{id}/draft")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<CadDesignWorkspaceDto> saveDraft(
@@ -103,6 +122,14 @@ public class CadWorkspaceController {
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<Void> deleteWorkspace(@PathVariable UUID id) {
         cadWorkspaceService.deleteWorkspace(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/workspaces/{id}/force")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    @RequireSudoMode(action = "cad.workspace.delete_locked")
+    public ResponseEntity<Void> forceDeleteWorkspace(@PathVariable UUID id) {
+        cadWorkspaceService.forceDeleteWorkspace(id);
         return ResponseEntity.noContent().build();
     }
 
@@ -147,6 +174,14 @@ public class CadWorkspaceController {
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<List<CadZoneDto>> listZones(@RequestParam UUID projectId) {
         return ResponseEntity.ok(cadZoneService.listByProject(projectId));
+    }
+
+    @PutMapping("/zones/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    public ResponseEntity<CadZoneDto> updateZone(
+            @PathVariable UUID id,
+            @RequestBody CadZoneDto dto) {
+        return ResponseEntity.ok(cadZoneService.updateZone(id, dto));
     }
 
     @PostMapping("/zones/{id}/apply-boundary")

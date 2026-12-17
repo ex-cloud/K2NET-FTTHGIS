@@ -89,6 +89,33 @@ public class CadZoneService {
         return toDto(saved, countHomepassesInside(saved));
     }
 
+    @AuditRequired(action = "CAD_ZONE_UPDATED", resourceType = "CAD_ZONE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
+    public CadZoneDto updateZone(UUID zoneId, CadZoneDto dto) {
+        UUID orgId = requireOrgId();
+        CadZone zone = zoneRepository.findByIdAndOrganizationId(zoneId, orgId)
+                .orElseThrow(() -> new EntityNotFoundException("Zone not found: " + zoneId));
+        resolveAndAuthorizeProject(orgId, zone.getProject().getId(), "network.manage");
+        if (dto != null) {
+            if (StringUtils.hasText(dto.getName())) {
+                zone.setName(dto.getName().trim());
+            }
+            if (StringUtils.hasText(dto.getZoneType())) {
+                String zt = dto.getZoneType().trim().toUpperCase(Locale.ROOT);
+                if (VALID_TYPES.contains(zt)) {
+                    zone.setZoneType(zt);
+                }
+            }
+            if (StringUtils.hasText(dto.getFillColor()) && dto.getFillColor().trim().matches("^#[0-9a-fA-F]{3,8}$")) {
+                zone.setFillColor(dto.getFillColor().trim());
+            }
+            if (dto.getNotes() != null) {
+                zone.setNotes(StringUtils.hasText(dto.getNotes()) ? dto.getNotes().trim() : null);
+            }
+        }
+        CadZone saved = zoneRepository.save(zone);
+        return toDto(saved, countHomepassesInside(saved));
+    }
+
     @AuditRequired(action = "CAD_ZONE_APPLIED_AS_BOUNDARY", resourceType = "PROJECT", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public CadZoneDto applyAsProjectBoundary(UUID zoneId) {
         UUID orgId = requireOrgId();
