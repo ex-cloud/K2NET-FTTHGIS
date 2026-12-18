@@ -4,6 +4,10 @@ import com.company.ftthgis.config.logging.AuditRequired;
 import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
 import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.cad.dto.CadSpatialAutomationDto.*;
+import com.company.ftthgis.domain.cad.entity.CadAnnotation;
+import com.company.ftthgis.domain.cad.entity.CadZone;
+import com.company.ftthgis.domain.cad.repository.CadAnnotationRepository;
+import com.company.ftthgis.domain.cad.repository.CadZoneRepository;
 import com.company.ftthgis.domain.network.dto.FiberCableDto;
 import com.company.ftthgis.domain.network.dto.JointClosureDto;
 import com.company.ftthgis.domain.network.entity.*;
@@ -12,7 +16,9 @@ import com.company.ftthgis.domain.network.service.FiberCableService;
 import com.company.ftthgis.domain.network.service.JointClosureService;
 import com.company.ftthgis.domain.tenant.entity.Project;
 import com.company.ftthgis.domain.tenant.repository.ProjectRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.locationtech.jts.geom.*;
@@ -48,6 +54,15 @@ public class CadSpatialAutomationService {
 
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    @Autowired(required = false)
+    private CadZoneRepository cadZoneRepository;
+
+    @Autowired(required = false)
+    private CadAnnotationRepository cadAnnotationRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Autowired(required = false)
     @Qualifier("networkGatewayRestTemplate")
@@ -191,54 +206,96 @@ public class CadSpatialAutomationService {
                     .assetId(cable.getId()).assetType("CABLE").code(cable.getCode()).lengthMeters(len).build();
         }
 
+        if ("ZONE".equals(type)) {
+            if (cadZoneRepository == null) {
+                throw new IllegalStateException("Zone repository is not available.");
+            }
+            if (req.getCoordinates() == null || req.getCoordinates().size() < 3) {
+                throw new IllegalArgumentException("Zone redline requires at least 3 coordinates.");
+            }
+            CadZone zone = cadZoneRepository.findById(req.getAssetId())
+                    .orElseThrow(() -> new EntityNotFoundException("Zone not found: " + req.getAssetId()));
+            assertSameScope(orgId, project.getId(), zone.getOrganization(), zone.getProject());
+            Polygon poly = toClosedPolygon(req.getCoordinates());
+            List<double[]> closed = closeRing(req.getCoordinates());
+            zone.setGeom(poly);
+            zone.setPerimeterM(polylineMeters(closed));
+            zone.setAreaSqm(polygonAreaSqm(closed));
+            cadZoneRepository.save(zone);
+            return RedlineGeometryResponse.builder()
+                    .assetId(zone.getId()).assetType("ZONE").code(zone.getCode()).lengthMeters(zone.getPerimeterM()).build();
+        }
+
         if (req.getLng() == null || req.getLat() == null) {
             throw new IllegalArgumentException("lng and lat are required for point asset redline.");
         }
         Point pt = toPoint(req.getLng(), req.getLat());
 
-        return switch (type) {
+        if ("ANNOTATION".equals(type)) {
+            if (cadAnnotationRepository == null) {
+                throw new IllegalStateException("Annotation repository is not available.");
+            }
+            CadAnnotation ann = cadAnnotationRepository.findById(req.getAssetId())
+                    .orElseThrow(() -> new EntityNotFoundException("Annotation not found: " + req.getAssetId()));
+            assertSameScope(orgId, project.getId(), ann.getOrganization(), ann.getProject());
+            ann.setGeom(pt);
+            cadAnnotationRepository.save(ann);
+            return RedlineGeometryResponse.builder()
+                    .assetId(ann.getId()).assetType("ANNOTATION").code(ann.getCode()).lng(req.getLng()).lat(req.getLat()).build();
+        }
+
+        Point oldPt = null;
+        RedlineGeometryResponse resp;
+        switch (type) {
             case "POP" -> {
                 NetworkPop pop = popRepository.findById(req.getAssetId())
                         .orElseThrow(() -> new EntityNotFoundException("POP not found: " + req.getAssetId()));
                 assertSameScope(orgId, project.getId(), pop.getOrganization(), pop.getProject());
+                oldPt = pop.getGeom();
                 pop.setGeom(pt);
                 popRepository.save(pop);
-                yield RedlineGeometryResponse.builder().assetId(pop.getId()).assetType("POP").code(pop.getCode()).lng(req.getLng()).lat(req.getLat()).build();
+                resp = RedlineGeometryResponse.builder().assetId(pop.getId()).assetType("POP").code(pop.getCode()).lng(req.getLng()).lat(req.getLat()).build();
             }
             case "POLE" -> {
                 NetworkPole pole = poleRepository.findById(req.getAssetId())
                         .orElseThrow(() -> new EntityNotFoundException("Pole not found: " + req.getAssetId()));
                 assertSameScope(orgId, project.getId(), pole.getOrganization(), pole.getProject());
+                oldPt = pole.getGeom();
                 pole.setGeom(pt);
                 poleRepository.save(pole);
-                yield RedlineGeometryResponse.builder().assetId(pole.getId()).assetType("POLE").code(pole.getCode()).lng(req.getLng()).lat(req.getLat()).build();
+                resp = RedlineGeometryResponse.builder().assetId(pole.getId()).assetType("POLE").code(pole.getCode()).lng(req.getLng()).lat(req.getLat()).build();
             }
             case "CLOSURE" -> {
                 JointClosure jc = closureRepository.findById(req.getAssetId())
                         .orElseThrow(() -> new EntityNotFoundException("Joint Closure not found: " + req.getAssetId()));
                 assertSameScope(orgId, project.getId(), jc.getOrganization(), jc.getProject());
+                oldPt = jc.getGeom();
                 jc.setGeom(pt);
                 closureRepository.save(jc);
-                yield RedlineGeometryResponse.builder().assetId(jc.getId()).assetType("CLOSURE").code(jc.getCode()).lng(req.getLng()).lat(req.getLat()).build();
+                resp = RedlineGeometryResponse.builder().assetId(jc.getId()).assetType("CLOSURE").code(jc.getCode()).lng(req.getLng()).lat(req.getLat()).build();
             }
             case "HOMEPASS" -> {
                 Homepass hp = homepassRepository.findById(req.getAssetId())
                         .orElseThrow(() -> new EntityNotFoundException("Homepass not found: " + req.getAssetId()));
                 assertSameScope(orgId, project.getId(), hp.getOrganization(), hp.getProject());
+                oldPt = hp.getGeom();
                 hp.setGeom(pt);
                 homepassRepository.save(hp);
-                yield RedlineGeometryResponse.builder().assetId(hp.getId()).assetType("HOMEPASS").code(hp.getCode()).lng(req.getLng()).lat(req.getLat()).build();
+                resp = RedlineGeometryResponse.builder().assetId(hp.getId()).assetType("HOMEPASS").code(hp.getCode()).lng(req.getLng()).lat(req.getLat()).build();
             }
             case "ODC", "ODP", "OLT", "CUSTOMER" -> {
                 NetworkNode node = networkNodeRepository.findById(req.getAssetId())
                         .orElseThrow(() -> new EntityNotFoundException("Network node not found: " + req.getAssetId()));
                 assertSameScope(orgId, project.getId(), node.getOrganization(), node.getProject());
+                oldPt = node.getGeom();
                 node.setGeom(pt);
                 networkNodeRepository.save(node);
-                yield RedlineGeometryResponse.builder().assetId(node.getId()).assetType(type).code(node.getCode()).lng(req.getLng()).lat(req.getLat()).build();
+                resp = RedlineGeometryResponse.builder().assetId(node.getId()).assetType(type).code(node.getCode()).lng(req.getLng()).lat(req.getLat()).build();
             }
             default -> throw new IllegalArgumentException("Unsupported assetType for redline: " + type);
-        };
+        }
+        stretchConnectedLiveCables(orgId, project.getId(), oldPt, pt);
+        return resp;
     }
 
     @AuditRequired(action = "CAD_CABLE_SPLIT_AT_CLOSURE", resourceType = "FIBER_CABLE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
@@ -358,6 +415,119 @@ public class CadSpatialAutomationService {
             }
         }
         return new SegmentProjection(bestIdx, bestX, bestY);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getLiveAssetGeometry(UUID projectId, String assetType, UUID assetId) {
+        UUID orgId = requireOrgId();
+        resolveAndAuthorizeProject(orgId, projectId, "network.view");
+        String type = assetType == null ? "" : assetType.trim().toUpperCase(Locale.ROOT);
+        if ("CABLE".equals(type)) {
+            FiberCable cable = fiberCableRepository.findById(assetId)
+                    .orElseThrow(() -> new EntityNotFoundException("Cable not found: " + assetId));
+            assertSameScope(orgId, projectId, cable.getOrganization(), cable.getProject());
+            LineString ls = cable.getGeometry();
+            List<double[]> coords = new ArrayList<>();
+            if (ls != null) {
+                for (Coordinate c : ls.getCoordinates()) coords.add(new double[]{c.x, c.y});
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("assetId", cable.getId());
+            out.put("assetType", "CABLE");
+            out.put("code", cable.getCode());
+            out.put("fiberCount", cable.getFiberCount());
+            out.put("roadType", cable.getRoadType());
+            out.put("coordinates", coords);
+            return out;
+        }
+        if ("ZONE".equals(type)) {
+            if (cadZoneRepository == null) throw new IllegalStateException("Zone repository is not available.");
+            CadZone zone = cadZoneRepository.findById(assetId)
+                    .orElseThrow(() -> new EntityNotFoundException("Zone not found: " + assetId));
+            assertSameScope(orgId, projectId, zone.getOrganization(), zone.getProject());
+            List<double[]> coords = new ArrayList<>();
+            if (zone.getGeom() != null) {
+                Coordinate[] ring = zone.getGeom().getExteriorRing().getCoordinates();
+                int len = ring.length > 1 && ring[0].equals2D(ring[ring.length - 1]) ? ring.length - 1 : ring.length;
+                for (int i = 0; i < len; i++) coords.add(new double[]{ring[i].x, ring[i].y});
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("assetId", zone.getId());
+            out.put("assetType", "ZONE");
+            out.put("code", zone.getCode());
+            out.put("name", zone.getName());
+            out.put("zoneType", zone.getZoneType());
+            out.put("fillColor", zone.getFillColor());
+            out.put("coordinates", coords);
+            return out;
+        }
+        throw new IllegalArgumentException("Unsupported live geometry checkout type: " + type);
+    }
+
+    private void stretchConnectedLiveCables(UUID orgId, UUID projectId, Point oldPt, Point newPt) {
+        if (entityManager == null || oldPt == null || newPt == null) return;
+        if (Math.abs(oldPt.getX() - newPt.getX()) < 1e-7 && Math.abs(oldPt.getY() - newPt.getY()) < 1e-7) return;
+        String updateStart = "UPDATE network_edges " +
+                "SET geom = ST_SetPoint(geom, 0, ST_SetSRID(ST_MakePoint(?5, ?6), 4326)), " +
+                "    length_meters = ROUND(ST_Length(ST_SetPoint(geom, 0, ST_SetSRID(ST_MakePoint(?5, ?6), 4326))::geography)::numeric, 1)::double precision, " +
+                "    geometry_simple = NULL, updated_at = NOW() " +
+                "WHERE organization_id = ?1 AND project_id = ?2 AND deleted_at IS NULL " +
+                "  AND ST_DWithin(ST_StartPoint(geom)::geography, ST_SetSRID(ST_MakePoint(?3, ?4), 4326)::geography, 3.0)";
+        String updateEnd = "UPDATE network_edges " +
+                "SET geom = ST_SetPoint(geom, ST_NPoints(geom) - 1, ST_SetSRID(ST_MakePoint(?5, ?6), 4326)), " +
+                "    length_meters = ROUND(ST_Length(ST_SetPoint(geom, ST_NPoints(geom) - 1, ST_SetSRID(ST_MakePoint(?5, ?6), 4326))::geography)::numeric, 1)::double precision, " +
+                "    geometry_simple = NULL, updated_at = NOW() " +
+                "WHERE organization_id = ?1 AND project_id = ?2 AND deleted_at IS NULL " +
+                "  AND ST_DWithin(ST_EndPoint(geom)::geography, ST_SetSRID(ST_MakePoint(?3, ?4), 4326)::geography, 3.0)";
+        entityManager.createNativeQuery(updateStart)
+                .setParameter(1, orgId).setParameter(2, projectId)
+                .setParameter(3, oldPt.getX()).setParameter(4, oldPt.getY())
+                .setParameter(5, newPt.getX()).setParameter(6, newPt.getY())
+                .executeUpdate();
+        entityManager.createNativeQuery(updateEnd)
+                .setParameter(1, orgId).setParameter(2, projectId)
+                .setParameter(3, oldPt.getX()).setParameter(4, oldPt.getY())
+                .setParameter(5, newPt.getX()).setParameter(6, newPt.getY())
+                .executeUpdate();
+    }
+
+    private static List<double[]> closeRing(List<double[]> raw) {
+        List<double[]> ring = new ArrayList<>(raw);
+        double[] first = ring.get(0);
+        double[] last = ring.get(ring.size() - 1);
+        if (Math.abs(first[0] - last[0]) > 1e-7 || Math.abs(first[1] - last[1]) > 1e-7) {
+            ring.add(new double[]{first[0], first[1]});
+        }
+        return ring;
+    }
+
+    private static Polygon toClosedPolygon(List<double[]> raw) {
+        List<double[]> closed = closeRing(raw);
+        Coordinate[] arr = new Coordinate[closed.size()];
+        for (int i = 0; i < closed.size(); i++) {
+            arr[i] = new Coordinate(closed.get(i)[0], closed.get(i)[1]);
+        }
+        Polygon poly = GEOM_FACTORY.createPolygon(arr);
+        poly.setSRID(4326);
+        return poly;
+    }
+
+    private static double polygonAreaSqm(List<double[]> closed) {
+        if (closed.size() < 4) return 0.0;
+        double refLat = 0.0;
+        for (int i = 0; i < closed.size() - 1; i++) refLat += closed.get(i)[1];
+        refLat /= (closed.size() - 1);
+        double mLat = 111_320.0;
+        double mLng = 111_320.0 * Math.max(0.05, Math.cos(Math.toRadians(refLat)));
+        double sum = 0.0;
+        for (int i = 0; i < closed.size() - 1; i++) {
+            double x1 = closed.get(i)[0] * mLng;
+            double y1 = closed.get(i)[1] * mLat;
+            double x2 = closed.get(i + 1)[0] * mLng;
+            double y2 = closed.get(i + 1)[1] * mLat;
+            sum += (x1 * y2 - x2 * y1);
+        }
+        return Math.round(Math.abs(sum) * 5.0) / 10.0;
     }
 
     private static Point toPoint(double lng, double lat) {

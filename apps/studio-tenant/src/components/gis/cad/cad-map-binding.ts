@@ -16,6 +16,7 @@ import {
 import {
   attachMvtAndCadLayers,
   CAD_INTERACTIVE_LAYERS,
+  findLiveAssetAtClick,
   findLiveMvtCableAtClick,
   findLiveMvtPointAtClick,
   findMagneticSnapTarget,
@@ -27,6 +28,7 @@ import {
   type CadDraftItem,
   type CadDraftNode,
   type CadTool,
+  type LiveAssetSelection,
   type PendingRedlineMove,
   type PendingSplitCable,
   type RedlinePickTarget,
@@ -49,6 +51,7 @@ interface CadMapCallbacks {
   setSnapTarget: React.Dispatch<React.SetStateAction<SnapTarget | null>>;
   setDraftItems: React.Dispatch<React.SetStateAction<CadDraftItem[]>>;
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>;
+  onSelectLiveAsset?: (asset: LiveAssetSelection | null) => void;
   setSelectionBox: React.Dispatch<React.SetStateAction<ScreenSelectionBox | null>>;
   setActiveLine: React.Dispatch<React.SetStateAction<[number, number][]>>;
   setActiveLineStartSnap: React.Dispatch<React.SetStateAction<SnapTarget | null>>;
@@ -85,14 +88,16 @@ function buildNewCadNode(tool: CadDraftNode["kind"], pt: [number, number], snap:
   };
 }
 
-function handleSelectClick(
-  map: maplibregl.Map,
-  point: maplibregl.Point,
-  shiftKey: boolean,
-  draftItems: CadDraftItem[],
-  commitSnapshot: (next: CadDraftItem[]) => void,
-  setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
-) {
+function handleSelectClick(opts: {
+  map: maplibregl.Map;
+  point: maplibregl.Point;
+  shiftKey: boolean;
+  draftItems: CadDraftItem[];
+  commitSnapshot: (next: CadDraftItem[]) => void;
+  setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>;
+  onSelectLiveAsset?: (asset: LiveAssetSelection | null) => void;
+}) {
+  const { map, point, shiftKey, draftItems, commitSnapshot, setSelectedIds, onSelectLiveAsset } = opts;
   const midHit = map.getLayer("k2-cad-midpoints")
     ? map.queryRenderedFeatures(point, { layers: ["k2-cad-midpoints"] })[0]
     : undefined;
@@ -121,9 +126,13 @@ function handleSelectClick(
   const hit = availLayers.length > 0 ? map.queryRenderedFeatures(point, { layers: availLayers })[0] : undefined;
   const hitId = hit?.properties?.id ? String(hit.properties.id) : null;
   if (!hitId || hitId.startsWith("__")) {
-    if (!shiftKey) setSelectedIds([]);
+    if (!shiftKey) {
+      setSelectedIds([]);
+      onSelectLiveAsset?.(findLiveAssetAtClick(map, point));
+    }
     return;
   }
+  onSelectLiveAsset?.(null);
   if (shiftKey) {
     setSelectedIds((prev) => (prev.includes(hitId) ? prev.filter((x) => x !== hitId) : [...prev, hitId]));
   } else {
@@ -284,7 +293,7 @@ export function createCadMapInstance({
     const tool = refs.toolRef.current;
     if (tool === "pan" || tool === "box_select") return;
     if (tool === "select") {
-      handleSelectClick(map, e.point, e.originalEvent.shiftKey, refs.draftRef.current, callbacks.commitSnapshot, callbacks.setSelectedIds);
+      handleSelectClick({ map, point: e.point, shiftKey: e.originalEvent.shiftKey, draftItems: refs.draftRef.current, commitSnapshot: callbacks.commitSnapshot, setSelectedIds: callbacks.setSelectedIds, onSelectLiveAsset: callbacks.onSelectLiveAsset });
       return;
     }
     const rawPt: [number, number] = [Number(e.lngLat.lng.toFixed(6)), Number(e.lngLat.lat.toFixed(6))];

@@ -162,6 +162,15 @@ public class CadWorkspaceController {
         return ResponseEntity.ok(cadSpatialAutomationService.splitCableAtClosure(req));
     }
 
+    @GetMapping("/live-geometry")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<java.util.Map<String, Object>> getLiveAssetGeometry(
+            @RequestParam UUID projectId,
+            @RequestParam String assetType,
+            @RequestParam UUID assetId) {
+        return ResponseEntity.ok(cadSpatialAutomationService.getLiveAssetGeometry(projectId, assetType, assetId));
+    }
+
     @PostMapping("/workspaces/{id}/validate")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<CadValidationDto> validateWorkspaceBatch(

@@ -26,6 +26,7 @@ import {
 } from "../../../components/gis/cad/cad-geometry";
 import { applyMvtLayerVisibility, CAD_SOURCES } from "../../../components/gis/cad/cad-map-layers";
 import { createCadMapInstance } from "../../../components/gis/cad/cad-map-binding";
+import { useCadLiveAssetCheckout } from "../../../components/gis/cad/cad-live-checkout";
 import { CadLeftDock } from "../../../components/gis/cad/CadLeftDock";
 import { CadBulkActionBar } from "../../../components/gis/cad/CadBulkActionBar";
 import { CadDraftInspector, CadPreCommitModal } from "../../../components/gis/cad/CadDraftInspector";
@@ -218,11 +219,8 @@ export function CanvasBuilderPage() {
   });
 
   const bulk = useCadBulkHandlers({ draftRef, selectedIds, setSelectedIds, commitSnapshot, t });
-  const waveB = useCadWaveBHandlers({
-    projectId, workspace, mapRef, draftRef, selectedIds, setSelectedIds, commitSnapshot,
-    odpRadiusM: wsMeta.odpRadiusM, byKind: metrics.byKind, totalMeters: metrics.totalMeters,
-    totalCost: metrics.totalCost, opticalBudget, t, formatCurrency,
-  });
+  const waveB = useCadWaveBHandlers({ projectId, workspace, mapRef, draftRef, selectedIds, setSelectedIds, commitSnapshot, odpRadiusM: wsMeta.odpRadiusM, byKind: metrics.byKind, totalMeters: metrics.totalMeters, totalCost: metrics.totalCost, opticalBudget, t, formatCurrency });
+  const liveCheckout = useCadLiveAssetCheckout({ projectId, draftRef, commitSnapshot, setSelectedIds, setSelectedTool, setRedlineTarget, t });
   const { transitionStatusMutation, cloneRevisionMutation, unlockMutation } = useCadLifecycleMutations({
     projectId,
     workspaceId,
@@ -301,8 +299,8 @@ export function CanvasBuilderPage() {
   }, [searchQuery, geocodeMutation, t]);
 
   const handleEscape = React.useCallback(() => {
-    setActiveLine([]); setActiveLineStartSnap(null); setMeasurePoints([]); setRedlineTarget(null); setSelectedIds([]);
-  }, []);
+    setActiveLine([]); setActiveLineStartSnap(null); setMeasurePoints([]); setRedlineTarget(null); setSelectedIds([]); liveCheckout.setSelectedLiveAsset(null);
+  }, [liveCheckout]);
 
   useCadKeyboardShortcuts({
     isLocked, toolRef, activeLineRef, selectedCount: selectedIds.length,
@@ -319,7 +317,7 @@ export function CanvasBuilderPage() {
       refs: { toolRef, snapEnabledRef, draftRef, activeLineRef, layersRef, redlineTargetRef },
       callbacks: {
         setStyleVersion, setCursorCoord, setSnapTarget, setDraftItems,
-        setSelectedIds, setSelectionBox, setActiveLine, setActiveLineStartSnap, setMeasurePoints,
+        setSelectedIds, onSelectLiveAsset: liveCheckout.setSelectedLiveAsset, setSelectionBox, setActiveLine, setActiveLineStartSnap, setMeasurePoints,
         setRedlineTarget, setPendingRedline, setPendingSplit,
         commitSnapshot, finishCurrentLine, finishPolygonShape,
         onViewportChange: (vp) => saveMapViewport(viewportKey, vp),
@@ -460,17 +458,11 @@ export function CanvasBuilderPage() {
               onConvertMeasure={handleConvertMeasureToCable} onClearMeasure={() => setMeasurePoints([])}
             />
             <CadBulkActionBar
-              items={draftItems} selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              onBulkDelete={bulk.handleBulkDelete}
-              onBulkSetOwnership={bulk.handleBulkSetOwnership}
-              onBulkSetCores={bulk.handleBulkSetCores}
-              onBulkAssignParent={bulk.handleBulkAssignParent}
-              onBulkRenumber={bulk.handleBulkRenumber}
-              onBulkNudge={bulk.handleBulkNudge}
-              onDuplicate={waveB.handleDuplicate}
-              onRotate={waveB.handleRotate}
-              onScale={waveB.handleScale}
+              items={draftItems} selectedIds={selectedIds} onClearSelection={() => setSelectedIds([])}
+              onBulkDelete={bulk.handleBulkDelete} onBulkSetOwnership={bulk.handleBulkSetOwnership}
+              onBulkSetCores={bulk.handleBulkSetCores} onBulkAssignParent={bulk.handleBulkAssignParent}
+              onBulkRenumber={bulk.handleBulkRenumber} onBulkNudge={bulk.handleBulkNudge}
+              onDuplicate={waveB.handleDuplicate} onRotate={waveB.handleRotate} onScale={waveB.handleScale}
               onAutoDrop={() => void waveB.handleAutoDrop()}
             />
           </div>
@@ -489,6 +481,10 @@ export function CanvasBuilderPage() {
               onReverseCable={waveB.handleReverseCable}
               onOffsetCable={waveB.handleOffsetCable}
               onAutoDrop={() => void waveB.handleAutoDrop()}
+              selectedLiveAsset={liveCheckout.selectedLiveAsset} onClearLiveAsset={() => liveCheckout.setSelectedLiveAsset(null)}
+              onStartMoveLive={liveCheckout.handleStartMoveLive} onStartSplitLive={liveCheckout.handleStartSplitLive}
+              onCheckoutLiveGeometry={(a) => void liveCheckout.handleCheckoutLiveGeometry(a)} isCheckingOut={liveCheckout.isCheckingOut}
+              isReadOnly={isLocked} hasBeenCommitted={Boolean(workspace?.committedAt)}
               opticalBudget={opticalBudget} totalMeters={metrics.totalMeters} totalCost={metrics.totalCost}
             />
           )}

@@ -23,6 +23,7 @@ import {
 import { useTranslation } from "@k2net/i18n";
 import { formatAreaLabel, getItemAnchorCoord, isPointInPolygon } from "./cad-geometry";
 import { CadAnnotationInspector } from "./CadAnnotationInspector";
+import { CadLiveAssetCard } from "./CadLiveAssetCard";
 import { NodeInspectorFields } from "./CadNodeInspectorFields";
 import {
   isCadDraftNode,
@@ -32,6 +33,7 @@ import {
   type CadDraftNode,
   type CadDraftZone,
   type CadZoneType,
+  type LiveAssetSelection,
   type OpticalBudgetSummary,
 } from "./cad-types";
 
@@ -47,10 +49,10 @@ const ZONE_TYPE_OPTIONS: CadZoneType[] = [
 const ZONE_COLOR_PRESETS = ["#38bdf8", "#10b981", "#f59e0b", "#a855f7", "#ef4444"] as const;
 
 function formatDraftBadgeLabel(item: CadDraftItem): string {
-  if (item.kind === "cable") return `CABLE · ${item.cableTier}`;
+  if (item.kind === "cable") return `${item.liveAssetId ? "UPDATE · " : ""}CABLE · ${item.cableTier}`;
   if (item.kind === "move") return `AS-BUILT MOVE · ${item.assetType}`;
   if (item.kind === "split") return `SPLIT · ${item.cableCode}`;
-  if (item.kind === "zone") return `ZONE · ${item.zoneType}`;
+  if (item.kind === "zone") return `${item.liveAssetId ? "UPDATE · " : ""}ZONE · ${item.zoneType}`;
   return item.kind;
 }
 
@@ -268,6 +270,50 @@ function CableInspectorFields({
   );
 }
 
+function InspectorIdleState({
+  selectedLiveAsset,
+  itemsCount,
+  hasBeenCommitted,
+  isReadOnly,
+  isCheckingOut,
+  onClearLiveAsset,
+  onStartMoveLive,
+  onStartSplitLive,
+  onCheckoutLiveGeometry,
+  t,
+}: {
+  selectedLiveAsset?: LiveAssetSelection | null;
+  itemsCount: number;
+  hasBeenCommitted?: boolean;
+  isReadOnly?: boolean;
+  isCheckingOut?: boolean;
+  onClearLiveAsset?: () => void;
+  onStartMoveLive?: (asset: LiveAssetSelection) => void;
+  onStartSplitLive?: () => void;
+  onCheckoutLiveGeometry?: (asset: LiveAssetSelection) => void;
+  t: ReturnType<typeof useTranslation>["t"];
+}) {
+  if (selectedLiveAsset) {
+    return (
+      <CadLiveAssetCard
+        asset={selectedLiveAsset}
+        readOnly={isReadOnly}
+        isCheckingOut={isCheckingOut}
+        onClear={() => onClearLiveAsset?.()}
+        onStartMove={onStartMoveLive}
+        onStartSplit={onStartSplitLive}
+        onCheckoutGeometry={onCheckoutLiveGeometry}
+      />
+    );
+  }
+  const showCommittedHint = itemsCount === 0 && Boolean(hasBeenCommitted) && !isReadOnly;
+  return (
+    <p className="text-[11px] text-muted-foreground leading-relaxed">
+      {t(showCommittedHint ? "gis.cad_inspector_empty_committed" : "gis.cad_inspector_empty")}
+    </p>
+  );
+}
+
 export function CadDraftInspector({
   projectId,
   items,
@@ -283,6 +329,14 @@ export function CadDraftInspector({
   onReverseCable,
   onOffsetCable,
   onAutoDrop,
+  selectedLiveAsset,
+  onClearLiveAsset,
+  onStartMoveLive,
+  onStartSplitLive,
+  onCheckoutLiveGeometry,
+  isCheckingOut,
+  isReadOnly,
+  hasBeenCommitted,
   opticalBudget,
   totalMeters,
   totalCost,
@@ -301,6 +355,14 @@ export function CadDraftInspector({
   onReverseCable?: (cableId: string) => void;
   onOffsetCable?: (cableId: string, meters: number) => void;
   onAutoDrop?: () => void;
+  selectedLiveAsset?: LiveAssetSelection | null;
+  onClearLiveAsset?: () => void;
+  onStartMoveLive?: (asset: LiveAssetSelection) => void;
+  onStartSplitLive?: () => void;
+  onCheckoutLiveGeometry?: (asset: LiveAssetSelection) => void;
+  isCheckingOut?: boolean;
+  isReadOnly?: boolean;
+  hasBeenCommitted?: boolean;
   opticalBudget: OpticalBudgetSummary;
   totalMeters: number;
   totalCost: number;
@@ -367,7 +429,18 @@ export function CadDraftInspector({
             </Button>
           </div>
         ) : !selected ? (
-          <p className="text-[11px] text-muted-foreground leading-relaxed">{t("gis.cad_inspector_empty")}</p>
+          <InspectorIdleState
+            selectedLiveAsset={selectedLiveAsset}
+            itemsCount={items.length}
+            hasBeenCommitted={hasBeenCommitted}
+            isReadOnly={isReadOnly}
+            isCheckingOut={isCheckingOut}
+            onClearLiveAsset={onClearLiveAsset}
+            onStartMoveLive={onStartMoveLive}
+            onStartSplitLive={onStartSplitLive}
+            onCheckoutLiveGeometry={onCheckoutLiveGeometry}
+            t={t}
+          />
         ) : (
           <>
             <div className="flex items-center justify-between">

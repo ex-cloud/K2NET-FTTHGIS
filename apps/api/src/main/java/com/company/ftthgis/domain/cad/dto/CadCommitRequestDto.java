@@ -93,11 +93,13 @@ public class CadCommitRequestDto {
     public static class CadDraftMovePayload {
         private String clientTempId;
         private UUID assetId;
-        /** POP | POLE | CLOSURE | HOMEPASS | ODC | ODP | OLT | CUSTOMER */
+        /** POP | POLE | CLOSURE | HOMEPASS | ODC | ODP | OLT | CUSTOMER | ANNOTATION | CABLE | ZONE */
         private String assetType;
         private String code;
         private Double lng;
         private Double lat;
+        /** Optional full polyline/polygon coordinates for CABLE or ZONE geometry updates. */
+        private List<double[]> coordinates;
     }
 
     @Data

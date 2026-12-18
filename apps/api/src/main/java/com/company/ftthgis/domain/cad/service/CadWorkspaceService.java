@@ -465,6 +465,7 @@ public class CadWorkspaceService {
                             .assetId(move.getAssetId())
                             .lng(move.getLng())
                             .lat(move.getLat())
+                            .coordinates(move.getCoordinates())
                             .build());
             if (StringUtils.hasText(move.getClientTempId()) && moved != null && moved.getAssetId() != null) {
                 idMap.put(move.getClientTempId(), moved.getAssetId());

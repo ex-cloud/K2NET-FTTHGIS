@@ -104,6 +104,8 @@ export interface CadDraftCable {
   toRefId?: string;
   toRefCode?: string;
   notes?: string;
+  /** Present when this draft cable is checked out from a live PostGIS FiberCable for geometry UPDATE on commit. */
+  liveAssetId?: string;
 }
 
 export interface CadDraftMove {
@@ -138,6 +140,8 @@ export interface CadDraftZone {
   /** Exterior polygon ring vertices (open or closed). */
   coordinates: [number, number][];
   notes?: string;
+  /** Present when this draft zone is checked out from a live PostGIS CadZone for geometry UPDATE on commit. */
+  liveAssetId?: string;
 }
 
 export interface CadDraftAnnotation {
@@ -212,6 +216,13 @@ export interface SnapTarget {
   code: string;
   assetType: string;
   source: "mvt" | "draft";
+}
+
+export interface LiveAssetSelection {
+  assetId: string;
+  assetType: string;
+  code: string;
+  coordinates?: [number, number];
 }
 
 export interface MaterialPriceUnitRates {

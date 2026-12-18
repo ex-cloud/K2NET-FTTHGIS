@@ -4,7 +4,7 @@ import {
   FTTH_VECTOR_LAYERS,
   MAP_COLORS,
 } from "@k2net/map";
-import type { CadDraftItem, RedlinePickTarget, SnapTarget } from "./cad-types";
+import type { CadDraftItem, LiveAssetSelection, RedlinePickTarget, SnapTarget } from "./cad-types";
 import type { MvtLayerToggleState } from "./CadStudioControls";
 
 export const CAD_SOURCES = {
@@ -438,7 +438,7 @@ export function findLiveMvtPointAtClick(
   point: maplibregl.Point,
   radiusPx = 12
 ): RedlinePickTarget | null {
-  const candidateLayers = [...MVT_SNAP_LAYER_IDS, FTTH_VECTOR_LAYERS.customer.id].filter((id) => Boolean(map.getLayer(id)));
+  const candidateLayers = ["ftth-annotations", ...MVT_SNAP_LAYER_IDS, FTTH_VECTOR_LAYERS.customer.id].filter((id) => Boolean(map.getLayer(id)));
   if (candidateLayers.length === 0) return null;
   const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
     [point.x - radiusPx, point.y - radiusPx],
@@ -449,13 +449,14 @@ export function findLiveMvtPointAtClick(
     if (f.geometry.type !== "Point") continue;
     const props = (f.properties || {}) as Record<string, unknown>;
     const assetId = props.id ? String(props.id) : "";
-    const assetType = props.node_type ? String(props.node_type).toUpperCase() : "";
+    const isAnnotation = f.layer?.id === "ftth-annotations" || (Boolean(props.category) && !props.node_type);
+    const assetType = isAnnotation ? "ANNOTATION" : props.node_type ? String(props.node_type).toUpperCase() : "";
     if (!assetId || !assetType) continue;
     const coords = f.geometry.coordinates as [number, number];
     return {
       assetId,
       assetType,
-      code: String(props.code || props.name || assetType),
+      code: String(props.code || props.name || props.title || assetType),
       oldCoords: [Number(coords[0].toFixed(6)), Number(coords[1].toFixed(6))],
     };
   }
@@ -482,6 +483,29 @@ export function findLiveMvtCableAtClick(
       cableId,
       cableCode: String(props.code || "CABLE"),
     };
+  }
+  return null;
+}
+
+export function findLiveAssetAtClick(
+  map: maplibregl.Map,
+  point: maplibregl.Point
+): LiveAssetSelection | null {
+  const pt = findLiveMvtPointAtClick(map, point, 12);
+  if (pt) {
+    return { assetId: pt.assetId, assetType: pt.assetType, code: pt.code, coordinates: pt.oldCoords };
+  }
+  const cable = findLiveMvtCableAtClick(map, point, 10);
+  if (cable) {
+    return { assetId: cable.cableId, assetType: "CABLE", code: cable.cableCode };
+  }
+  if (map.getLayer("ftth-zones-fill")) {
+    const zFeat = map.queryRenderedFeatures(point, { layers: ["ftth-zones-fill"] })[0];
+    const props = (zFeat?.properties || {}) as Record<string, unknown>;
+    const zoneId = props.id ? String(props.id) : "";
+    if (zoneId) {
+      return { assetId: zoneId, assetType: "ZONE", code: String(props.code || props.name || "ZONE") };
+    }
   }
   return null;
 }

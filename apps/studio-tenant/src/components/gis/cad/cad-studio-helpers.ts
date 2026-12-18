@@ -69,14 +69,14 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       buildingType: n.buildingType || null, address: n.address || null, notes: n.notes || null,
     }));
   const cables = items
-    .filter((i): i is CadDraftCable => i.kind === "cable")
+    .filter((i): i is CadDraftCable => i.kind === "cable" && !i.liveAssetId)
     .map((c) => ({
       clientTempId: c.id, code: c.code, cableType: c.cableTier.toUpperCase(),
       fiberCount: c.fiberCount, lengthMeters: c.lengthMeters,
       fromRefCode: c.fromRefCode || null, toRefCode: c.toRefCode || null,
       notes: c.notes || null, coordinates: c.coordinates,
     }));
-  const moves = items
+  const pointMoves = items
     .filter((i): i is CadDraftMove => i.kind === "move")
     .map((m) => ({
       clientTempId: m.id,
@@ -85,7 +85,31 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       code: m.code,
       lng: m.coordinates[0],
       lat: m.coordinates[1],
+      coordinates: null as [number, number][] | null,
     }));
+  const cableUpdates = items
+    .filter((i): i is CadDraftCable => i.kind === "cable" && Boolean(i.liveAssetId))
+    .map((c) => ({
+      clientTempId: c.id,
+      assetId: c.liveAssetId as string,
+      assetType: "CABLE",
+      code: c.code,
+      lng: null as number | null,
+      lat: null as number | null,
+      coordinates: c.coordinates,
+    }));
+  const zoneUpdates = items
+    .filter((i): i is CadDraftZone => i.kind === "zone" && Boolean(i.liveAssetId))
+    .map((z) => ({
+      clientTempId: z.id,
+      assetId: z.liveAssetId as string,
+      assetType: "ZONE",
+      code: z.code,
+      lng: null as number | null,
+      lat: null as number | null,
+      coordinates: z.coordinates,
+    }));
+  const moves = [...pointMoves, ...cableUpdates, ...zoneUpdates];
   const splits = items
     .filter((i): i is CadDraftSplit => i.kind === "split")
     .map((s) => ({
@@ -97,7 +121,7 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       closureType: s.closureType,
     }));
   const zones = items
-    .filter((i): i is CadDraftZone => i.kind === "zone")
+    .filter((i): i is CadDraftZone => i.kind === "zone" && !i.liveAssetId)
     .map((z) => ({
       clientTempId: z.id,
       code: z.code,
