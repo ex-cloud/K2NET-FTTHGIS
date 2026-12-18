@@ -53,7 +53,7 @@ class K2NetApiClient:
             raise K2NetApiError(0, f"Connection error: {exc.reason}") from exc
 
     def list_projects(self):
-        data = self._request("GET", "/api/v1/projects?size=200")
+        data = self._request("GET", "/api/v1/network/qgis/projects")
         return data.get("content", data) if isinstance(data, dict) else data
 
     def list_workspaces(self, project_id):
@@ -73,7 +73,7 @@ class K2NetApiClient:
     def push_draft(self, workspace_id, draft_items, expected_updated_at=None):
         wid = urllib.parse.quote(str(workspace_id))
         cables = sum(1 for i in draft_items if i.get("kind") == "cable" and not i.get("liveAssetId"))
-        nodes = sum(1 for i in draft_items if i.get("kind") not in ("cable", "zone", "move", "annotation"))
+        nodes = sum(1 for i in draft_items if i.get("kind") not in ("cable", "zone", "move", "split", "annotation"))
         total_m = sum(float(i.get("lengthMeters") or 0) for i in draft_items if i.get("kind") == "cable" and not i.get("liveAssetId"))
         payload = {
             "draftJson": json.dumps(draft_items),

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,6 +29,12 @@ public class QgisSyncController {
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> status(@RequestParam UUID projectId) {
         return ResponseEntity.ok(qgisSyncService.getSyncStatus(projectId));
+    }
+
+    @GetMapping("/projects")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<List<Map<String, Object>>> listProjects() {
+        return ResponseEntity.ok(qgisSyncService.listProjects());
     }
 
     @GetMapping("/projects/{projectId}/workspaces/{workspaceId}/pull")

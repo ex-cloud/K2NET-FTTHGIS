@@ -17,7 +17,12 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .api_client import K2NetApiClient, K2NetApiError
-from .layer_mapper import LAYER_GEOM_TYPES, extract_draft_items, load_bundle_into_qgis
+from .layer_mapper import (
+    LAYER_GEOM_TYPES,
+    extract_draft_items,
+    extract_preserved_non_geom_items,
+    load_bundle_into_qgis,
+)
 
 SETTINGS_URL = "k2net_sync/tenant_url"
 SETTINGS_KEY = "k2net_sync/api_key"
@@ -28,6 +33,7 @@ class K2NetSyncDockWidget(QDockWidget):
         super().__init__("K2NET Sync", parent)
         self.iface = iface
         self.draft_layers = {}
+        self.preserved_items = []
         self.last_updated_at = None
         self.settings = QSettings()
 
@@ -38,7 +44,7 @@ class K2NetSyncDockWidget(QDockWidget):
         self.url_input = QLineEdit(self.settings.value(SETTINGS_URL, "https://ops.kdua.net"))
         self.url_input.setPlaceholderText("https://your-tenant.kdua.net")
         self.key_input = QLineEdit(self.settings.value(SETTINGS_KEY, ""))
-        self.key_input.setEchoMode(QLineEdit.Password)
+        self.key_input.setEchoMode(getattr(QLineEdit, "EchoMode", QLineEdit).Password)
         self.key_input.setPlaceholderText("k2net_pat_... or X-API-Key")
         form.addRow("Tenant URL:", self.url_input)
         form.addRow("API Key / PAT:", self.key_input)
@@ -134,8 +140,10 @@ class K2NetSyncDockWidget(QDockWidget):
                 except K2NetApiError:
                     qml_map[layer_key] = ""
             self.draft_layers = load_bundle_into_qgis(bundle, qml_map)
+            self.preserved_items = extract_preserved_non_geom_items(bundle.get("rawDraftItems"))
             self.last_updated_at = bundle.get("updatedAt")
-            self._set_status(f"Pulled {bundle.get('workspaceCode')} (updatedAt: {self.last_updated_at}). Edit [DRAFT] layers then click Push to Draft.")
+            extra = f" (+{len(self.preserved_items)} staged move/split preserved)" if self.preserved_items else ""
+            self._set_status(f"Pulled {bundle.get('workspaceCode')} (updatedAt: {self.last_updated_at}){extra}. Edit [DRAFT] layers then click Push to Draft.")
         except K2NetApiError as exc:
             QMessageBox.warning(self, "K2NET Pull Failed", str(exc))
             self._set_status(str(exc))
@@ -148,7 +156,7 @@ class K2NetSyncDockWidget(QDockWidget):
         if ws.get("status") in ("COMMITTED", "AS_BUILT", "ARCHIVED"):
             QMessageBox.warning(self, "K2NET Sync", f"Workspace is locked ({ws.get('status')}). Clone or unlock it in Web Studio Pro first.")
             return
-        items = extract_draft_items(self.draft_layers)
+        items = extract_draft_items(self.draft_layers, preserved_items=self.preserved_items)
         try:
             client = self._client()
             self._set_status(f"Pushing {len(items)} draft item(s) to K2NET...")

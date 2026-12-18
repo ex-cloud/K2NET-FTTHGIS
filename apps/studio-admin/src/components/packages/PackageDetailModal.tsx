@@ -128,6 +128,26 @@ export function PackageDetailModal({
             </div>
           </div>
 
+          {/* Included Free in Plan Tiers */}
+          <div className="p-2.5 rounded-md bg-muted/20 border border-border/60 space-y-1.5">
+            <span className="text-[10px] font-mono uppercase text-muted-foreground">
+              {t("packages.detail_modal.field_included_tiers")}
+            </span>
+            {packageItem.includedInTiers && packageItem.includedInTiers.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {packageItem.includedInTiers.map((tier) => (
+                  <Badge key={tier} variant="outline" className="text-[10px] font-mono uppercase bg-foreground/10 text-foreground border-foreground/20">
+                    {tier}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-muted-foreground/80">
+                {t("packages.detail_modal.included_tiers_none")}
+              </p>
+            )}
+          </div>
+
           {/* Quota Boosters */}
           <div className="space-y-1.5">
             <span className="text-[11px] font-semibold text-foreground/80 uppercase font-mono tracking-wider flex items-center gap-1">

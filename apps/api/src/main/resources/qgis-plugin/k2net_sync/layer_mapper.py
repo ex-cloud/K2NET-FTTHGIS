@@ -5,8 +5,25 @@ import os
 import tempfile
 import time
 
-from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
-from qgis.PyQt.QtCore import QVariant
+from qgis.core import (
+    QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
+    QgsFeature,
+    QgsField,
+    QgsGeometry,
+    QgsPointXY,
+    QgsProject,
+    QgsVectorLayer,
+)
+
+try:
+    from qgis.PyQt.QtCore import QMetaType
+
+    _STRING_FIELD_TYPE = QMetaType.Type.QString
+except Exception:
+    from qgis.PyQt.QtCore import QVariant
+
+    _STRING_FIELD_TYPE = QVariant.String
 
 LAYER_GEOM_TYPES = {
     "pops": "Point",
@@ -34,6 +51,26 @@ LAYER_TO_DRAFT_KIND = {
 }
 
 FIELDS = ["id", "code", "name", "category", "status", "parent_code", "fiber_count", "live_asset_id"]
+DRAFT_GEOM_KINDS = set(LAYER_TO_DRAFT_KIND.values())
+
+
+def _attr_str(feat, name):
+    val = feat[name]
+    if val is None:
+        return ""
+    text = str(val).strip()
+    return "" if text == "NULL" else text
+
+
+def extract_preserved_non_geom_items(raw_draft_items):
+    """Preserve non-geometry staged operations (e.g. As-Built move, split) edited in Web Studio Pro."""
+    if not isinstance(raw_draft_items, list):
+        return []
+    return [
+        dict(item)
+        for item in raw_draft_items
+        if isinstance(item, dict) and str(item.get("kind") or "").strip().lower() not in DRAFT_GEOM_KINDS
+    ]
 
 
 def _haversine_m(a, b):
@@ -93,7 +130,7 @@ def _build_memory_layer(layer_key, display_name, features, read_only, qml_text, 
     gtype = LAYER_GEOM_TYPES.get(layer_key, "Point")
     vlayer = QgsVectorLayer(f"{gtype}?crs=EPSG:4326", display_name, "memory")
     prov = vlayer.dataProvider()
-    prov.addAttributes([QgsField(f, QVariant.String) for f in FIELDS])
+    prov.addAttributes([QgsField(f, _STRING_FIELD_TYPE) for f in FIELDS])
     vlayer.updateFields()
 
     qgs_feats = []
@@ -142,10 +179,11 @@ def load_bundle_into_qgis(bundle, qml_map):
     return draft_layers
 
 
-def extract_draft_items(draft_layers):
+def extract_draft_items(draft_layers, preserved_items=None):
     stamp = int(time.time() * 1000)
     items = []
     idx = 0
+    wgs84 = QgsCoordinateReferenceSystem("EPSG:4326")
     for layer_key, vlayer in draft_layers.items():
         if vlayer is None or not vlayer.isValid():
             continue
@@ -154,16 +192,25 @@ def extract_draft_items(draft_layers):
         kind = LAYER_TO_DRAFT_KIND.get(layer_key)
         if not kind:
             continue
+        src_crs = vlayer.crs()
+        xform = (
+            QgsCoordinateTransform(src_crs, wgs84, QgsProject.instance())
+            if src_crs.isValid() and src_crs.authid() != "EPSG:4326"
+            else None
+        )
         for feat in vlayer.getFeatures():
-            geom = feat.geometry()
-            if not geom or geom.isEmpty():
+            raw_geom = feat.geometry()
+            if not raw_geom or raw_geom.isEmpty():
                 continue
+            geom = QgsGeometry(raw_geom)
+            if xform is not None:
+                geom.transform(xform)
             idx += 1
-            fid = str(feat["id"] or "").strip() or f"cad-{kind}-qgis-{stamp}-{idx}"
-            code = str(feat["code"] or "").strip() or f"{kind.upper()}-QGIS-{idx:03d}"
-            name = str(feat["name"] or "").strip() or code
-            category = str(feat["category"] or "").strip().upper()
-            live_id = str(feat["live_asset_id"] or "").strip()
+            fid = _attr_str(feat, "id") or f"cad-{kind}-qgis-{stamp}-{idx}"
+            code = _attr_str(feat, "code") or f"{kind.upper()}-QGIS-{idx:03d}"
+            name = _attr_str(feat, "name") or code
+            category = _attr_str(feat, "category").upper()
+            live_id = _attr_str(feat, "live_asset_id")
 
             if kind == "cable":
                 line = geom.asPolyline() if not geom.isMultipart() else (geom.asMultiPolyline()[0] if geom.asMultiPolyline() else [])
@@ -171,7 +218,7 @@ def extract_draft_items(draft_layers):
                 if len(coords) < 2:
                     continue
                 tier = "feeder" if "FEEDER" in category else "drop" if "DROP" in category else "distribution"
-                fc_raw = str(feat["fiber_count"] or "").strip()
+                fc_raw = _attr_str(feat, "fiber_count")
                 fibers = int(fc_raw) if fc_raw.isdigit() else (48 if tier == "feeder" else 4 if tier == "drop" else 24)
                 entry = {"id": fid, "kind": "cable", "code": code, "cableTier": tier, "fiberCount": fibers, "coordinates": coords, "lengthMeters": _polyline_m(coords)}
                 if live_id:
@@ -198,7 +245,9 @@ def extract_draft_items(draft_layers):
                 if kind == "pole":
                     entry["ownershipType"] = category or "OWN"
                 elif kind == "odp":
-                    fc_raw = str(feat["fiber_count"] or "").strip()
+                    fc_raw = _attr_str(feat, "fiber_count")
                     entry["totalPort"] = int(fc_raw) if fc_raw.isdigit() else 8
                 items.append(entry)
+    if preserved_items:
+        items.extend(dict(item) for item in preserved_items if isinstance(item, dict))
     return items

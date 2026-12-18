@@ -67,6 +67,16 @@ public class CadExportService {
         return project;
     }
 
+    public List<Project> listAuthorizedProjects(UUID orgId) {
+        return projectRepository.findByOrganizationId(orgId).stream()
+                .filter(p -> p.getId() != null)
+                .filter(p -> spatialSecurityEvaluator == null
+                        || spatialSecurityEvaluator.isCurrentUserPlatformAdmin()
+                        || spatialSecurityEvaluator.hasProjectPermission(p.getId(), "network.view"))
+                .sorted(Comparator.comparing(p -> p.getName() != null ? p.getName().toLowerCase(Locale.ROOT) : ""))
+                .toList();
+    }
+
     public Map<String, List<ExportFeature>> collectProjectBuckets(
             UUID orgId, UUID projectId, String draftJson, boolean includeLive, boolean includeDraft) {
         Map<String, List<ExportFeature>> buckets = new LinkedHashMap<>();

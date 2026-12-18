@@ -196,6 +196,17 @@ function PackageCardItem({
         )}
       </div>
 
+      {pkg.includedInTiers && pkg.includedInTiers.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono">
+          <span className="uppercase text-muted-foreground">{t("packages.card.included_in")}:</span>
+          {pkg.includedInTiers.map((tier) => (
+            <span key={tier} className="px-1.5 py-0.5 rounded bg-foreground/10 text-foreground border border-foreground/15 uppercase font-medium">
+              {tier}
+            </span>
+          ))}
+        </div>
+      )}
+
       {hasQuotaDelta && (
         <div className="flex items-center gap-2 p-1.5 rounded bg-muted/30 border border-border/80 text-[11px] font-mono">
           <Zap className="h-3 w-3 text-amber-500 shrink-0" />
@@ -371,6 +382,11 @@ export function PackageCatalogGrid({
               {pkg.minimumTier && (
                 <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 font-semibold uppercase text-[10px]">
                   {pkg.minimumTier}
+                </span>
+              )}
+              {pkg.includedInTiers && pkg.includedInTiers.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-foreground/10 text-foreground border border-foreground/15 uppercase text-[10px]">
+                  {t("packages.card.included_in")}: {pkg.includedInTiers.join(", ")}
                 </span>
               )}
               {hasOlt && (

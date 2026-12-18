@@ -23,31 +23,48 @@ public class OgcFeaturesController {
 
     private final QgisSyncService qgisSyncService;
 
-    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping({"", "/"})
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> landingPage(
             @PathVariable UUID projectId, HttpServletRequest request) {
-        return ResponseEntity.ok(qgisSyncService.getLandingPage(projectId, resolveBaseUrl(request, projectId)));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(qgisSyncService.getLandingPage(projectId, resolveBaseUrl(request, projectId)));
     }
 
-    @GetMapping(value = "/conformance", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping("/api")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    public ResponseEntity<Map<String, Object>> openApiSpec(
+            @PathVariable UUID projectId, HttpServletRequest request) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "application/vnd.oai.openapi+json;version=3.0")
+                .body(qgisSyncService.getOpenApiSpec(projectId, resolveBaseUrl(request, projectId)));
+    }
+
+    @GetMapping("/conformance")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> conformance(@PathVariable UUID projectId) {
-        return ResponseEntity.ok(qgisSyncService.getConformance(projectId));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(qgisSyncService.getConformance(projectId));
     }
 
-    @GetMapping(value = "/collections", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping("/collections")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> collections(
             @PathVariable UUID projectId, HttpServletRequest request) {
-        return ResponseEntity.ok(qgisSyncService.getCollections(projectId, resolveBaseUrl(request, projectId)));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(qgisSyncService.getCollections(projectId, resolveBaseUrl(request, projectId)));
     }
 
-    @GetMapping(value = "/collections/{collectionId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping("/collections/{collectionId}")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> collection(
             @PathVariable UUID projectId, @PathVariable String collectionId, HttpServletRequest request) {
-        return ResponseEntity.ok(qgisSyncService.getCollection(projectId, collectionId, resolveBaseUrl(request, projectId)));
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(qgisSyncService.getCollection(projectId, collectionId, resolveBaseUrl(request, projectId)));
     }
 
     @GetMapping("/collections/{collectionId}/items")

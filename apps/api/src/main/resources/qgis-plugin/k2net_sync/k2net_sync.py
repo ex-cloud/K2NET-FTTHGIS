@@ -1,7 +1,10 @@
 """Main plugin lifecycle controller for K2NET Sync."""
 
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import QAction
+try:
+    from qgis.PyQt.QtGui import QAction
+except ImportError:
+    from qgis.PyQt.QtWidgets import QAction
 
 from .dock_widget import K2NetSyncDockWidget
 
@@ -29,5 +32,6 @@ class K2NetSyncPlugin:
     def toggle_dock(self):
         if self.dock is None:
             self.dock = K2NetSyncDockWidget(self.iface, self.iface.mainWindow())
-            self.iface.addDockWidget(Qt.RightDockWidgetArea, self.dock)
+            dock_area = getattr(Qt, "DockWidgetArea", Qt).RightDockWidgetArea
+            self.iface.addDockWidget(dock_area, self.dock)
         self.dock.setVisible(not self.dock.isVisible())

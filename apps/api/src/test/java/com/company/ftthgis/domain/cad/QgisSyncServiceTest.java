@@ -112,6 +112,37 @@ class QgisSyncServiceTest {
                 "k2net_sync/api_client.py", "k2net_sync/dock_widget.py", "k2net_sync/layer_mapper.py");
     }
 
+    @Test
+    void listsAuthorizedProjectsForEntitledTenant() {
+        when(packageSubscriptionService.hasActiveFeature(orgId, QgisSyncService.QGIS_FEATURE_KEY)).thenReturn(true);
+        when(cadExportService.listAuthorizedProjects(orgId)).thenReturn(List.of(
+                Project.builder().id(projectId).code("PRJ-1").name("Alpha FTTH").status(Project.ProjectStatus.ACTIVE).build()
+        ));
+        List<Map<String, Object>> projects = service.listProjects();
+        assertThat(projects).hasSize(1);
+        assertThat(projects.get(0).get("id")).isEqualTo(projectId);
+        assertThat(projects.get(0).get("name")).isEqualTo("Alpha FTTH");
+        assertThat(projects.get(0).get("code")).isEqualTo("PRJ-1");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void landingPageIncludesServiceDescAndOpenApi3Spec() {
+        when(packageSubscriptionService.hasActiveFeature(orgId, QgisSyncService.QGIS_FEATURE_KEY)).thenReturn(true);
+        when(cadExportService.resolveAuthorizedProject(orgId, projectId))
+                .thenReturn(Project.builder().id(projectId).name("Alpha FTTH").build());
+        String base = "https://ops.kdua.net/api/v1/ogc/projects/" + projectId;
+        Map<String, Object> landing = service.getLandingPage(projectId, base);
+        List<Map<String, String>> links = (List<Map<String, String>>) landing.get("links");
+        assertThat(links).anyMatch(l -> "service-desc".equals(l.get("rel"))
+                && "application/vnd.oai.openapi+json;version=3.0".equals(l.get("type"))
+                && (base + "/api").equals(l.get("href")));
+
+        Map<String, Object> spec = service.getOpenApiSpec(projectId, base);
+        assertThat(spec.get("openapi")).isEqualTo("3.0.3");
+        assertThat((Map<String, Object>) spec.get("paths")).containsKey("/collections/odps/items");
+    }
+
     private Set<String> unzipNames(byte[] bytes) throws Exception {
         Set<String> names = new HashSet<>();
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {

@@ -90,6 +90,21 @@ public class QgisSyncService {
         return out;
     }
 
+    public List<Map<String, Object>> listProjects() {
+        UUID orgId = requireOrgId();
+        assertEntitled(orgId);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Project p : cadExportService.listAuthorizedProjects(orgId)) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", p.getId());
+            row.put("code", p.getCode());
+            row.put("name", p.getName());
+            row.put("status", p.getStatus() != null ? p.getStatus().name() : "ACTIVE");
+            out.add(row);
+        }
+        return out;
+    }
+
     public Map<String, Object> getLandingPage(UUID projectId, String baseUrl) {
         UUID orgId = requireOrgId();
         assertEntitled(orgId);
@@ -99,10 +114,55 @@ public class QgisSyncService {
         out.put("description", "OGC API - Features (WFS 3.0) read-only live stream for project " + project.getName());
         out.put("links", List.of(
                 link(baseUrl, "self", "application/json", "This document"),
+                link(baseUrl + "/api", "service-desc", "application/vnd.oai.openapi+json;version=3.0", "OpenAPI 3.0 API definition"),
                 link(baseUrl + "/conformance", "conformance", "application/json", "OGC API conformance classes"),
                 link(baseUrl + "/collections", "data", "application/json", "Feature collections")
         ));
         return out;
+    }
+
+    public Map<String, Object> getOpenApiSpec(UUID projectId, String baseUrl) {
+        UUID orgId = requireOrgId();
+        assertEntitled(orgId);
+        Project project = cadExportService.resolveAuthorizedProject(orgId, projectId);
+        Map<String, Object> limitParam = Map.of(
+                "name", "limit",
+                "in", "query",
+                "required", false,
+                "schema", Map.of("type", "integer", "minimum", 1, "maximum", MAX_LIMIT, "default", DEFAULT_LIMIT)
+        );
+        Map<String, Object> bboxParam = Map.of(
+                "name", "bbox",
+                "in", "query",
+                "required", false,
+                "style", "form",
+                "explode", false,
+                "schema", Map.of("type", "array", "minItems", 4, "maxItems", 6, "items", Map.of("type", "number"))
+        );
+        Map<String, Object> paths = new LinkedHashMap<>();
+        Map<String, Object> okJson = Map.of("200", Map.of("description", "OK"));
+        paths.put("/", Map.of("get", Map.of("summary", "Landing page", "responses", okJson)));
+        paths.put("/api", Map.of("get", Map.of("summary", "OpenAPI definition", "responses", okJson)));
+        paths.put("/conformance", Map.of("get", Map.of("summary", "Conformance classes", "responses", okJson)));
+        paths.put("/collections", Map.of("get", Map.of("summary", "Feature collections", "responses", okJson)));
+        for (String layer : CadExportService.layerOrder()) {
+            paths.put("/collections/" + layer, Map.of("get", Map.of("summary", "Collection " + layer, "responses", okJson)));
+            paths.put("/collections/" + layer + "/items", Map.of("get", Map.of(
+                    "summary", "Items for " + layer,
+                    "parameters", List.of(
+                            Map.of("$ref", "#/components/parameters/limit"),
+                            Map.of("$ref", "#/components/parameters/bbox")
+                    ),
+                    "responses", okJson
+            )));
+        }
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("openapi", "3.0.3");
+        spec.put("info", Map.of("title", "K2NET FTTH GIS OGC API — " + project.getName(), "version", "1.0.0"));
+        spec.put("servers", List.of(Map.of("url", baseUrl)));
+        spec.put("paths", paths);
+        spec.put("components", Map.of("parameters", Map.of("limit", limitParam, "bbox", bboxParam)));
+        return spec;
     }
 
     public Map<String, Object> getConformance(UUID projectId) {
