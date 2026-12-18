@@ -80,23 +80,6 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
   map.setLayoutProperty("ftth-zones-fill", "visibility", zonesVis);
   map.setLayoutProperty("ftth-zones-outline", "visibility", zonesVis);
 
-  // Live PostGIS Survey Annotations / Photo Pins (from mvt_annotations)
-  if (!map.getLayer("ftth-annotations")) {
-    map.addLayer({
-      id: "ftth-annotations",
-      type: "circle",
-      source: "martin-mvt",
-      "source-layer": "annotations",
-      paint: {
-        "circle-radius": 6,
-        "circle-color": "#ec4899",
-        "circle-stroke-width": 2,
-        "circle-stroke-color": "#ffffff",
-      },
-    });
-  }
-  map.setLayoutProperty("ftth-annotations", "visibility", layers.annotations ? "visible" : "none");
-
   const mvtPairs: Array<[keyof MvtLayerToggleState, maplibregl.LayerSpecification]> = [
     ["cables", FTTH_VECTOR_LAYERS.cables],
     ["pole", FTTH_VECTOR_LAYERS.pole],
@@ -115,6 +98,23 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
     }
     map.setLayoutProperty(spec.id, "visibility", layers[key] ? "visible" : "none");
   }
+
+  // Live PostGIS Survey Annotations / Photo Pins (above live network assets so co-located pins remain visible)
+  if (!map.getLayer("ftth-annotations")) {
+    map.addLayer({
+      id: "ftth-annotations",
+      type: "circle",
+      source: "martin-mvt",
+      "source-layer": "annotations",
+      paint: {
+        "circle-radius": 6,
+        "circle-color": MAP_COLORS.annotationPin,
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+  map.setLayoutProperty("ftth-annotations", "visibility", layers.annotations ? "visible" : "none");
 
   // ODP Coverage Rings
   if (!map.getSource(CAD_SOURCES.odpRings)) {
@@ -212,7 +212,7 @@ export function attachMvtAndCadLayers(map: maplibregl.Map, projectId: string, la
           "closure", MAP_COLORS.jointClosure,
           "split", MAP_COLORS.jointClosure,
           "move", "#f59e0b",
-          "annotation", "#ec4899",
+          "annotation", MAP_COLORS.annotationPin,
           "homepass", MAP_COLORS.homepass,
           "#38bdf8",
         ],

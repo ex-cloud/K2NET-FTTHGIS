@@ -12,6 +12,7 @@ export const MAP_COLORS = {
   pole: "#71717a",             // Zinc
   jointClosure: "#f97316",     // Orange
   homepass: "#22c55e",         // Green
+  annotationPin: "#e11d48",    // Rose (Survey Notes & Photo Pins)
   signalGood: "#10b981",       // >= -24 dBm (Emerald)
   signalWarning: "#f59e0b",    // -24 to -27 dBm (Amber)
   signalCritical: "#ef4444",   // < -27 dBm (Red)

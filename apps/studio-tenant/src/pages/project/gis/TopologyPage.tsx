@@ -30,106 +30,10 @@ import {
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
 import { loadMapViewport, saveMapViewport } from "../../../components/gis/cad/cad-viewport";
+import { buildTopologyPopup } from "../../../components/gis/topology-popup";
 import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { useTranslation } from "@k2net/i18n";
-
-function buildMultiFeaturePopupElement(
-  rendered: maplibregl.MapGeoJSONFeature[]
-): HTMLDivElement {
-  const uniqueFeatures = rendered.filter((feat, idx, arr) => {
-    const p = feat.properties || {};
-    const key = `${String(p.node_type || p.cable_type || "ASSET")}:${String(p.code || feat.id || idx)}`;
-    return (
-      arr.findIndex((other, oIdx) => {
-        const op = other.properties || {};
-        return `${String(op.node_type || op.cable_type || "ASSET")}:${String(op.code || other.id || oIdx)}` === key;
-      }) === idx
-    );
-  });
-
-  const popupEl = document.createElement("div");
-  popupEl.className = "min-w-[190px] max-h-[260px] overflow-y-auto space-y-2 text-[11px] font-sans text-foreground pr-1";
-
-  uniqueFeatures.forEach((f, idx) => {
-    const props = f.properties || {};
-    const type = String(props.zone_type || props.node_type || props.cable_type || "Asset");
-    const code = String(props.code || f.id || "N/A");
-    const name = props.name ? String(props.name) : "";
-    const status = props.zone_type ? "ZONE" : String(props.status || "ACTIVE");
-    const areaSqm = props.area_sqm != null && props.area_sqm !== "" ? Number(props.area_sqm) : null;
-    const signalDb = props.signal_db != null && props.signal_db !== "" ? Number(props.signal_db) : null;
-
-    const card = document.createElement("div");
-    card.className = idx > 0 ? "space-y-1 border-t border-border pt-2" : "space-y-1";
-
-    const header = document.createElement("div");
-    header.className = "flex items-center justify-between gap-2";
-    const codeEl = document.createElement("div");
-    codeEl.className = "font-mono text-xs font-semibold text-foreground";
-    codeEl.textContent = code;
-    const typeBadge = document.createElement("span");
-    typeBadge.className = "font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground";
-    typeBadge.textContent = type;
-    header.appendChild(codeEl);
-    header.appendChild(typeBadge);
-    card.appendChild(header);
-
-    if (name) {
-      const nameEl = document.createElement("div");
-      nameEl.className = "text-[11px] font-medium text-muted-foreground truncate";
-      nameEl.textContent = name;
-      card.appendChild(nameEl);
-    }
-
-    const statusRow = document.createElement("div");
-    statusRow.className = "flex items-center justify-between gap-3 text-[10px]";
-    const stLabel = document.createElement("span");
-    stLabel.className = "text-muted-foreground";
-    stLabel.textContent = "Status";
-    const stVal = document.createElement("span");
-    stVal.className =
-      status.toUpperCase() === "ACTIVE" || status.toUpperCase() === "COVERED" || status.toUpperCase() === "LEAD"
-        ? "font-mono font-semibold text-primary"
-        : "font-mono font-semibold text-muted-foreground";
-    stVal.textContent = status;
-    statusRow.appendChild(stLabel);
-    statusRow.appendChild(stVal);
-    card.appendChild(statusRow);
-
-    if (areaSqm !== null && Number.isFinite(areaSqm)) {
-      const areaRow = document.createElement("div");
-      areaRow.className = "flex items-center justify-between gap-3 text-[10px]";
-      const aLabel = document.createElement("span");
-      aLabel.className = "text-muted-foreground";
-      aLabel.textContent = "Area";
-      const aVal = document.createElement("span");
-      aVal.className = "font-mono font-semibold text-foreground";
-      aVal.textContent = areaSqm >= 10000 ? `${(areaSqm / 10000).toFixed(2)} Ha` : `${Math.round(areaSqm).toLocaleString()} m²`;
-      areaRow.appendChild(aLabel);
-      areaRow.appendChild(aVal);
-      card.appendChild(areaRow);
-    }
-
-    if (signalDb !== null && Number.isFinite(signalDb)) {
-      const sigRow = document.createElement("div");
-      sigRow.className = "flex items-center justify-between gap-3 text-[10px]";
-      const sigLabel = document.createElement("span");
-      sigLabel.className = "text-muted-foreground";
-      sigLabel.textContent = "Signal";
-      const sigVal = document.createElement("span");
-      sigVal.className = "font-mono font-semibold text-foreground";
-      sigVal.textContent = `${signalDb.toFixed(2)} dBm`;
-      sigRow.appendChild(sigLabel);
-      sigRow.appendChild(sigVal);
-      card.appendChild(sigRow);
-    }
-
-    popupEl.appendChild(card);
-  });
-
-  return popupEl;
-}
 
 function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
   if (!map.getSource("martin-mvt")) {
@@ -158,9 +62,6 @@ function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
       paint: { "line-color": ["coalesce", ["get", "fill_color"], "#38bdf8"], "line-width": 2 },
     });
   }
-  if (!map.getLayer("ftth-annotations")) {
-    map.addLayer({ id: "ftth-annotations", type: "circle", source: "martin-mvt", "source-layer": "annotations", paint: { "circle-radius": 6, "circle-color": "#ec4899", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
-  }
   const layerSpecs = [
     FTTH_VECTOR_LAYERS.cables,
     FTTH_VECTOR_LAYERS.pole,
@@ -175,6 +76,16 @@ function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
   layerSpecs.forEach((spec) => {
     if (!map.getLayer(spec.id)) map.addLayer(spec);
   });
+  // Render Survey Annotations & Photo Pins on top of network assets so co-located pins stay visible
+  if (!map.getLayer("ftth-annotations")) {
+    map.addLayer({
+      id: "ftth-annotations",
+      type: "circle",
+      source: "martin-mvt",
+      "source-layer": "annotations",
+      paint: { "circle-radius": 6, "circle-color": MAP_COLORS.annotationPin, "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" },
+    });
+  }
 }
 
 export function TopologyPage() {
@@ -252,6 +163,7 @@ export function TopologyPage() {
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
 
     const interactiveLayers = [
+      "ftth-annotations",
       FTTH_VECTOR_LAYERS.pop.id,
       FTTH_VECTOR_LAYERS.olt.id,
       FTTH_VECTOR_LAYERS.odc.id,
@@ -285,9 +197,9 @@ export function TopologyPage() {
       if (!rendered || rendered.length === 0) return;
 
       if (popupRef.current) popupRef.current.remove();
-      const popupEl = buildMultiFeaturePopupElement(rendered);
+      const { element: popupEl, cleanup } = buildTopologyPopup(rendered);
 
-      popupRef.current = new maplibregl.Popup({
+      const popup = new maplibregl.Popup({
         closeButton: true,
         maxWidth: "280px",
         className: "k2-map-popup",
@@ -295,6 +207,8 @@ export function TopologyPage() {
         .setLngLat(e.lngLat)
         .setDOMContent(popupEl)
         .addTo(map);
+      popup.on("close", cleanup);
+      popupRef.current = popup;
     });
 
     map.on("moveend", () => {
@@ -514,7 +428,7 @@ export function TopologyPage() {
               {showZones ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
             </div>
             <div onClick={() => setShowAnnotations((v) => !v)} className="flex items-center justify-between p-1.5 rounded-lg hover:bg-muted/40 cursor-pointer">
-              <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-primary" /><span className="text-foreground font-medium">{t("gis.cad_layer_annotations")}</span></div>
+              <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: MAP_COLORS.annotationPin }} /><span className="text-foreground font-medium">{t("gis.cad_layer_annotations")}</span></div>
               {showAnnotations ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
             </div>
           </div>
