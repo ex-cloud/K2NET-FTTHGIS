@@ -279,6 +279,9 @@ const ProjectMembersPage = lazyWithRetry(() =>
 const GisDataImportPage = lazyWithRetry(() =>
   import("./pages/project/settings/GisDataImportPage").then((m) => ({ default: m.GisDataImportPage }))
 );
+const QgisSyncSettingsPage = lazyWithRetry(() =>
+  import("./pages/project/settings/QgisSyncSettingsPage").then((m) => ({ default: m.QgisSyncSettingsPage }))
+);
 const ProjectAuditLogsPage = lazyWithRetry(() =>
   import("./pages/project/ProjectAuditLogsPage").then((m) => ({ default: m.ProjectAuditLogsPage }))
 );
@@ -1361,6 +1364,18 @@ const projectImportRoute = createRoute({
   ),
 });
 
+const projectQgisSyncRoute = createRoute({
+  getParentRoute: () => projectAuthenticatedRoute,
+  path: "/settings/qgis-sync",
+  component: () => (
+    <ProjectSettingsPageWrapper>
+      <Lazy>
+        <QgisSyncSettingsPage />
+      </Lazy>
+    </ProjectSettingsPageWrapper>
+  ),
+});
+
 // Standalone Project Audit Trail
 const projectAuditLogsRoute = createRoute({
   getParentRoute: () => projectAuthenticatedRoute,
@@ -1518,6 +1533,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectMembersRoute,
   projectSettingsRolesRoute,
   projectImportRoute,
+  projectQgisSyncRoute,
   projectSettingsAuditRoute,
   projectSettingsFallbackRoute,
 ]);

@@ -218,6 +218,7 @@
   "project_general": "Pengaturan Proyek",
   "project_members": "Anggota Tim Proyek",
   "project_import": "Import Data GIS & KML",
+  "project_qgis_sync": "GIS & QGIS Sync",
   "all_projects": "Semua Proyek",
   "back_to_main_menu": "Kembali ke Menu Utama",
   "settings_domain": "Pengaturan Domain & Workspace",

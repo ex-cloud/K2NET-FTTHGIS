@@ -109,6 +109,8 @@
     "billing_type": "Tipe Penagihan",
     "price_idr": "Harga (IDR)",
     "minimum_tier": "Tier Lisensi Minimum",
+    "included_in_tiers": "Termasuk dalam Tier Paket (Gratis)",
+    "included_in_tiers_hint": "Tenant pada tier terpilih otomatis mendapatkan paket ini tanpa biaya add-on terpisah.",
     "quota_delta_olt": "Tambahan Kuota OLT",
     "quota_delta_odp": "Tambahan Kuota ODP",
     "is_published": "Terbitkan ke Marketplace",

@@ -53,6 +53,44 @@ const BILLING_TYPES: PackageBillingType[] = [
 
 const DEFAULT_TIERS = ["FREE", "STARTER", "PRO", "ENTERPRISE"];
 
+function IncludedTiersSelector({
+  tiers,
+  selected,
+  onToggle,
+  label,
+  hint,
+}: {
+  tiers: string[];
+  selected: string[];
+  onToggle: (tier: string) => void;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="block font-semibold text-foreground">{label}</label>
+      <div className="flex flex-wrap gap-1.5">
+        {tiers.map((tr) => {
+          const active = selected.includes(tr);
+          return (
+            <button
+              key={tr}
+              type="button"
+              onClick={() => onToggle(tr)}
+              className={`h-7 px-2.5 rounded-md border text-xs font-mono font-medium transition-colors ${
+                active ? "border-primary bg-primary/15 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted/40"
+              }`}
+            >
+              {tr}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-[11px] text-muted-foreground">{hint}</p>
+    </div>
+  );
+}
+
 export function EditPackageModal({
   open,
   onOpenChange,
@@ -80,6 +118,7 @@ export function EditPackageModal({
   const [billingType, setBillingType] = React.useState<PackageBillingType>("MONTHLY_RECURRING");
   const [priceIdr, setPriceIdr] = React.useState<number>(0);
   const [minimumTier, setMinimumTier] = React.useState<string>("FREE");
+  const [includedInTiers, setIncludedInTiers] = React.useState<string[]>([]);
   const [quotaDeltaOlt, setQuotaDeltaOlt] = React.useState<number>(0);
   const [quotaDeltaOdp, setQuotaDeltaOdp] = React.useState<number>(0);
   const [published, setPublished] = React.useState<boolean>(false);
@@ -96,6 +135,7 @@ export function EditPackageModal({
       setBillingType(packageToEdit.billingType);
       setPriceIdr(packageToEdit.priceIdr);
       setMinimumTier(packageToEdit.minimumTier || "FREE");
+      setIncludedInTiers(Array.isArray(packageToEdit.includedInTiers) ? packageToEdit.includedInTiers : []);
       setQuotaDeltaOlt(packageToEdit.quotaDeltaOlt || 0);
       setQuotaDeltaOdp(packageToEdit.quotaDeltaOdp || 0);
       setPublished(Boolean(packageToEdit.published));
@@ -109,6 +149,7 @@ export function EditPackageModal({
       setBillingType("MONTHLY_RECURRING");
       setPriceIdr(499500);
       setMinimumTier("FREE");
+      setIncludedInTiers([]);
       setQuotaDeltaOlt(0);
       setQuotaDeltaOdp(0);
       setPublished(false);
@@ -132,6 +173,7 @@ export function EditPackageModal({
           billingType,
           priceIdr: Number(priceIdr) || 0,
           minimumTier: minimumTier || undefined,
+          includedInTiers,
           quotaDeltaOlt: Number(quotaDeltaOlt) || 0,
           quotaDeltaOdp: Number(quotaDeltaOdp) || 0,
           published,
@@ -147,6 +189,7 @@ export function EditPackageModal({
           billingType,
           priceIdr: Number(priceIdr) || 0,
           minimumTier: minimumTier || undefined,
+          includedInTiers,
           quotaDeltaOlt: Number(quotaDeltaOlt) || 0,
           quotaDeltaOdp: Number(quotaDeltaOdp) || 0,
           published,
@@ -254,6 +297,7 @@ export function EditPackageModal({
             </div>
           </div>
 
+
           {/* Row 3: Price IDR & Minimum Tier (Dynamic from Database) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
@@ -287,6 +331,9 @@ export function EditPackageModal({
               </select>
             </div>
           </div>
+
+
+          <IncludedTiersSelector tiers={availableTiers} selected={includedInTiers} onToggle={(tr) => setIncludedInTiers((prev) => (prev.includes(tr) ? prev.filter((x) => x !== tr) : [...prev, tr]))} label={t("packages.fields.included_in_tiers")} hint={t("packages.fields.included_in_tiers_hint")} />
 
           {/* Row 4: Quota Boosters OLT & ODP */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-2.5 rounded-md bg-muted/20 border border-border/80">

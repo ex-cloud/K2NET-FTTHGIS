@@ -13,6 +13,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,10 +32,15 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PlatformPackageService {
 
+    private static final List<String> VALID_PLAN_TIERS = List.of("FREE", "STARTER", "PRO", "ENTERPRISE");
+
     private final PlatformPackageRepository packageRepository;
     private final TenantPackageSubscriptionRepository subscriptionRepository;
     private final PackageEligibilityService eligibilityService;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private StringRedisTemplate stringRedisTemplate;
 
     @Transactional(readOnly = true)
     public List<PackageResponseDto> getAllPackagesAdmin() {
@@ -108,6 +115,7 @@ public class PlatformPackageService {
                 .billingType(request.getBillingType() != null ? request.getBillingType() : PackageBillingType.RECURRING_MONTHLY)
                 .priceMonthly(request.getPriceMonthly())
                 .minPlanTier(request.getMinPlanTier() != null ? request.getMinPlanTier().toUpperCase() : "FREE")
+                .includedInTiers(writeJson(normalizeTiers(request.getIncludedInTiers())))
                 .prerequisiteCodes(prereqJson)
                 .conflictCodes(conflictJson)
                 .featureKey(request.getFeatureKey() != null ? request.getFeatureKey().trim() : null)
@@ -153,7 +161,17 @@ public class PlatformPackageService {
         pkg.setCategory(request.getCategory());
         if (request.getBillingType() != null) pkg.setBillingType(request.getBillingType());
         if (request.getPriceMonthly() != null) pkg.setPriceMonthly(request.getPriceMonthly());
-        if (request.getMinPlanTier() != null) pkg.setMinPlanTier(request.getMinPlanTier().toUpperCase());
+        boolean tierChanged = false;
+        if (request.getMinPlanTier() != null) {
+            String nextMin = request.getMinPlanTier().toUpperCase();
+            if (!nextMin.equals(pkg.getMinPlanTier())) tierChanged = true;
+            pkg.setMinPlanTier(nextMin);
+        }
+        if (request.getIncludedInTiers() != null) {
+            String nextInc = writeJson(normalizeTiers(request.getIncludedInTiers()));
+            if (!nextInc.equals(pkg.getIncludedInTiers())) tierChanged = true;
+            pkg.setIncludedInTiers(nextInc);
+        }
         if (request.getPrerequisiteCodes() != null) pkg.setPrerequisiteCodes(writeJson(request.getPrerequisiteCodes()));
         if (request.getConflictCodes() != null) pkg.setConflictCodes(writeJson(request.getConflictCodes()));
         if (request.getFeatureKey() != null) pkg.setFeatureKey(request.getFeatureKey().trim());
@@ -166,6 +184,9 @@ public class PlatformPackageService {
         if (request.getSortOrder() != null) pkg.setSortOrder(request.getSortOrder());
 
         PlatformPackage updated = packageRepository.save(pkg);
+        if (tierChanged) {
+            evictAllTenantPackageCaches();
+        }
         log.info("📦 PACKAGE UPDATED: Code '{}' [{}]", updated.getCode(), updated.getName());
         return mapToDto(updated);
     }
@@ -224,6 +245,7 @@ public class PlatformPackageService {
                 .billingType(pkg.getBillingType())
                 .priceMonthly(pkg.getPriceMonthly())
                 .minPlanTier(pkg.getMinPlanTier())
+                .includedInTiers(eligibilityService.parseJsonStringList(pkg.getIncludedInTiers()))
                 .prerequisiteCodes(eligibilityService.parseJsonStringList(pkg.getPrerequisiteCodes()))
                 .conflictCodes(eligibilityService.parseJsonStringList(pkg.getConflictCodes()))
                 .featureKey(pkg.getFeatureKey())
@@ -237,6 +259,30 @@ public class PlatformPackageService {
                 .createdAt(pkg.getCreatedAt())
                 .updatedAt(pkg.getUpdatedAt())
                 .build();
+    }
+
+    private List<String> normalizeTiers(List<String> raw) {
+        if (raw == null || raw.isEmpty()) return List.of();
+        Set<String> cleaned = new LinkedHashSet<>();
+        for (String item : raw) {
+            if (item == null) continue;
+            String upper = item.trim().toUpperCase(Locale.ROOT);
+            if (VALID_PLAN_TIERS.contains(upper)) cleaned.add(upper);
+        }
+        return VALID_PLAN_TIERS.stream().filter(cleaned::contains).toList();
+    }
+
+    private void evictAllTenantPackageCaches() {
+        if (stringRedisTemplate == null) return;
+        try {
+            Set<String> keys = stringRedisTemplate.keys("tenant:packages:*");
+            if (keys != null && !keys.isEmpty()) {
+                stringRedisTemplate.delete(keys);
+                log.info("🧹 Evicted {} cached tenant package/feature keys after tier update.", keys.size());
+            }
+        } catch (Exception e) {
+            log.warn("Gagal evict cache global tenant packages: {}", e.getMessage());
+        }
     }
 
     private String writeJson(List<String> list) {

@@ -51,6 +51,37 @@ public class CadExportService {
 
     public record ExportPayload(byte[] bytes, String contentType, String filename) {}
 
+    public static List<String> layerOrder() {
+        return LAYER_ORDER;
+    }
+
+    public Project resolveAuthorizedProject(UUID orgId, UUID projectId) {
+        Project project = projectRepository.findById(projectId)
+                .filter(p -> p.getOrganization() != null && orgId.equals(p.getOrganization().getId()))
+                .orElseThrow(() -> new EntityNotFoundException("Project not found: " + projectId));
+        if (spatialSecurityEvaluator != null
+                && !spatialSecurityEvaluator.isCurrentUserPlatformAdmin()
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Missing project permission: network.view");
+        }
+        return project;
+    }
+
+    public Map<String, List<ExportFeature>> collectProjectBuckets(
+            UUID orgId, UUID projectId, String draftJson, boolean includeLive, boolean includeDraft) {
+        Map<String, List<ExportFeature>> buckets = new LinkedHashMap<>();
+        for (String layer : LAYER_ORDER) {
+            buckets.put(layer, new ArrayList<>());
+        }
+        if (includeLive && jdbcTemplate != null) {
+            loadLiveLayers(orgId, projectId, buckets);
+        }
+        if (includeDraft && StringUtils.hasText(draftJson)) {
+            loadDraftFeatures(draftJson, buckets);
+        }
+        return buckets;
+    }
+
     public ExportPayload exportProject(UUID projectId, UUID workspaceId, String format, boolean includeLive, boolean includeDraft) {
         UUID orgId = OrganizationContext.getOrganizationId();
         if (orgId == null) {

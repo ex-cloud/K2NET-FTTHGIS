@@ -33,6 +33,8 @@ public class UpdatePackageRequest {
 
     private String minPlanTier;
 
+    private List<String> includedInTiers;
+
     private List<String> prerequisiteCodes;
 
     private List<String> conflictCodes;

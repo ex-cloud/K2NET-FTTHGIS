@@ -25,6 +25,7 @@ public class PackageResponseDto {
     private PackageBillingType billingType;
     private BigDecimal priceMonthly;
     private String minPlanTier;
+    private List<String> includedInTiers;
     private List<String> prerequisiteCodes;
     private List<String> conflictCodes;
     private String featureKey;

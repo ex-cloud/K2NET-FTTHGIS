@@ -250,6 +250,13 @@ public class CadWorkspaceService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Workspace is locked (" + ws.getStatus() + "). Clone as a new revision or unlock via Sudo Mode first.");
         }
+        if (req.getExpectedUpdatedAt() != null && ws.getUpdatedAt() != null
+                && ws.getUpdatedAt().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+                        .isAfter(req.getExpectedUpdatedAt().truncatedTo(java.time.temporal.ChronoUnit.MILLIS))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Draft conflict: server draft was updated at " + ws.getUpdatedAt()
+                            + ". Please pull the latest draft before pushing.");
+        }
         ws.setDraftJson(StringUtils.hasText(req.getDraftJson()) ? req.getDraftJson() : "[]");
         ws.setPlannedNodesCount(req.getPlannedNodesCount() != null ? Math.max(0, req.getPlannedNodesCount()) : 0);
         ws.setPlannedCablesCount(req.getPlannedCablesCount() != null ? Math.max(0, req.getPlannedCablesCount()) : 0);

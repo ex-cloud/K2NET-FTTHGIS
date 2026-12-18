@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -156,6 +157,8 @@ public class CadCommitRequestDto {
         private Integer plannedCablesCount;
         private BigDecimal plannedLengthMeters;
         private BigDecimal estimatedBoqIdr;
+        /** Optional optimistic lock timestamp (from last pull/fetch); returns 409 if server draft is newer. */
+        private LocalDateTime expectedUpdatedAt;
     }
 
     @Data

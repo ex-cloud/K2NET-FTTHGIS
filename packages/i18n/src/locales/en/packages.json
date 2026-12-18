@@ -109,6 +109,8 @@
     "billing_type": "Billing Type",
     "price_idr": "Price (IDR)",
     "minimum_tier": "Minimum License Tier",
+    "included_in_tiers": "Included in Plan Tiers (Free Bundle)",
+    "included_in_tiers_hint": "Tenants on selected tiers automatically receive this package without separate add-on billing.",
     "quota_delta_olt": "Extra OLT Quota Delta",
     "quota_delta_odp": "Extra ODP Quota Delta",
     "is_published": "Published to Marketplace",

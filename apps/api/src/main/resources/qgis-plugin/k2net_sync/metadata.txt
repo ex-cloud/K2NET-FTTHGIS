@@ -1,0 +1,13 @@
+[general]
+name=K2NET Sync
+qgisMinimumVersion=3.28
+description=Two-way FTTH GIS sync with K2NET Studio Pro (Pull live & draft layers with QML styles, Push edits safely to K2NET CAD Draft with optimistic locking).
+version=1.0.0
+author=K2NET FTTH GIS
+email=support@kdua.net
+about=Connects QGIS Desktop to your K2NET FTTH GIS tenant via X-API-Key or Personal Access Token (zero direct PostgreSQL access). All edits pushed from QGIS land in CAD Workspace Draft staging for review and atomic Commit in Web Studio Pro.
+category=Web
+homepage=https://kdua.net
+tags=ftth,gis,k2net,sync,fiber,ogc
+experimental=False
+deprecated=False

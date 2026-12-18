@@ -42,6 +42,7 @@ bootlog.txt
 startup_debug.log
 logs/
 *.txt
+!**/src/main/resources/qgis-plugin/**/*.txt
 *.sql
 !**/src/main/resources/db/migration/*.sql
 

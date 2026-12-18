@@ -38,6 +38,8 @@ public class CreatePackageRequest {
     @Builder.Default
     private String minPlanTier = "FREE"; // FREE, STARTER, PRO, ENTERPRISE
 
+    private List<String> includedInTiers;
+
     private List<String> prerequisiteCodes;
 
     private List<String> conflictCodes;

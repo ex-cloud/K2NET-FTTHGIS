@@ -39,6 +39,7 @@ export interface PlatformPackageItem {
   billingType: PackageBillingType;
   priceIdr: number;
   minimumTier?: string;
+  includedInTiers?: string[];
   quotaDeltaOlt?: number;
   quotaDeltaOdp?: number;
   published: boolean;
@@ -89,6 +90,7 @@ export interface CreatePackagePayload {
   billingType: PackageBillingType;
   priceIdr: number;
   minimumTier?: string;
+  includedInTiers?: string[];
   quotaDeltaOlt?: number;
   quotaDeltaOdp?: number;
   published?: boolean;
@@ -103,6 +105,7 @@ export interface UpdatePackagePayload {
   billingType?: PackageBillingType;
   priceIdr?: number;
   minimumTier?: string;
+  includedInTiers?: string[];
   quotaDeltaOlt?: number;
   quotaDeltaOdp?: number;
   published?: boolean;
@@ -177,6 +180,7 @@ function mapToPlatformPackageItem(item: Record<string, unknown>): PlatformPackag
     billingType,
     priceIdr: Number(item.priceIdr ?? item.priceMonthly ?? 0),
     minimumTier: String(item.minimumTier || item.minPlanTier || "FREE"),
+    includedInTiers: Array.isArray(item.includedInTiers) ? (item.includedInTiers as string[]) : [],
     quotaDeltaOlt: olt,
     quotaDeltaOdp: odp,
     published: Boolean(item.published ?? item.isPublished ?? true),
@@ -334,6 +338,7 @@ export function useCreatePackage() {
           payload.billingType === "MONTHLY_RECURRING" ? "RECURRING_MONTHLY" : payload.billingType,
         priceMonthly: payload.priceIdr,
         minPlanTier: payload.minimumTier || "FREE",
+        includedInTiers: payload.includedInTiers || [],
         quotaDeltaJson: Object.keys(quotaDelta).length > 0 ? JSON.stringify(quotaDelta) : null,
         metadataJson: Object.keys(metadata).length > 0 ? JSON.stringify(metadata) : null,
         isPublished: payload.published ?? true,
@@ -389,6 +394,7 @@ export function useUpdatePackage() {
       }
       if (payload.priceIdr !== undefined) backendPayload.priceMonthly = payload.priceIdr;
       if (payload.minimumTier !== undefined) backendPayload.minPlanTier = payload.minimumTier;
+      if (payload.includedInTiers !== undefined) backendPayload.includedInTiers = payload.includedInTiers;
       if (Object.keys(quotaDelta).length > 0) backendPayload.quotaDeltaJson = JSON.stringify(quotaDelta);
       if (Object.keys(metadata).length > 0) backendPayload.metadataJson = JSON.stringify(metadata);
       if (payload.published !== undefined) backendPayload.isPublished = payload.published;

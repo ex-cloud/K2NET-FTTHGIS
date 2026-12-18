@@ -163,6 +163,26 @@ services:
 
       # --- 3. SSE & Real-Time Streams (JWT Required + EventSource Query Token Allowed) ---
       # Browser EventSource CANNOT pass custom HTTP headers. It requires ?access_token= query parameter.
+      # Dedicated API-key / PAT MVT route sits above backend-stream-routes so QGIS Desktop can stream
+      # vector tiles with X-API-Key or opaque Bearer k2net_pat_/k2_live_ without failing Kong JWT check.
+      - name: backend-api-key-mvt-route
+        paths:
+          - "~/api/v1/network/mvt(/|$)"
+        headers:
+          X-API-Key:
+            - "~*^.+$"
+        regex_priority: 125
+        strip_path: false
+
+      - name: backend-bearer-token-mvt-route
+        paths:
+          - "~/api/v1/network/mvt(/|$)"
+        headers:
+          Authorization:
+            - "~*^bearer\\s+(k2net_pat_|k2_live_|k2_test_|k2_tok_).+"
+        regex_priority: 125
+        strip_path: false
+
       - name: backend-stream-routes
         paths:
           - "~/api/v1/network/notifications(/|$)"
