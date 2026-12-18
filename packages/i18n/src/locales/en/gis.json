@@ -379,5 +379,8 @@
   "cad_export_pdf_paper": "Paper Size",
   "cad_export_btn_pdf": "Generate PDF Sheet",
   "cad_export_pdf_done": "PDF Map Sheet generated.",
-  "cad_export_pdf_fallback": "PDF generated (map canvas preview skipped due to tile CORS)."
+  "cad_export_pdf_fallback": "PDF generated (map canvas preview skipped due to tile CORS).",
+  "cad_inspector_building_type": "Building Type",
+  "cad_inspector_address": "Street Address (Optional)",
+  "cad_inspector_address_placeholder": "Auto-filled with coordinates if blank"
 }

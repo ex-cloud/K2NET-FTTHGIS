@@ -488,6 +488,7 @@ export function CanvasBuilderPage() {
               onGeneratePoles={handleGeneratePoles}
               onReverseCable={waveB.handleReverseCable}
               onOffsetCable={waveB.handleOffsetCable}
+              onAutoDrop={() => void waveB.handleAutoDrop()}
               opticalBudget={opticalBudget} totalMeters={metrics.totalMeters} totalCost={metrics.totalCost}
             />
           )}

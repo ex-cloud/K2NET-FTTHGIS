@@ -379,5 +379,8 @@
   "cad_export_pdf_paper": "Ukuran Kertas",
   "cad_export_btn_pdf": "Buat Lembar PDF",
   "cad_export_pdf_done": "Lembar peta PDF berhasil dibuat.",
-  "cad_export_pdf_fallback": "PDF berhasil dibuat (pratinjau peta dilewati karena CORS tile)."
+  "cad_export_pdf_fallback": "PDF berhasil dibuat (pratinjau peta dilewati karena CORS tile).",
+  "cad_inspector_building_type": "Tipe Bangunan",
+  "cad_inspector_address": "Alamat Jalan (Opsional)",
+  "cad_inspector_address_placeholder": "Otomatis diisi koordinat jika kosong"
 }

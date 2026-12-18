@@ -18,12 +18,13 @@ import {
   Milestone,
   Scan,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import { formatAreaLabel, getItemAnchorCoord, isPointInPolygon } from "./cad-geometry";
 import { CadAnnotationInspector } from "./CadAnnotationInspector";
+import { NodeInspectorFields } from "./CadNodeInspectorFields";
 import {
-  expectedParentAssetType,
   isCadDraftNode,
   isValidLogicalParent,
   type CadDraftCable,
@@ -35,7 +36,6 @@ import {
 } from "./cad-types";
 
 const FIBER_CORE_OPTIONS = [2, 4, 6, 12, 24, 48, 96, 144] as const;
-const ODP_PORT_OPTIONS = [8, 16, 24, 32] as const;
 const POLE_OWNERSHIP_OPTIONS = ["OWN", "PLN_RENT", "TELKOM_RENT", "JOINT_POLE"] as const;
 const ZONE_TYPE_OPTIONS: CadZoneType[] = [
   "CLUSTER_BOUNDARY",
@@ -68,11 +68,13 @@ function ZoneInspectorFields({
   items,
   onUpdateItem,
   onSelectInsideZone,
+  onAutoDrop,
 }: {
   zone: CadDraftZone;
   items: CadDraftItem[];
   onUpdateItem: (id: string, patch: Partial<CadDraftItem>) => void;
   onSelectInsideZone: (zone: CadDraftZone) => void;
+  onAutoDrop?: () => void;
 }) {
   const { t } = useTranslation();
   const homepassCount = React.useMemo(
@@ -146,6 +148,12 @@ function ZoneInspectorFields({
         <Scan className="size-3" />
         {t("gis.cad_zone_select_inside")}
       </Button>
+      {homepassCount > 0 && onAutoDrop && (
+        <Button type="button" size="xs" variant="outline" onClick={onAutoDrop} className="w-full h-6 px-2 text-[11px] font-medium gap-1">
+          <Wand2 className="size-3" />
+          {t("gis.cad_bulk_autodrop")} ({homepassCount})
+        </Button>
+      )}
     </div>
   );
 }
@@ -260,84 +268,6 @@ function CableInspectorFields({
   );
 }
 
-function NodeInspectorFields({
-  node,
-  candidateParents,
-  onUpdateItem,
-}: {
-  node: CadDraftNode;
-  candidateParents: CadDraftNode[];
-  onUpdateItem: (id: string, patch: Partial<CadDraftItem>) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {(node.kind === "odp" || node.kind === "odc") && (
-        <div className="space-y-1">
-          <Label className="text-[11px]">{t("gis.cad_inspector_ports")}</Label>
-          <Select
-            value={String(node.kind === "odp" ? node.totalPort ?? 16 : node.capacity ?? 48)}
-            onValueChange={(v) => {
-              const n = Number.parseInt(v, 10);
-              onUpdateItem(node.id, node.kind === "odp" ? { totalPort: n } : { capacity: n });
-            }}
-          >
-            <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {(node.kind === "odp" ? ODP_PORT_OPTIONS : [24, 48, 96, 144, 288]).map((p) => (
-                <SelectItem key={p} value={String(p)} className="text-xs font-mono">{p} Ports</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {node.kind === "pole" && (
-        <div className="space-y-1">
-          <Label className="text-[11px]">{t("gis.cad_inspector_ownership")}</Label>
-          <Select
-            value={node.ownershipType || "OWN"}
-            onValueChange={(v) => onUpdateItem(node.id, { ownershipType: v as CadDraftNode["ownershipType"] })}
-          >
-            <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {POLE_OWNERSHIP_OPTIONS.map((ow) => <SelectItem key={ow} value={ow} className="text-xs font-mono">{ow}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {expectedParentAssetType(node.kind) && (candidateParents.length > 0 || Boolean(node.parentRefId)) && (
-        <div className="space-y-1">
-          <Label className="text-[11px]">{t("gis.cad_inspector_parent")}</Label>
-          <Select
-            value={node.parentRefId || "NONE"}
-            onValueChange={(v) => {
-              if (v === "NONE") {
-                onUpdateItem(node.id, { parentRefId: undefined, parentRefCode: undefined });
-              } else {
-                const p = candidateParents.find((x) => x.id === v);
-                if (p) onUpdateItem(node.id, { parentRefId: v, parentRefCode: p.code });
-              }
-            }}
-          >
-            <SelectTrigger className="h-7 text-xs font-mono"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="NONE" className="text-xs">—</SelectItem>
-              {node.parentRefId && !candidateParents.some((p) => p.id === node.parentRefId) && (
-                <SelectItem value={node.parentRefId} className="text-xs font-mono">
-                  {node.parentRefCode || node.parentRefId.slice(0, 8)} (LIVE)
-                </SelectItem>
-              )}
-              {candidateParents.map((p) => (
-                <SelectItem key={p.id} value={p.id} className="text-xs font-mono">{p.code} ({p.kind.toUpperCase()})</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-    </>
-  );
-}
-
 export function CadDraftInspector({
   projectId,
   items,
@@ -352,6 +282,7 @@ export function CadDraftInspector({
   onGeneratePoles,
   onReverseCable,
   onOffsetCable,
+  onAutoDrop,
   opticalBudget,
   totalMeters,
   totalCost,
@@ -369,6 +300,7 @@ export function CadDraftInspector({
   onGeneratePoles?: (cable: CadDraftCable, spacingM: number, ownership: CadDraftNode["ownershipType"]) => void;
   onReverseCable?: (cableId: string) => void;
   onOffsetCable?: (cableId: string, meters: number) => void;
+  onAutoDrop?: () => void;
   opticalBudget: OpticalBudgetSummary;
   totalMeters: number;
   totalCost: number;
@@ -492,6 +424,7 @@ export function CadDraftInspector({
                     items={items}
                     onUpdateItem={onUpdateItem}
                     onSelectInsideZone={onSelectInsideZone}
+                    onAutoDrop={onAutoDrop}
                   />
                 )}
                 {selected.kind === "annotation" && (
@@ -519,6 +452,7 @@ export function CadDraftInspector({
                     node={selected}
                     candidateParents={candidateParents}
                     onUpdateItem={onUpdateItem}
+                    onAutoDrop={onAutoDrop}
                   />
                 )}
               </>

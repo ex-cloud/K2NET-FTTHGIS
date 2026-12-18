@@ -66,7 +66,7 @@ export function buildCommitRequestPayload(items: CadDraftItem[]) {
       capacity: n.capacity ?? null, totalPort: n.totalPort ?? null,
       ownershipType: n.ownershipType || null, heightMeters: n.heightMeters ?? null,
       closureType: n.closureType || null, coreCapacity: n.coreCapacity ?? null,
-      buildingType: n.buildingType || null, notes: n.notes || null,
+      buildingType: n.buildingType || null, address: n.address || null, notes: n.notes || null,
     }));
   const cables = items
     .filter((i): i is CadDraftCable => i.kind === "cable")

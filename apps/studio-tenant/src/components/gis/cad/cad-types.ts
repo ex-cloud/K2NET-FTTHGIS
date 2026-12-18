@@ -87,6 +87,7 @@ export interface CadDraftNode {
   closureType?: "DOME" | "INLINE";
   coreCapacity?: number;
   buildingType?: "RESIDENTIAL" | "COMMERCIAL" | "RUKO" | "APARTMENT";
+  address?: string;
   notes?: string;
 }
 
