@@ -15,7 +15,11 @@ public class MaterialPrice {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false, unique = true)
+    /** NULL represents the shared global platform baseline catalog; non-NULL is a tenant-specific override. */
+    @Column(name = "organization_id")
+    private UUID organizationId;
+
+    @Column(nullable = false)
     private String materialName; // e.g., "Kabel Feeder 24 Core", "ODP 8 Port"
 
     @Column(nullable = false)

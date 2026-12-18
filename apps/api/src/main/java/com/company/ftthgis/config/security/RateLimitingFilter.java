@@ -89,6 +89,9 @@ public class RateLimitingFilter implements Filter {
         if (isAuthEndpoint(uri)) {
             allowed = rateLimitingConfig.tryConsumeAuthToken(clientId);
             limit = 20;
+        } else if (uri.startsWith("/api/v1/network/mvt/")) {
+            allowed = rateLimitingConfig.tryConsumeMapTileToken(clientId);
+            limit = rateLimitingConfig.getMapTileRequestsPerMinute();
         } else if (isAdminEndpoint(uri)) {
             allowed = rateLimitingConfig.tryConsumeAdminToken(clientId);
             limit = 300;

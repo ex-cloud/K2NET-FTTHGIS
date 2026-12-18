@@ -50,7 +50,7 @@ class K2NetSyncDockWidget(QDockWidget):
         form.addRow("API Key / PAT:", self.key_input)
         root.addLayout(form)
 
-        self.connect_btn = QPushButton("Connect & Load Projects")
+        self.connect_btn = QPushButton("Connect && Load Projects")
         self.connect_btn.clicked.connect(self.on_connect)
         root.addWidget(self.connect_btn)
 
@@ -71,7 +71,7 @@ class K2NetSyncDockWidget(QDockWidget):
         btn_row.addWidget(self.push_btn)
         root.addLayout(btn_row)
 
-        self.open_web_btn = QPushButton("Open in Web Studio Pro (Review & Commit)")
+        self.open_web_btn = QPushButton("Open in Web Studio Pro (Review && Commit)")
         self.open_web_btn.clicked.connect(self.on_open_web)
         root.addWidget(self.open_web_btn)
 

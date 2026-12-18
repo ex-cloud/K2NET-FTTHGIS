@@ -1,5 +1,6 @@
 package com.company.ftthgis.domain.analytics.service;
 
+import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.analytics.entity.MaterialPrice;
 import com.company.ftthgis.domain.analytics.repository.MaterialPriceRepository;
 import com.company.ftthgis.domain.network.repository.FiberCableRepository;
@@ -29,7 +30,29 @@ public class BOQService {
     private com.company.ftthgis.domain.network.repository.JointClosureRepository closureRepository;
 
     public List<MaterialPrice> getAllMaterialPrices() {
-        return priceRepository.findAll();
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId == null) {
+            return priceRepository.findByOrganizationIdIsNull();
+        }
+        Map<String, MaterialPrice> merged = new LinkedHashMap<>();
+        for (MaterialPrice mp : priceRepository.findByOrganizationIdOrOrganizationIdIsNull(orgId)) {
+            MaterialPrice existing = merged.get(mp.getMaterialName());
+            if (existing == null || mp.getOrganizationId() != null) {
+                merged.put(mp.getMaterialName(), mp);
+            }
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    private Optional<MaterialPrice> resolveMaterialPrice(String materialName) {
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId != null) {
+            Optional<MaterialPrice> override = priceRepository.findByOrganizationIdAndMaterialName(orgId, materialName);
+            if (override.isPresent()) {
+                return override;
+            }
+        }
+        return priceRepository.findByOrganizationIdIsNullAndMaterialName(materialName);
     }
 
     public Map<String, Object> generateProjectBOQ(UUID projectId) {
@@ -64,7 +87,7 @@ public class BOQService {
         double grandTotal = 0.0;
 
         // Cable Item
-        MaterialPrice cablePrice = priceRepository.findByMaterialName("Fiber Cable Standard")
+        MaterialPrice cablePrice = resolveMaterialPrice("Fiber Cable Standard")
                 .orElse(MaterialPrice.builder().price(15000.0).unit("METER").build()); // Fallback
         
         double cableTotal = totalLength * cablePrice.getPrice();
@@ -75,7 +98,7 @@ public class BOQService {
         for (Map.Entry<String, Long> entry : nodeCounts.entrySet()) {
             if (entry.getValue() == 0) continue;
             
-            MaterialPrice price = priceRepository.findByMaterialName(entry.getKey() + " Standard")
+            MaterialPrice price = resolveMaterialPrice(entry.getKey() + " Standard")
                     .orElse(MaterialPrice.builder().price(500000.0).unit("UNIT").build());
             
             double itemTotal = entry.getValue() * price.getPrice();

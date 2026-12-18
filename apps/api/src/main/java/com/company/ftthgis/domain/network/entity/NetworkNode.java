@@ -38,7 +38,7 @@ public abstract class NetworkNode extends BaseEntity {
     @Column(name = "deleted_by")
     private String deletedBy;
 
-    @Column(unique = true)
+    @Column
     private Long osmid;
 
     @Column(nullable = false)

@@ -35,6 +35,9 @@ public class RateLimitingConfiguration {
     @Value("${app.rate-limiting.api.requests-per-minute:600}")
     private int apiRequestsPerMinute;
 
+    @Value("${app.rate-limiting.map-tiles.requests-per-minute:1800}")
+    private int mapTileRequestsPerMinute;
+
     @Value("${app.rate-limiting.enabled:true}")
     private boolean rateLimitingEnabled;
 
@@ -98,6 +101,22 @@ public class RateLimitingConfiguration {
     }
 
     /**
+     * Get or create a higher-capacity rate limit bucket for MVT vector tile bursts (QGIS / MapLibre pan & zoom).
+     */
+    public Bucket getMapTileBucket(String key) {
+        String cacheKey = "mvt:" + key;
+        int capacity = Math.max(mapTileRequestsPerMinute, 600);
+        return cache.computeIfAbsent(cacheKey, k -> {
+            Bandwidth minuteLimit = Bandwidth.classic(capacity, Refill.greedy(capacity, Duration.ofMinutes(1)));
+            return Bucket.builder().addLimit(minuteLimit).build();
+        });
+    }
+
+    public int getMapTileRequestsPerMinute() {
+        return Math.max(mapTileRequestsPerMinute, 600);
+    }
+
+    /**
      * Check if token can be consumed from auth bucket (login, password reset, etc.)
      */
     public boolean tryConsumeAuthToken(String key) {
@@ -135,6 +154,17 @@ public class RateLimitingConfiguration {
         boolean consumed = getApiBucket(key).tryConsume(1);
         if (!consumed) {
             log.warn("⛔ API rate limit exceeded for key: {}", key);
+        }
+        return consumed;
+    }
+
+    public boolean tryConsumeMapTileToken(String key) {
+        if (!rateLimitingEnabled) {
+            return true;
+        }
+        boolean consumed = getMapTileBucket(key).tryConsume(1);
+        if (!consumed) {
+            log.warn("⛔ Map tile rate limit exceeded for key: {}", key);
         }
         return consumed;
     }

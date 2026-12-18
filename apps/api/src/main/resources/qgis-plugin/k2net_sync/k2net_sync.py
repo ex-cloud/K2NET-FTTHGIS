@@ -34,4 +34,7 @@ class K2NetSyncPlugin:
             self.dock = K2NetSyncDockWidget(self.iface, self.iface.mainWindow())
             dock_area = getattr(Qt, "DockWidgetArea", Qt).RightDockWidgetArea
             self.iface.addDockWidget(dock_area, self.dock)
+            self.dock.show()
+            self.dock.raise_()
+            return
         self.dock.setVisible(not self.dock.isVisible())
