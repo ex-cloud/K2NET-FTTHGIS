@@ -23,17 +23,50 @@ function getDirectChildText(parent: Element, tagName: string): string {
   return "";
 }
 
-function resolveFolderType(folderName: string, code: string): "ODC" | "ODP" {
-  const upperFolder = folderName.toUpperCase();
-  const upperCode = code.toUpperCase();
-  if (
-    upperFolder.includes("ODC") ||
-    upperFolder.includes("CLOSURE") ||
-    upperCode.startsWith("ODC-")
-  ) {
-    return "ODC";
+function resolveFolderType(folderName: string, code: string, styleUrl = "", preserveAll = false): string {
+  const hay = `${folderName} ${code} ${styleUrl}`.toUpperCase();
+  if (hay.includes("ODC")) return "ODC";
+  if (hay.includes("CLOSURE") || /\b(JC|JB)\b/.test(hay) || hay.includes("_JB")) return "CLOSURE";
+  if (hay.includes("POP")) return "POP";
+  if (hay.includes("ODP") || hay.includes("FAT")) return "ODP";
+  if (hay.includes("HOMEPASS") || /\bHP\b/.test(hay)) return "HOMEPASS";
+  if (hay.includes("TIANG") || hay.includes("POLE") || hay.includes("_EP") || hay.includes("_NP")) return preserveAll ? "POLE" : "ODP";
+  return preserveAll ? "" : "ODP";
+}
+
+function readKmlExtendedData(pm: Element): Record<string, string> {
+  const out: Record<string, string> = {};
+  const dataEls = Array.from(pm.getElementsByTagName("Data"));
+  for (const el of dataEls) {
+    const key = el.getAttribute("name")?.trim();
+    const val = getDirectChildText(el, "value");
+    if (key && val) out[key] = val;
   }
-  return "ODP";
+  const simpleEls = Array.from(pm.getElementsByTagName("SimpleData"));
+  for (const el of simpleEls) {
+    const key = el.getAttribute("name")?.trim();
+    const val = (el.textContent || "").trim();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
+function extractKmlGeometries(pm: Element): Array<{ type: "Point" | "LineString" | "Polygon"; coordinates: unknown }> {
+  const geoms: Array<{ type: "Point" | "LineString" | "Polygon"; coordinates: unknown }> = [];
+  for (const pt of Array.from(pm.getElementsByTagName("Point"))) {
+    const c = parseKmlCoordinates(pt.getElementsByTagName("coordinates")[0]?.textContent || "");
+    if (c.length > 0) geoms.push({ type: "Point", coordinates: c[0] });
+  }
+  for (const ls of Array.from(pm.getElementsByTagName("LineString"))) {
+    const c = parseKmlCoordinates(ls.getElementsByTagName("coordinates")[0]?.textContent || "");
+    if (c.length >= 2) geoms.push({ type: "LineString", coordinates: c });
+  }
+  for (const poly of Array.from(pm.getElementsByTagName("Polygon"))) {
+    const ringEl = poly.getElementsByTagName("outerBoundaryIs")[0] || poly;
+    const c = parseKmlCoordinates(ringEl.getElementsByTagName("coordinates")[0]?.textContent || "");
+    if (c.length >= 3) geoms.push({ type: "Polygon", coordinates: [c] });
+  }
+  return geoms;
 }
 
 function findEnclosingFolderName(el: Element): string {
@@ -49,14 +82,18 @@ function findEnclosingFolderName(el: Element): string {
 }
 
 /**
- * Converts KML Placemarks (Point & LineString) with folder-aware ODC/ODP/CABLE detection
- * into a GeoJSON FeatureCollection File using browser DOMParser (safe XML, zero innerHTML).
+ * Converts KML Placemarks (Point, LineString, Polygon, MultiGeometry) with ExtendedData/SimpleData
+ * and folder-aware detection into a GeoJSON FeatureCollection File using browser DOMParser (safe XML, zero innerHTML).
  */
-export async function prepareGeoJsonUploadFile(file: File): Promise<File> {
+export async function prepareGeoJsonUploadFile(
+  file: File,
+  options?: { preserveAllTypes?: boolean }
+): Promise<File> {
   if (!file.name.toLowerCase().endsWith(".kml")) {
     return file;
   }
 
+  const preserveAll = Boolean(options?.preserveAllTypes);
   const rawText = await file.text();
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(rawText, "application/xml");
@@ -68,41 +105,34 @@ export async function prepareGeoJsonUploadFile(file: File): Promise<File> {
   const features: Array<Record<string, unknown>> = [];
 
   placemarks.forEach((pm, index) => {
-    const code = getDirectChildText(pm, "name") || `KML-NODE-${index + 1}`;
+    const ext = readKmlExtendedData(pm);
+    const rawName = getDirectChildText(pm, "name") || ext.code || ext.name || "";
+    const code = rawName || (preserveAll ? "" : `KML-NODE-${index + 1}`);
     const description = getDirectChildText(pm, "description");
     const folder = findEnclosingFolderName(pm);
+    const styleUrl = getDirectChildText(pm, "styleUrl");
+    const geoms = extractKmlGeometries(pm);
 
-    const pointEl = pm.getElementsByTagName("Point")[0];
-    if (pointEl) {
-      const coordsEl = pointEl.getElementsByTagName("coordinates")[0];
-      const coords = coordsEl?.textContent ? parseKmlCoordinates(coordsEl.textContent) : [];
-      if (coords.length > 0) {
-        features.push({
-          type: "Feature",
-          geometry: { type: "Point", coordinates: coords[0] },
-          properties: {
-            code,
-            name: code,
-            description,
-            folder,
-            type: resolveFolderType(folder, code),
-          },
-        });
-      }
-      return;
-    }
-
-    const lineEl = pm.getElementsByTagName("LineString")[0];
-    if (lineEl) {
-      const coordsEl = lineEl.getElementsByTagName("coordinates")[0];
-      const coords = coordsEl?.textContent ? parseKmlCoordinates(coordsEl.textContent) : [];
-      if (coords.length >= 2) {
-        features.push({
-          type: "Feature",
-          geometry: { type: "LineString", coordinates: coords },
-          properties: { code, name: code, description, folder, type: "CABLE" },
-        });
-      }
+    for (const geom of geoms) {
+      const detectedType =
+        geom.type === "LineString"
+          ? "CABLE"
+          : geom.type === "Polygon"
+            ? "ZONE"
+            : ext.type || ext.layer || resolveFolderType(folder, code, styleUrl, preserveAll);
+      features.push({
+        type: "Feature",
+        geometry: geom,
+        properties: {
+          ...ext,
+          code,
+          name: code || ext.name || "",
+          description,
+          folder,
+          styleUrl,
+          ...(detectedType ? { type: detectedType } : {}),
+        },
+      });
     }
   });
 

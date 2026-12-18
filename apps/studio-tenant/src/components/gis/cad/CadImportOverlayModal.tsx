@@ -15,7 +15,7 @@ import {
 import { FileUp, Layers, Loader2, Trash2, Upload } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import { toast } from "sonner";
-import { parseSpatialFileToGeoJson } from "./cad-import-parser";
+import { parseSpatialFileToGeoJson, QgisProjectFileError } from "./cad-import-parser";
 
 export interface ReferenceOverlayEntry {
   id: string;
@@ -78,7 +78,12 @@ export function CadImportOverlayModal({
       }
       onOpenChange(false);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : t("common.error"));
+      if (err instanceof QgisProjectFileError) {
+        const files = err.referencedFiles.length > 0 ? err.referencedFiles.join(", ") : ".kmz / .gpkg / .geojson";
+        toast.info(t("gis.cad_import_qgz_hint", { files }), { duration: 8000 });
+      } else {
+        toast.error(err instanceof Error ? err.message : t("common.error"));
+      }
     } finally {
       setParsing(false);
     }
@@ -124,7 +129,7 @@ export function CadImportOverlayModal({
             <Label className="text-xs">{t("gis.cad_import_file_label")}</Label>
             <Input
               type="file"
-              accept=".kml,.geojson,.json,.zip"
+              accept=".gpkg,.kml,.kmz,.geojson,.json,.zip,.shp,.qgz,.qgs"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               className="h-9 text-xs file:mr-2 file:text-xs"
             />

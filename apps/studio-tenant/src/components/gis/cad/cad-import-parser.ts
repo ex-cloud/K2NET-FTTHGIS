@@ -1,4 +1,6 @@
 import type { Feature, FeatureCollection, Geometry } from "geojson";
+import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
+import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { prepareGeoJsonUploadFile } from "../../../pages/project/settings/gis-kml-parser";
 import {
   cableSpecForTier,
@@ -61,36 +63,97 @@ function sanitizeGeometry(geom: Geometry | null | undefined): Geometry | null {
   return null;
 }
 
+export class QgisProjectFileError extends Error {
+  readonly referencedFiles: string[];
+  constructor(referencedFiles: string[]) {
+    super("QGIS_PROJECT_FILE");
+    this.name = "QgisProjectFileError";
+    this.referencedFiles = referencedFiles;
+  }
+}
+
+async function parseViaServer(file: File): Promise<{ format: string; featureCollection?: FeatureCollection; kmlText?: string; referencedFiles?: string[] }> {
+  const form = new FormData();
+  form.append("file", file);
+  const headers: Record<string, string> = {};
+  const token = getApiAuthToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const slug = extractTenantSlug();
+  if (slug) headers["X-Tenant-ID"] = slug;
+  const imp = getImpersonationSessionId();
+  if (imp) headers["X-Impersonation-Session-Id"] = imp;
+
+  const res = await fetch("/api/v1/network/cad/import/parse", {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: form,
+  });
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(errBody?.message || `Import failed (HTTP ${res.status}).`);
+  }
+  return (await res.json()) as { format: string; featureCollection?: FeatureCollection; kmlText?: string; referencedFiles?: string[] };
+}
+
+function extractQgsReferencedFiles(text: string): string[] {
+  const refs = new Set<string>();
+  const re = /<datasource>([^<]+)<\/datasource>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null && refs.size < 10) {
+    const pathOnly = match[1].split("|")[0].trim();
+    if (!pathOnly || pathOnly.includes("type=xyz") || pathOnly.startsWith("http")) continue;
+    const base = pathOnly.split(/[/\\]/).pop()?.trim();
+    if (base) refs.add(base);
+  }
+  return Array.from(refs);
+}
+
+async function loadRawFeatures(file: File): Promise<Feature[]> {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".qgs")) {
+    throw new QgisProjectFileError(extractQgsReferencedFiles(await file.text()));
+  }
+  if (lower.endsWith(".gpkg") || lower.endsWith(".kmz") || lower.endsWith(".qgz")) {
+    const parsed = await parseViaServer(file);
+    if (parsed.format === "qgz_project") {
+      throw new QgisProjectFileError(parsed.referencedFiles || []);
+    }
+    if (parsed.format === "kml" && parsed.kmlText) {
+      const kmlFile = new File([parsed.kmlText], file.name.replace(/\.kmz$/i, ".kml"), { type: "application/vnd.google-earth.kml+xml" });
+      const geo = await prepareGeoJsonUploadFile(kmlFile, { preserveAllTypes: true });
+      const json = JSON.parse(await geo.text()) as Partial<FeatureCollection>;
+      return Array.isArray(json.features) ? (json.features as Feature[]) : [];
+    }
+    return Array.isArray(parsed.featureCollection?.features) ? parsed.featureCollection.features : [];
+  }
+  if (lower.endsWith(".shp")) {
+    const shpModule = await import("shpjs");
+    const geoms = shpModule.parseShp(await file.arrayBuffer());
+    return geoms.map((geometry, idx): Feature => ({ type: "Feature", geometry, properties: { code: `SHP-${idx + 1}` } }));
+  }
+  if (lower.endsWith(".zip")) {
+    const shpModule = await import("shpjs");
+    const parsed = await shpModule.default(await file.arrayBuffer());
+    const collections = Array.isArray(parsed) ? parsed : [parsed];
+    return collections.flatMap((fc) => (fc && Array.isArray(fc.features) ? fc.features : []));
+  }
+  if (lower.endsWith(".kml") || lower.endsWith(".geojson") || lower.endsWith(".json")) {
+    const prepared = lower.endsWith(".kml") ? await prepareGeoJsonUploadFile(file, { preserveAllTypes: true }) : file;
+    const json = JSON.parse(await prepared.text()) as Partial<FeatureCollection>;
+    if (json.type === "FeatureCollection" && Array.isArray(json.features)) {
+      return json.features as Feature[];
+    }
+    throw new Error("Invalid GeoJSON: expected a FeatureCollection.");
+  }
+  throw new Error("Unsupported format. Upload .gpkg, .kml, .kmz, .geojson, .shp, or Shapefile .zip.");
+}
+
 export async function parseSpatialFileToGeoJson(file: File): Promise<ParsedOverlayResult> {
   if (file.size > MAX_CAD_IMPORT_BYTES) {
     throw new Error("File exceeds maximum allowed size of 15 MB.");
   }
-  const lower = file.name.toLowerCase();
-  let rawFeatures: Feature[] = [];
-
-  if (lower.endsWith(".zip")) {
-    const shpModule = await import("shpjs");
-    const shp = shpModule.default;
-    const buf = await file.arrayBuffer();
-    const parsed = await shp(buf);
-    const collections = Array.isArray(parsed) ? parsed : [parsed];
-    for (const fc of collections) {
-      if (fc && Array.isArray(fc.features)) {
-        rawFeatures.push(...fc.features);
-      }
-    }
-  } else if (lower.endsWith(".kml") || lower.endsWith(".geojson") || lower.endsWith(".json")) {
-    const prepared = lower.endsWith(".kml") ? await prepareGeoJsonUploadFile(file) : file;
-    const text = await prepared.text();
-    const json = JSON.parse(text) as Partial<FeatureCollection>;
-    if (json.type === "FeatureCollection" && Array.isArray(json.features)) {
-      rawFeatures = json.features as Feature[];
-    } else {
-      throw new Error("Invalid GeoJSON: expected a FeatureCollection.");
-    }
-  } else {
-    throw new Error("Unsupported format. Upload .kml, .geojson, .json, or Shapefile .zip.");
-  }
+  const rawFeatures = await loadRawFeatures(file);
 
   let droppedInvalid = 0;
   const clean: Feature[] = [];
@@ -115,12 +178,13 @@ export async function parseSpatialFileToGeoJson(file: File): Promise<ParsedOverl
 }
 
 function detectNodeKind(props: Record<string, unknown>, fallbackName: string): CadNodeKind {
-  const hay = `${props.layer ?? ""} ${props.type ?? ""} ${props.kind ?? ""} ${props.folder ?? ""} ${fallbackName}`.toUpperCase();
+  const hay = `${props.layer ?? ""} ${props.type ?? ""} ${props.kind ?? ""} ${props.folder ?? ""} ${props.styleUrl ?? ""} ${fallbackName}`.toUpperCase();
   if (hay.includes("POP")) return "pop";
   if (hay.includes("ODC")) return "odc";
   if (hay.includes("ODP") || hay.includes("FAT")) return "odp";
-  if (hay.includes("CLOSURE") || hay.includes("JC")) return "closure";
-  if (hay.includes("HOMEPASS") || hay.includes("HP")) return "homepass";
+  if (hay.includes("CLOSURE") || /\b(JC|JB)\b/.test(hay) || hay.includes("_JB")) return "closure";
+  if (hay.includes("HOMEPASS") || /\bHP\b/.test(hay)) return "homepass";
+  if (hay.includes("TIANG") || hay.includes("POLE") || hay.includes("_EP") || hay.includes("_NP")) return "pole";
   return "pole";
 }
 

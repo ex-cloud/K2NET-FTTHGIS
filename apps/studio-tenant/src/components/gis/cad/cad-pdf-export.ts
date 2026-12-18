@@ -119,7 +119,7 @@ export function exportCadPdfMapSheet(opts: PdfMapSheetOptions): { usedFallback: 
     { label: "Homepass", rgb: [34, 197, 94] },
     { label: "Fiber Cable", rgb: [37, 99, 235] },
     { label: "Coverage Zone", rgb: [56, 189, 248] },
-    { label: "Survey Note / Pin", rgb: [236, 72, 153] },
+    { label: "Survey Note / Pin", rgb: [225, 29, 72] },
   ];
   let ly = contentTop + 10;
   doc.setFontSize(8);
