@@ -344,6 +344,7 @@
   "cad_copied_count": "Copied {{count}} item(s).",
   "cad_pasted_count": "Created {{count}} duplicate item(s).",
   "cad_autodrop_none": "No eligible homepasses found within ODP coverage radius with free ports.",
+  "cad_autodrop_already_connected": "All {{count}} selected homepass(es) already have drop cables connected.",
   "cad_autodrop_done": "Created {{created}} drop cable(s) automatically ({{skipped}} skipped).",
   "cad_ann_category": "Category",
   "cad_ann_title": "Title",

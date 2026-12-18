@@ -344,6 +344,7 @@
   "cad_copied_count": "{{count}} item disalin.",
   "cad_pasted_count": "{{count}} item duplikat dibuat.",
   "cad_autodrop_none": "Tidak ada homepass yang memenuhi syarat dalam radius ODP dengan port kosong.",
+  "cad_autodrop_already_connected": "Seluruh {{count}} homepass terpilih sudah terhubung kabel drop.",
   "cad_autodrop_done": "{{created}} kabel drop dibuat otomatis ({{skipped}} dilewati).",
   "cad_ann_category": "Kategori",
   "cad_ann_title": "Judul",

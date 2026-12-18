@@ -148,7 +148,11 @@ export function useCadWaveBHandlers({
         maxDistanceM: odpRadiusM || 150,
       });
       if (res.createdCount === 0) {
-        toast.info(t("gis.cad_autodrop_none"));
+        if (res.alreadyConnectedCount > 0 && res.alreadyConnectedCount === res.skippedCount) {
+          toast.info(t("gis.cad_autodrop_already_connected", { count: res.alreadyConnectedCount }));
+        } else {
+          toast.info(t("gis.cad_autodrop_none"));
+        }
         return;
       }
       commitSnapshot(res.nextItems);

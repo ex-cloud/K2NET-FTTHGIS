@@ -37,6 +37,49 @@ export function computeSelectionCentroid(items: CadDraftItem[]): [number, number
   return count > 0 ? [sumLng / count, sumLat / count] : null;
 }
 
+function coordsDiffer(a: [number, number], b: [number, number]): boolean {
+  return a[0] !== b[0] || a[1] !== b[1];
+}
+
+/**
+ * Keeps endpoints of drafted cables attached to moved drafted point assets
+ * (topological rubber-banding) via `fromRefId` / `toRefId`.
+ * When `movedNodeIds` is provided, only endpoints referencing those IDs are synced
+ * so dragging a cable vertex independently does not snap it back to a node.
+ */
+export function syncAttachedCableEndpoints(
+  items: CadDraftItem[],
+  movedNodeIds?: Set<string>
+): CadDraftItem[] {
+  const nodeCoords = new Map<string, [number, number]>();
+  for (const item of items) {
+    if (item.kind === "cable" || item.kind === "zone") continue;
+    if (movedNodeIds && !movedNodeIds.has(item.id)) continue;
+    nodeCoords.set(item.id, item.coordinates);
+  }
+  if (nodeCoords.size === 0) return items;
+
+  let anyChanged = false;
+  const next = items.map((item) => {
+    if (item.kind !== "cable" || item.coordinates.length < 2) return item;
+    const fromPt = item.fromRefId ? nodeCoords.get(item.fromRefId) : undefined;
+    const toPt = item.toRefId ? nodeCoords.get(item.toRefId) : undefined;
+    if (!fromPt && !toPt) return item;
+
+    const lastIdx = item.coordinates.length - 1;
+    const updateFrom = Boolean(fromPt && coordsDiffer(item.coordinates[0], fromPt));
+    const updateTo = Boolean(toPt && coordsDiffer(item.coordinates[lastIdx], toPt));
+    if (!updateFrom && !updateTo) return item;
+
+    anyChanged = true;
+    const coords = item.coordinates.slice();
+    if (updateFrom && fromPt) coords[0] = [fromPt[0], fromPt[1]];
+    if (updateTo && toPt) coords[lastIdx] = [toPt[0], toPt[1]];
+    return { ...item, coordinates: coords, lengthMeters: polylineLengthMeters(coords) };
+  });
+  return anyChanged ? next : items;
+}
+
 export function reverseCableItem(cable: CadDraftCable): CadDraftCable {
   return {
     ...cable,
@@ -141,7 +184,7 @@ export function rotateDraftItems(
   const rad = (-angleDeg * Math.PI) / 180; // clockwise positive
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  return items.map((item) =>
+  const rotated = items.map((item) =>
     selectedIds.has(item.id)
       ? mapItemCoords(item, ([lng, lat]) => {
           const x = (lng - cLng) * mLng;
@@ -150,6 +193,7 @@ export function rotateDraftItems(
         })
       : item
   );
+  return syncAttachedCableEndpoints(rotated, selectedIds);
 }
 
 export function scaleDraftItems(
@@ -162,11 +206,12 @@ export function scaleDraftItems(
   const centroid = computeSelectionCentroid(selected);
   if (!centroid) return items;
   const [cLng, cLat] = centroid;
-  return items.map((item) =>
+  const scaled = items.map((item) =>
     selectedIds.has(item.id)
       ? mapItemCoords(item, ([lng, lat]) => [cLng + (lng - cLng) * factor, cLat + (lat - cLat) * factor])
       : item
   );
+  return syncAttachedCableEndpoints(scaled, selectedIds);
 }
 
 export interface LiveOdpCandidate {
@@ -187,7 +232,7 @@ export function buildAutoDropCables({
   selectedIds: string[];
   liveOdps: LiveOdpCandidate[];
   maxDistanceM: number;
-}): { nextItems: CadDraftItem[]; createdCount: number; skippedCount: number } {
+}): { nextItems: CadDraftItem[]; createdCount: number; skippedCount: number; alreadyConnectedCount: number } {
   const selSet = new Set(selectedIds);
   const selectedZones = draftItems.filter((i) => i.kind === "zone" && selSet.has(i.id));
   const targetHomepasses = draftItems.filter((i): i is CadDraftNode => {
@@ -213,8 +258,9 @@ export function buildAutoDropCables({
 
   const existingDropTargets = new Set<string>();
   for (const item of draftItems) {
-    if (item.kind === "cable" && item.cableTier === "drop" && item.toRefId) {
-      existingDropTargets.add(item.toRefId);
+    if (item.kind === "cable" && item.cableTier === "drop") {
+      if (item.toRefId) existingDropTargets.add(item.toRefId);
+      if (item.fromRefId) existingDropTargets.add(item.fromRefId);
     }
   }
 
@@ -222,10 +268,12 @@ export function buildAutoDropCables({
   const createdCables: CadDraftCable[] = [];
   const parentUpdates = new Map<string, { id: string; code: string }>();
   let skippedCount = 0;
+  let alreadyConnectedCount = 0;
   const stamp = Date.now();
 
   for (const hp of targetHomepasses) {
     if (existingDropTargets.has(hp.id)) {
+      alreadyConnectedCount++;
       skippedCount++;
       continue;
     }
@@ -272,5 +320,6 @@ export function buildAutoDropCables({
     nextItems: [...updated, ...createdCables],
     createdCount: createdCables.length,
     skippedCount,
+    alreadyConnectedCount,
   };
 }

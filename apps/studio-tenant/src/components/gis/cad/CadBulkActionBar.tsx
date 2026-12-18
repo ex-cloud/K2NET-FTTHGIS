@@ -78,7 +78,7 @@ export function CadBulkActionBar({
 
       {hasPoles && (
         <Select value="" onValueChange={(v) => onBulkSetOwnership(v as CadDraftNode["ownershipType"])}>
-          <SelectTrigger className="h-7 w-28 text-xs font-medium shrink-0">
+          <SelectTrigger className="h-7 w-32 text-xs font-medium shrink-0">
             <SelectValue placeholder={t("gis.cad_bulk_ownership")} />
           </SelectTrigger>
           <SelectContent>

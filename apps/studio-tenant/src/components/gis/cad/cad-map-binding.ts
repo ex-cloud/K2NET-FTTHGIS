@@ -20,6 +20,7 @@ import {
   findLiveMvtPointAtClick,
   findMagneticSnapTarget,
 } from "./cad-map-layers";
+import { syncAttachedCableEndpoints } from "./cad-transform";
 import type { MvtLayerToggleState } from "./CadStudioControls";
 import {
   isValidLogicalParent,
@@ -135,6 +136,29 @@ function buildNewAnnotation(rawPt: [number, number]) {
   return { id: `cad-ann-${Date.now()}`, kind: "annotation" as const, code, title: code, category: "SURVEY_NOTE" as const, coordinates: rawPt };
 }
 
+function applyDraftVertexDrag(
+  prev: CadDraftItem[],
+  itemId: string,
+  vertexIndex: number,
+  pt: [number, number]
+): CadDraftItem[] {
+  let draggedPoint = false;
+  const next = prev.map((item) => {
+    if (item.id !== itemId) return item;
+    if (item.kind === "cable") {
+      const nextCoords = item.coordinates.map((c, idx) => (idx === vertexIndex ? pt : c));
+      return { ...item, coordinates: nextCoords, lengthMeters: polylineLengthMeters(nextCoords) };
+    }
+    if (item.kind === "zone") {
+      const nextCoords = item.coordinates.map((c, idx) => (idx === vertexIndex ? pt : c));
+      return { ...item, coordinates: nextCoords, areaSqm: polygonAreaSqm(nextCoords), perimeterM: polygonPerimeterMeters(nextCoords) };
+    }
+    draggedPoint = true;
+    return { ...item, coordinates: pt };
+  });
+  return draggedPoint ? syncAttachedCableEndpoints(next, new Set([itemId])) : next;
+}
+
 export function createCadMapInstance({
   container,
   projectId,
@@ -194,20 +218,7 @@ export function createCadMapInstance({
     }
     if (dragStateRef.current) {
       const { itemId, vertexIndex } = dragStateRef.current;
-      callbacks.setDraftItems((prev) =>
-        prev.map((item) => {
-          if (item.id !== itemId) return item;
-          if (item.kind === "cable") {
-            const nextCoords = item.coordinates.map((c, idx) => (idx === vertexIndex ? pt : c));
-            return { ...item, coordinates: nextCoords, lengthMeters: polylineLengthMeters(nextCoords) };
-          }
-          if (item.kind === "zone") {
-            const nextCoords = item.coordinates.map((c, idx) => (idx === vertexIndex ? pt : c));
-            return { ...item, coordinates: nextCoords, areaSqm: polygonAreaSqm(nextCoords), perimeterM: polygonPerimeterMeters(nextCoords) };
-          }
-          return { ...item, coordinates: pt };
-        })
-      );
+      callbacks.setDraftItems((prev) => applyDraftVertexDrag(prev, itemId, vertexIndex, pt));
       return;
     }
     const shouldSnap = refs.snapEnabledRef.current && (isCableTool(refs.toolRef.current) || isNodeTool(refs.toolRef.current));

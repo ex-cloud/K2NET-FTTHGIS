@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { useTranslation } from "@k2net/i18n";
 import { getItemAnchorCoord, isPointInPolygon, shiftDraftItem } from "./cad-geometry";
 import { autoDeduplicateDraftCodes, buildBulkRenumberedItems } from "./cad-studio-helpers";
+import { syncAttachedCableEndpoints } from "./cad-transform";
 import {
   isCadDraftNode,
   isValidLogicalParent,
@@ -113,8 +114,8 @@ export function useCadBulkHandlers({
     (dLng: number, dLat: number) => {
       if (selectedIds.length === 0) return;
       const selSet = new Set(selectedIds);
-      const next = draftRef.current.map((item) => (selSet.has(item.id) ? shiftDraftItem(item, dLng, dLat) : item));
-      commitSnapshot(next);
+      const shifted = draftRef.current.map((item) => (selSet.has(item.id) ? shiftDraftItem(item, dLng, dLat) : item));
+      commitSnapshot(syncAttachedCableEndpoints(shifted, selSet));
       toast.success(t("gis.cad_bulk_moved", { count: selSet.size }));
     },
     [draftRef, selectedIds, commitSnapshot, t]
