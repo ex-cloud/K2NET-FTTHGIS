@@ -220,7 +220,7 @@ public class CadWorkspaceValidatorService {
         List<String> conflicts = new ArrayList<>();
         for (JsonNode item : root) {
             String kind = item.path("kind").asText("").trim().toUpperCase(Locale.ROOT);
-            if ("MOVE".equals(kind)) continue;
+            if ("MOVE".equals(kind) || StringUtils.hasText(item.path("liveAssetId").asText(""))) continue;
             String code = item.path("code").asText("").trim();
             if (code.isEmpty()) continue;
             String bucket = "CABLE".equals(kind) ? "CABLE" : "ZONE".equals(kind) ? "ZONE" : "SPLIT".equals(kind) ? "CLOSURE" : bucketForKind(kind);
@@ -253,7 +253,7 @@ public class CadWorkspaceValidatorService {
                 String label = w.getCode() + " [" + w.getStatus() + "]";
                 for (JsonNode item : arr) {
                     String kind = item.path("kind").asText("").trim().toUpperCase(Locale.ROOT);
-                    if ("MOVE".equals(kind)) continue;
+                    if ("MOVE".equals(kind) || StringUtils.hasText(item.path("liveAssetId").asText(""))) continue;
                     String code = item.path("code").asText("").trim();
                     if (code.isEmpty()) continue;
                     String bucket = "CABLE".equals(kind) ? "CABLE" : "ZONE".equals(kind) ? "ZONE" : "SPLIT".equals(kind) ? "CLOSURE" : bucketForKind(kind);

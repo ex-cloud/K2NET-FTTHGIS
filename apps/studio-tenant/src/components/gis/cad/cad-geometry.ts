@@ -445,25 +445,20 @@ export function computeDraftMetrics(items: CadDraftItem[], activeLine: [number, 
   let nodesCount = 0;
   const byKind: Record<string, number> = {};
 
+  const nodeRates: Partial<Record<string, number>> = { odc: rates.odc, odp: rates.odp, pole: rates.pole, closure: rates.closure, pop: rates.pop };
   for (const item of items) {
+    if ((item.kind === "cable" || item.kind === "zone") && item.liveAssetId) { byKind.update = (byKind.update || 0) + 1; continue; }
     byKind[item.kind] = (byKind[item.kind] || 0) + 1;
     if (item.kind === "cable") {
       cablesCount += 1;
       totalMeters += item.lengthMeters;
-      const rate = item.cableTier === "feeder" ? rates.feeder : item.cableTier === "drop" ? rates.drop : rates.distribution;
-      totalCost += item.lengthMeters * rate;
-    } else if (item.kind === "move" || item.kind === "zone") {
-      // Staged moves & polygon zones are counted in byKind, not as physical network nodes
+      totalCost += item.lengthMeters * (item.cableTier === "feeder" ? rates.feeder : item.cableTier === "drop" ? rates.drop : rates.distribution);
     } else if (item.kind === "split") {
       nodesCount += 1;
       totalCost += rates.closure;
-    } else {
+    } else if (item.kind !== "move" && item.kind !== "zone") {
       nodesCount += 1;
-      if (item.kind === "odc") totalCost += rates.odc;
-      else if (item.kind === "odp") totalCost += rates.odp;
-      else if (item.kind === "pole") totalCost += rates.pole;
-      else if (item.kind === "closure") totalCost += rates.closure;
-      else if (item.kind === "pop") totalCost += rates.pop;
+      totalCost += nodeRates[item.kind] || 0;
     }
   }
   return { totalMeters: Math.round(totalMeters * 10) / 10, totalCost: Math.round(totalCost), cablesCount, nodesCount, byKind };
