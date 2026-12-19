@@ -1055,6 +1055,9 @@ public class LicenseManagementService {
         if (request.getMaxOdps() != null) plan.setMaxOdps(request.getMaxOdps());
         if (request.getMaxCustomers() != null) plan.setMaxCustomers(request.getMaxCustomers());
         if (request.getMaxOlts() != null) plan.setMaxOlts(request.getMaxOlts());
+        if (request.getMaxPops() != null) plan.setMaxPops(request.getMaxPops());
+        if (request.getMaxRadiusNas() != null) plan.setMaxRadiusNas(request.getMaxRadiusNas());
+        if (request.getMaxMembers() != null) plan.setMaxMembers(request.getMaxMembers());
         if (request.getMaxStorageGb() != null) plan.setMaxStorageGb(request.getMaxStorageGb());
         if (request.getApiRateLimitRpm() != null) plan.setApiRateLimitRpm(request.getApiRateLimitRpm());
         if (request.getHasSso() != null) plan.setHasSso(request.getHasSso());

@@ -55,6 +55,59 @@ function CircularMeter({ percent }: { percent: number }) {
   );
 }
 
+interface TierDefaults {
+  pops: number;
+  olts: number;
+  odcs: number;
+  radiusNas: number;
+  customers: number;
+  cableKm: number;
+}
+
+const TIER_QUOTA_DEFAULTS: Record<string, TierDefaults> = {
+  free: { pops: 1, olts: 1, odcs: 10, radiusNas: 1, customers: 100, cableKm: 10 },
+  starter: { pops: 3, olts: 3, odcs: 50, radiusNas: 3, customers: 500, cableKm: 50 },
+  pro: { pops: 15, olts: 12, odcs: 500, radiusNas: 15, customers: 5000, cableKm: 300 },
+  enterprise: { pops: 100, olts: 60, odcs: 2000, radiusNas: 100, customers: 25000, cableKm: 1500 },
+};
+
+function firstNumber(fallback: number, ...vals: Array<number | null | undefined>): number {
+  for (const v of vals) {
+    if (typeof v === "number") return v;
+  }
+  return fallback;
+}
+
+function sumField(projects: Project[], getter: (p: Project) => number | undefined): number {
+  let total = 0;
+  for (const p of projects) {
+    total += getter(p) ?? 0;
+  }
+  return total;
+}
+
+function pctOf(used: number, max: number): number {
+  return max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
+}
+
+function resolvePlanTitleKey(tier: string): string {
+  const map: Record<string, string> = {
+    enterprise: "billing.plan_enterprise_title",
+    pro: "billing.plan_pro_title",
+    starter: "billing.plan_starter_title",
+  };
+  return map[tier] ?? "billing.plan_trial_title";
+}
+
+function resolveUpgradeCtaKey(tier: string): string {
+  const map: Record<string, string> = {
+    free: "billing.upgrade_plan",
+    starter: "billing.upgrade_to_pro",
+    pro: "billing.upgrade_to_enterprise",
+  };
+  return map[tier] ?? "billing.manage_quota";
+}
+
 export function ProjectUsageWidget({ projects }: ProjectUsageWidgetProps) {
   const { t } = useTranslation();
   const { canAccess } = usePermissions();
@@ -62,9 +115,11 @@ export function ProjectUsageWidget({ projects }: ProjectUsageWidgetProps) {
   const {
     tier,
     planName,
+    summary,
     maxProjects,
     maxArchivedProjects,
     maxOdps,
+    maxMembers,
     usedStorageGb,
     maxStorageGb,
     storagePercentage,
@@ -72,105 +127,82 @@ export function ProjectUsageWidget({ projects }: ProjectUsageWidgetProps) {
     boosterDaysRemaining,
   } = useTenantSubscription();
 
-  const activeProjectsCount = React.useMemo(
-    () => projects.filter((p) => p.status !== "ARCHIVED").length,
-    [projects]
-  );
-  const archivedProjectsCount = React.useMemo(
-    () => projects.filter((p) => p.status === "ARCHIVED").length,
-    [projects]
-  );
+  const defaults = TIER_QUOTA_DEFAULTS[tier] ?? TIER_QUOTA_DEFAULTS.free;
 
-  const totalSubscribers = React.useMemo(
-    () => projects.reduce((acc, p) => acc + (p.totalSubscribers || 0), 0),
-    [projects]
-  );
-  const totalCableKm = React.useMemo(
-    () => projects.reduce((acc, p) => acc + (p.cableLengthKm || 0), 0),
-    [projects]
-  );
-  const totalOdc = React.useMemo(
-    () => projects.reduce((acc, p) => acc + (p.odcCount || 0), 0),
-    [projects]
-  );
-  const totalOdp = React.useMemo(
-    () => projects.reduce((acc, p) => acc + (p.odpCount || 0), 0),
-    [projects]
-  );
+  const activeProjectsCount = projects.filter((p) => p.status !== "ARCHIVED").length;
+  const archivedProjectsCount = projects.filter((p) => p.status === "ARCHIVED").length;
 
-  const subscriberQuota =
-    tier === "enterprise"
-      ? 25000
-      : tier === "pro"
-      ? 5000
-      : tier === "starter"
-      ? 500
-      : 100;
-  const cableQuotaKm =
-    tier === "enterprise"
-      ? 1500
-      : tier === "pro"
-      ? 300
-      : tier === "starter"
-      ? 50
-      : 10;
+  const totalSubscribers = Math.max(sumField(projects, (p) => p.totalSubscribers), firstNumber(0, summary?.usedCustomers));
+  const totalCableKm = Math.max(sumField(projects, (p) => p.cableLengthKm), firstNumber(0, summary?.usedCableKm));
+  const totalOdc = Math.max(sumField(projects, (p) => p.odcCount), firstNumber(0, summary?.usedOdcs));
+  const totalOdp = Math.max(sumField(projects, (p) => p.odpCount), firstNumber(0, summary?.usedOdps));
+  const totalPops = Math.max(sumField(projects, (p) => p.popCount), firstNumber(0, summary?.usedPops));
+  const totalOlts = Math.max(sumField(projects, (p) => p.oltCount), firstNumber(0, summary?.usedOlts));
 
-  const subscriberPercent = Math.min(100, Math.round((totalSubscribers / subscriberQuota) * 100));
-  const activeProjectPercent = Math.min(100, Math.round((activeProjectsCount / Math.max(1, maxProjects)) * 100));
-  const archivedProjectPercent = Math.min(100, Math.round((archivedProjectsCount / Math.max(1, maxArchivedProjects)) * 100));
-  const cablePercent = Math.min(100, Math.round((totalCableKm / Math.max(1, cableQuotaKm)) * 100));
-  const odpPercent = Math.min(100, Math.round((totalOdp / Math.max(1, maxOdps)) * 100));
+  const maxPops = firstNumber(defaults.pops, summary?.effectiveMaxPops, summary?.maxPops);
+  const maxOlts = firstNumber(defaults.olts, summary?.effectiveMaxOlts, summary?.maxOlts);
+  const maxOdcs = firstNumber(defaults.odcs, summary?.effectiveMaxOdcs, summary?.maxOdcs);
+  const maxRadiusNas = firstNumber(defaults.radiusNas, summary?.effectiveMaxRadiusNas, summary?.maxRadiusNas);
+  const usedRadiusNas = firstNumber(0, summary?.usedRadiusNas);
+  const usedMembers = firstNumber(0, summary?.usedMembers);
+  const subscriberQuota = firstNumber(defaults.customers, summary?.effectiveMaxCustomers, summary?.maxCustomers);
+  const cableQuotaKm = defaults.cableKm;
 
   const usageItems = [
     {
       label: t("gis.active_ftth_projects"),
-      value: `${activeProjectsCount} / ${maxProjects}`,
-      percent: activeProjectPercent,
+      value: `${activeProjectsCount} / ${maxProjects.toLocaleString()}`,
+      percent: pctOf(activeProjectsCount, maxProjects),
     },
     {
       label: t("projects.archived_projects_usage"),
-      value: `${archivedProjectsCount} / ${maxArchivedProjects}`,
-      percent: archivedProjectPercent,
+      value: `${archivedProjectsCount} / ${maxArchivedProjects.toLocaleString()}`,
+      percent: pctOf(archivedProjectsCount, maxArchivedProjects),
+    },
+    {
+      label: t("license.tenant.quota_pops"),
+      value: `${totalPops.toLocaleString()} / ${maxPops.toLocaleString()}`,
+      percent: pctOf(totalPops, maxPops),
+    },
+    {
+      label: t("license.tenant.quota_olts"),
+      value: `${totalOlts.toLocaleString()} / ${maxOlts.toLocaleString()}`,
+      percent: pctOf(totalOlts, maxOlts),
+    },
+    {
+      label: t("gis.odc_odp_devices"),
+      value: `${totalOdc.toLocaleString()}/${maxOdcs.toLocaleString()} · ${totalOdp.toLocaleString()}/${maxOdps.toLocaleString()}`,
+      percent: Math.max(pctOf(totalOdc, maxOdcs), pctOf(totalOdp, maxOdps)),
+    },
+    {
+      label: t("license.tenant.quota_radius_nas"),
+      value: `${usedRadiusNas.toLocaleString()} / ${maxRadiusNas.toLocaleString()}`,
+      percent: pctOf(usedRadiusNas, maxRadiusNas),
     },
     {
       label: t("gis.total_customers"),
       value: `${totalSubscribers.toLocaleString()} / ${subscriberQuota.toLocaleString()}`,
-      percent: subscriberPercent,
+      percent: pctOf(totalSubscribers, subscriberQuota),
     },
     {
       label: t("gis.fiber_cable_span"),
-      value: `${totalCableKm.toFixed(1)} / ${cableQuotaKm} Km`,
-      percent: cablePercent,
+      value: `${totalCableKm.toFixed(1)} / ${cableQuotaKm.toLocaleString()} Km`,
+      percent: pctOf(totalCableKm, cableQuotaKm),
     },
     {
-      label: t("gis.odc_odp_devices"),
-      value: `${totalOdc} ODC / ${totalOdp} ODP`,
-      percent: odpPercent,
+      label: t("license.tenant.quota_members"),
+      value: `${usedMembers.toLocaleString()} / ${maxMembers.toLocaleString()}`,
+      percent: pctOf(usedMembers, maxMembers),
     },
     {
       label: t("gis.s3_storage"),
-      value: `${usedStorageGb.toFixed(1)} / ${maxStorageGb} GB`,
+      value: `${usedStorageGb.toFixed(1)} / ${maxStorageGb.toLocaleString()} GB`,
       percent: storagePercentage,
     },
   ];
 
-  const planDisplayTitle =
-    tier === "enterprise"
-      ? t("billing.plan_enterprise_title")
-      : tier === "pro"
-      ? t("billing.plan_pro_title")
-      : tier === "starter"
-      ? t("billing.plan_starter_title")
-      : t("billing.plan_trial_title");
-
-  const upgradeCtaText =
-    tier === "free"
-      ? t("billing.upgrade_plan")
-      : tier === "starter"
-      ? t("billing.upgrade_to_pro")
-      : tier === "pro"
-      ? t("billing.upgrade_to_enterprise")
-      : t("billing.manage_quota");
+  const planDisplayTitle = t(resolvePlanTitleKey(tier) as "billing.plan_enterprise_title");
+  const upgradeCtaText = t(resolveUpgradeCtaKey(tier) as "billing.manage_quota");
 
   return (
     <Card

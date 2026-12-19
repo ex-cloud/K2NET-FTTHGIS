@@ -77,4 +77,35 @@ public class Project extends OrganizationAwareEntity {
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
     @NotAudited
     private java.util.Set<ProjectMember> members;
+
+    // ── Live Aggregated Spatial Metrics (Populated by ProjectService.enrichProjectMetrics) ──
+    @Transient
+    private Long totalSubscribers;
+
+    @Transient
+    private Long onlineSubscribers;
+
+    @Transient
+    private Double cableLengthKm;
+
+    @Transient
+    private Long odcCount;
+
+    @Transient
+    private Long odpCount;
+
+    @Transient
+    private Long oltCount;
+
+    @Transient
+    private Long popCount;
+
+    @Transient
+    private Long poleCount;
+
+    @Transient
+    private Long homepassCount;
+
+    @Transient
+    private Long zoneCount;
 }

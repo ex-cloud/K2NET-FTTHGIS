@@ -38,7 +38,7 @@ export function OverviewSubscriptionCard({
               : org.planTier === "Enterprise"
               ? "Rp 12.500.000"
               : org.planTier === "Professional"
-              ? "Rp 3.900.000"
+              ? "Rp 2.500.000"
               : org.planTier === "Starter"
               ? "Rp 990.000"
               : "Rp 0 (Trial)"}

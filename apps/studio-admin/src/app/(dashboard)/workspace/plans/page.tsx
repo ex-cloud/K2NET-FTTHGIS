@@ -1,5 +1,15 @@
+import * as React from "react";
 import { useRouter } from "@/lib/navigation-compat";
 import { useTranslation } from "@k2net/i18n";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@k2net/ui";
 import { QuickFilterTabs, type QuickFilterTabOption } from "@/components/common/QuickFilterTabs";
 import { ProjectTimelineView } from "@/components/tasks/projects/ProjectTimelineView";
 import { useProjectsHub } from "@/components/tasks/projects/use-projects-hub";
@@ -12,6 +22,19 @@ export default function WorkspacePlansPage() {
   const router = useRouter();
   const { t } = useTranslation();
   const hub = useProjectsHub();
+  const [pendingDeleteId, setPendingDeleteId] = React.useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteId) return;
+    setIsDeleting(true);
+    try {
+      await hub.handleDeleteProject(pendingDeleteId);
+      setPendingDeleteId(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const filterTabs: QuickFilterTabOption[] = [
     { id: "all", label: t("workspace.tab_all"), icon: Layers },
@@ -91,11 +114,49 @@ export default function WorkspacePlansPage() {
               onUpdateHealth={hub.handleUpdateHealth}
               onUpdateLead={hub.handleUpdateLead}
               onUpdateDueDate={hub.handleUpdateDueDate}
-              onDeleteProject={hub.handleDeleteProject}
+              onDeleteProject={(id) => setPendingDeleteId(id)}
             />
           )}
         </div>
       </div>
+
+      <Dialog
+        open={Boolean(pendingDeleteId)}
+        onOpenChange={(open: boolean) => {
+          if (!open && !isDeleting) setPendingDeleteId(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold text-foreground">
+              {t("workspace.delete_project_title")}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {t("workspace.delete_project_desc")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isDeleting}
+              onClick={() => setPendingDeleteId(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isDeleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {t("workspace.delete_project_confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

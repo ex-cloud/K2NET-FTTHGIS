@@ -115,7 +115,6 @@ export function useProjectActions({ accessToken, refresh }: UseProjectActionsPar
   }, []);
 
   const handleDeleteProject = useCallback(async (projectId: string) => {
-    if (!confirm("Are you sure you want to delete this project?")) return;
     try {
       const baseUrl = getBackendBaseUrl();
       const res = await httpClient(`${baseUrl}/tasks/${projectId}`, {

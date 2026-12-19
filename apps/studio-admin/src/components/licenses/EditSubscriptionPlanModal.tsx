@@ -25,6 +25,9 @@ import {
   HardDrive,
   Activity,
   Info,
+  Building2,
+  Radio,
+  UserCheck,
 } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import {
@@ -52,6 +55,12 @@ interface PlanQuotasFormProps {
   setMaxCustomers: (val: string) => void;
   maxOlts: string;
   setMaxOlts: (val: string) => void;
+  maxPops: string;
+  setMaxPops: (val: string) => void;
+  maxRadiusNas: string;
+  setMaxRadiusNas: (val: string) => void;
+  maxMembers: string;
+  setMaxMembers: (val: string) => void;
   maxStorageGb: string;
   setMaxStorageGb: (val: string) => void;
   apiRateLimitRpm: string;
@@ -71,6 +80,12 @@ function PlanQuotasFields({
   setMaxCustomers,
   maxOlts,
   setMaxOlts,
+  maxPops,
+  setMaxPops,
+  maxRadiusNas,
+  setMaxRadiusNas,
+  maxMembers,
+  setMaxMembers,
   maxStorageGb,
   setMaxStorageGb,
   apiRateLimitRpm,
@@ -116,6 +131,20 @@ function PlanQuotasFields({
               required
             />
           </div>
+          <div className="space-y-1">
+            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+              <UserCheck className="size-3" />
+              <span>{t("license.modal.max_members")}</span>
+            </Label>
+            <Input
+              type="number"
+              min={1}
+              value={maxMembers}
+              onChange={(e) => setMaxMembers(e.target.value)}
+              className="h-7 text-xs bg-background"
+              required
+            />
+          </div>
         </div>
       </div>
 
@@ -130,6 +159,20 @@ function PlanQuotasFields({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+              <Building2 className="size-3" />
+              <span>{t("license.modal.max_pops")}</span>
+            </Label>
+            <Input
+              type="number"
+              min={0}
+              value={maxPops}
+              onChange={(e) => setMaxPops(e.target.value)}
+              className="h-7 text-xs bg-background"
+              required
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
               <Server className="size-3" />
               <span>{t("license.modal.max_olts_capacity")}</span>
             </Label>
@@ -138,6 +181,20 @@ function PlanQuotasFields({
               min={1}
               value={maxOlts}
               onChange={(e) => setMaxOlts(e.target.value)}
+              className="h-7 text-xs bg-background"
+              required
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+              <Radio className="size-3" />
+              <span>{t("license.modal.max_radius_nas")}</span>
+            </Label>
+            <Input
+              type="number"
+              min={0}
+              value={maxRadiusNas}
+              onChange={(e) => setMaxRadiusNas(e.target.value)}
               className="h-7 text-xs bg-background"
               required
             />
@@ -246,6 +303,9 @@ export function EditSubscriptionPlanModal({
   const [maxOdcs, setMaxOdcs] = React.useState<string>("");
   const [maxCustomers, setMaxCustomers] = React.useState<string>("");
   const [maxOlts, setMaxOlts] = React.useState<string>("");
+  const [maxPops, setMaxPops] = React.useState<string>("");
+  const [maxRadiusNas, setMaxRadiusNas] = React.useState<string>("");
+  const [maxMembers, setMaxMembers] = React.useState<string>("");
   const [maxStorageGb, setMaxStorageGb] = React.useState<string>("");
   const [apiRateLimitRpm, setApiRateLimitRpm] = React.useState<string>("");
   const [hasSso, setHasSso] = React.useState<boolean>(false);
@@ -261,6 +321,9 @@ export function EditSubscriptionPlanModal({
     setMaxOdcs(String(plan.maxOdcs ?? 0));
     setMaxCustomers(String(plan.maxCustomers ?? 0));
     setMaxOlts(String(plan.maxOlts ?? plan.maxProjects ?? 1));
+    setMaxPops(String(plan.maxPops ?? 1));
+    setMaxRadiusNas(String(plan.maxRadiusNas ?? 1));
+    setMaxMembers(String(plan.maxMembers ?? 3));
     setMaxStorageGb(String(plan.maxStorageGb ?? 2));
     setApiRateLimitRpm(String(plan.apiRateLimitRpm ?? 500));
     setHasSso(Boolean(plan.hasSso));
@@ -288,6 +351,9 @@ export function EditSubscriptionPlanModal({
       maxOdcs: parseInt(maxOdcs, 10) || 0,
       maxCustomers: parseInt(maxCustomers, 10) || 0,
       maxOlts: parseInt(maxOlts, 10) || 1,
+      maxPops: parseInt(maxPops, 10) || 0,
+      maxRadiusNas: parseInt(maxRadiusNas, 10) || 0,
+      maxMembers: parseInt(maxMembers, 10) || 1,
       maxStorageGb: parseInt(maxStorageGb, 10) || 2,
       apiRateLimitRpm: parseInt(apiRateLimitRpm, 10) || 500,
       hasSso,
@@ -374,6 +440,12 @@ export function EditSubscriptionPlanModal({
             setMaxCustomers={setMaxCustomers}
             maxOlts={maxOlts}
             setMaxOlts={setMaxOlts}
+            maxPops={maxPops}
+            setMaxPops={setMaxPops}
+            maxRadiusNas={maxRadiusNas}
+            setMaxRadiusNas={setMaxRadiusNas}
+            maxMembers={maxMembers}
+            setMaxMembers={setMaxMembers}
             maxStorageGb={maxStorageGb}
             setMaxStorageGb={setMaxStorageGb}
             apiRateLimitRpm={apiRateLimitRpm}

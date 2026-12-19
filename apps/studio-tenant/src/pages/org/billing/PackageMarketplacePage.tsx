@@ -1,6 +1,20 @@
 import * as React from "react";
 import { useTranslation } from "@k2net/i18n";
-import { PageLayout, PageHero, Card, Button, Badge, Input, cn } from "@k2net/ui";
+import {
+  PageLayout,
+  PageHero,
+  Card,
+  Button,
+  Badge,
+  Input,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@k2net/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
@@ -40,6 +54,8 @@ export function PackageMarketplacePage() {
   const [selectedPackageForOrder, setSelectedPackageForOrder] =
     React.useState<TenantMarketplacePackage | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = React.useState(false);
+  const [pendingCancelSub, setPendingCancelSub] =
+    React.useState<TenantPackageSubscription | null>(null);
 
   // Grouping category counts
   const categoryCounts = React.useMemo(() => {
@@ -74,20 +90,19 @@ export function PackageMarketplacePage() {
     navigate({ to: "/billing/plans" });
   };
 
-  const handleCancelAutoRenew = async (sub: TenantPackageSubscription) => {
-    const confirmed = window.confirm(
-      t("packages.marketplace.confirm_cancel_renew", {
-        name: sub.packageName,
-        date: sub.expiresAt ? new Date(sub.expiresAt).toLocaleDateString() : "-",
-      })
-    );
-    if (!confirmed) return;
+  const handleCancelAutoRenew = (sub: TenantPackageSubscription) => {
+    setPendingCancelSub(sub);
+  };
 
+  const handleConfirmCancelAutoRenew = async () => {
+    if (!pendingCancelSub) return;
+    const sub = pendingCancelSub;
     try {
       await cancelAutoRenew(sub.id);
       toast.success(
         t("packages.marketplace.toast_cancel_renew_success", { name: sub.packageName })
       );
+      setPendingCancelSub(null);
     } catch {
       toast.error(t("packages.marketplace.toast_cancel_renew_failed"));
     }
@@ -261,6 +276,52 @@ export function PackageMarketplacePage() {
         packageItem={selectedPackageForOrder}
         onOrderSuccess={refetchAll}
       />
+
+      {/* 5. Confirm Cancel Auto-Renew Dialog */}
+      <Dialog
+        open={Boolean(pendingCancelSub)}
+        onOpenChange={(open: boolean) => {
+          if (!open && !isCancelling) setPendingCancelSub(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold text-foreground">
+              {t("billing.confirm_cancel_renew_title")}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {pendingCancelSub
+                ? t("packages.marketplace.confirm_cancel_renew", {
+                    name: pendingCancelSub.packageName,
+                    date: pendingCancelSub.expiresAt
+                      ? new Date(pendingCancelSub.expiresAt).toLocaleDateString()
+                      : "-",
+                  })
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isCancelling}
+              onClick={() => setPendingCancelSub(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isCancelling}
+              onClick={() => void handleConfirmCancelAutoRenew()}
+            >
+              {t("billing.confirm_cancel_renew_cta")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageLayout>
   );
 }

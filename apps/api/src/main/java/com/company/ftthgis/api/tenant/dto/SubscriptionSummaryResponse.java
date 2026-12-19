@@ -29,6 +29,7 @@ public class SubscriptionSummaryResponse {
     private int archivedProjects;
     private int maxArchivedProjects;
     private int maxMembers;
+    private int usedMembers;
     private int effectiveMaxMembers;
 
     // Deprecated fields kept for backward compatibility with studio-admin
@@ -38,8 +39,10 @@ public class SubscriptionSummaryResponse {
     private int usedOdps;
     private int maxStorageGb;
     private double usedStorageGb;
+    private double usedCableKm;
     private int apiRateLimitMax;
     private int apiRateLimitUsed;
+    private long apiRequests24h;
 
     // Emergency Quota Booster
     private boolean isBoosterActive;
@@ -55,7 +58,11 @@ public class SubscriptionSummaryResponse {
     private int maxCustomers;
     private int usedCustomers;
     private int effectiveMaxCustomers;
+    private int maxPops;
+    private int usedPops;
     private int effectiveMaxPops;
+    private int maxRadiusNas;
+    private int usedRadiusNas;
     private int effectiveMaxRadiusNas;
 
     // Lifecycle & Dunning

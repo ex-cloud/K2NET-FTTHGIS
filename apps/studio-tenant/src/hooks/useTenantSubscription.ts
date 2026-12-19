@@ -21,6 +21,7 @@ export interface SubscriptionSummary {
   archivedProjects?: number;
   maxArchivedProjects?: number;
   maxMembers?: number;
+  usedMembers?: number;
   effectiveMaxMembers?: number;
 
   // Hardware Quotas & Live Usage
@@ -28,10 +29,24 @@ export interface SubscriptionSummary {
   usedOlts: number;
   maxOdps: number;
   usedOdps: number;
+  maxOdcs?: number;
+  usedOdcs?: number;
+  effectiveMaxOdcs?: number;
+  maxCustomers?: number;
+  usedCustomers?: number;
+  effectiveMaxCustomers?: number;
+  maxPops?: number;
+  usedPops?: number;
+  effectiveMaxPops?: number;
+  maxRadiusNas?: number;
+  usedRadiusNas?: number;
+  effectiveMaxRadiusNas?: number;
   maxStorageGb: number;
   usedStorageGb: number;
+  usedCableKm?: number;
   apiRateLimitMax: number;
   apiRateLimitUsed: number;
+  apiRequests24h?: number;
 
   // Emergency Quota Booster
   isBoosterActive: boolean;
@@ -66,10 +81,10 @@ const TIER_PROJECT_LIMITS: Record<NormalizedTier, number> = {
 };
 
 const TIER_MEMBER_LIMITS: Record<NormalizedTier, number> = {
-  free: 1,
-  starter: 5,
-  pro: 10,
-  enterprise: 100,
+  free: 3,
+  starter: 10,
+  pro: 35,
+  enterprise: 200,
 };
 
 function parseTier(rawInput?: string): NormalizedTier {
@@ -186,7 +201,7 @@ function resolveFeatureGates(summary: SubscriptionSummary | null | undefined, ti
     canAccessOltPoller: isProOrEnterprise,
     canAccessAiAssistant: isEnterprise,
     canAccessCustomDomain: isEnterprise,
-    canAccessSso: summary?.hasSso ?? isProOrEnterprise,
+    canAccessSso: summary?.hasSso ?? isEnterprise,
     canAccessApi: summary?.hasApiAccess ?? (tier !== "free"),
   };
 }

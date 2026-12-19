@@ -74,11 +74,34 @@ public class SystemHealthService {
         return response;
     }
 
+    private static final String SPATIAL_ENDPOINT_PREDICATE =
+            "(endpoint LIKE '/api/v1/map%' OR endpoint LIKE '/api/v1/spatial%' OR endpoint LIKE '/api/v1/martin%' OR endpoint LIKE '%/map%' " +
+            "OR endpoint LIKE '/api/v1/network/mvt%' OR endpoint LIKE '/api/v1/network/cad%' OR endpoint LIKE '/api/v1/network/topology%' " +
+            "OR endpoint LIKE '/api/v1/network/zones%' OR endpoint LIKE '/api/v1/network/annotations%' OR endpoint LIKE '/api/v1/network/qgis%' " +
+            "OR endpoint LIKE '/api/v1/ogc%' OR endpoint LIKE '/api/v1/gis%' OR endpoint LIKE '/api/v1/network/analytics%')";
+
+    private static final String STORAGE_MESSAGING_ENDPOINT_PREDICATE =
+            "(endpoint LIKE '/api/v1/notification%' OR endpoint LIKE '/api/v1/storage%' OR endpoint LIKE '/api/v1/payment%' " +
+            "OR endpoint LIKE '/api/v1/export%' OR endpoint LIKE '/api/v1/whatsapp%' OR endpoint LIKE '/api/v1/public/files%' " +
+            "OR endpoint LIKE '/api/v1/files%' OR endpoint LIKE '/api/v1/billing%')";
+
     public Map<String, Object> getNetworkAssetStats() {
         Map<String, Object> assets = new HashMap<>();
         try {
-            Long totalNodes = jdbcTemplate.queryForObject("SELECT count(*) FROM network_nodes", Long.class);
-            assets.put("totalAssets", totalNodes != null ? totalNodes : 0L);
+            Long totalNodes = jdbcTemplate.queryForObject("SELECT count(*) FROM network_nodes WHERE deleted_at IS NULL", Long.class);
+            long baseNodes = totalNodes != null ? totalNodes : 0L;
+            long pops = safeCount("SELECT count(*) FROM network_pops WHERE deleted_at IS NULL");
+            long poles = safeCount("SELECT count(*) FROM network_poles WHERE deleted_at IS NULL");
+            long closures = safeCount("SELECT count(*) FROM joint_closures WHERE deleted_at IS NULL");
+            long homepasses = safeCount("SELECT count(*) FROM homepasses WHERE deleted_at IS NULL");
+            long zones = safeCount("SELECT count(*) FROM cad_zones WHERE deleted_at IS NULL");
+            assets.put("totalAssets", baseNodes + pops + poles + closures + homepasses + zones);
+            assets.put("nodes", baseNodes);
+            assets.put("pops", pops);
+            assets.put("poles", poles);
+            assets.put("closures", closures);
+            assets.put("homepasses", homepasses);
+            assets.put("zones", zones);
         } catch (Exception e) {
             log.debug("Failed to query network_nodes count: {}", e.getMessage());
             assets.put("totalAssets", 0L);
@@ -86,15 +109,32 @@ public class SystemHealthService {
         return assets;
     }
 
+    private long safeCount(String sql) {
+        try {
+            Long val = jdbcTemplate.queryForObject(sql, Long.class);
+            return val != null ? val : 0L;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
     public int getSpatialAvgLatency() {
         try {
             Integer lat = jdbcTemplate.queryForObject(
                     "SELECT round(avg(response_time_ms)) FROM api_request_logs " +
-                    "WHERE (endpoint LIKE '/api/v1/map%' OR endpoint LIKE '/api/v1/spatial%' OR endpoint LIKE '/api/v1/martin%' OR endpoint LIKE '%/map%') " +
+                    "WHERE " + SPATIAL_ENDPOINT_PREDICATE + " " +
                     "AND created_at >= NOW() - INTERVAL '24 hours'",
                     Integer.class
             );
-            return lat != null && lat > 0 ? lat : 24;
+            if (lat != null && lat > 0) {
+                return lat;
+            }
+            Integer overallLat = jdbcTemplate.queryForObject(
+                    "SELECT round(avg(response_time_ms)) FROM api_request_logs " +
+                    "WHERE created_at >= NOW() - INTERVAL '24 hours'",
+                    Integer.class
+            );
+            return overallLat != null && overallLat > 0 ? overallLat : 24;
         } catch (Exception e) {
             log.debug("Failed to query spatial avg latency: {}", e.getMessage());
             return 24;
@@ -254,9 +294,9 @@ public class SystemHealthService {
                     "SELECT " +
                     "  to_char(created_at, 'HH24:00') as hr, " +
                     "  CASE " +
-                    "    WHEN endpoint LIKE '/api/v1/map%' OR endpoint LIKE '/api/v1/spatial%' OR endpoint LIKE '/api/v1/martin%' OR endpoint LIKE '%/map%' THEN 'map' " +
-                    "    WHEN endpoint LIKE '/api/v1/notification%' OR endpoint LIKE '/api/v1/storage%' OR endpoint LIKE '/api/v1/payment%' OR endpoint LIKE '/api/v1/export%' OR endpoint LIKE '/api/v1/whatsapp%' THEN 'messaging' " +
-                    "    WHEN endpoint LIKE '/api/v1/auth%' OR endpoint LIKE '/api/v1/users%' OR endpoint LIKE '/api/v1/roles%' THEN 'iam' " +
+                    "    WHEN " + SPATIAL_ENDPOINT_PREDICATE + " THEN 'map' " +
+                    "    WHEN " + STORAGE_MESSAGING_ENDPOINT_PREDICATE + " THEN 'messaging' " +
+                    "    WHEN endpoint LIKE '/api/v1/auth%' OR endpoint LIKE '/api/v1/users%' OR endpoint LIKE '/api/v1/roles%' OR endpoint LIKE '/api/v1/security%' THEN 'iam' " +
                     "    ELSE 'core' " +
                     "  END as category, " +
                     "  count(*) as hits, " +
@@ -336,8 +376,8 @@ public class SystemHealthService {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                     "SELECT " +
                     "  CASE " +
-                    "    WHEN endpoint LIKE '/api/v1/map%' OR endpoint LIKE '/api/v1/spatial%' OR endpoint LIKE '/api/v1/martin%' OR endpoint LIKE '%/map%' THEN 'map' " +
-                    "    WHEN endpoint LIKE '/api/v1/notification%' OR endpoint LIKE '/api/v1/storage%' OR endpoint LIKE '/api/v1/payment%' OR endpoint LIKE '/api/v1/export%' OR endpoint LIKE '/api/v1/whatsapp%' THEN 'storage' " +
+                    "    WHEN " + SPATIAL_ENDPOINT_PREDICATE + " THEN 'map' " +
+                    "    WHEN " + STORAGE_MESSAGING_ENDPOINT_PREDICATE + " THEN 'storage' " +
                     "    WHEN endpoint LIKE '/api/v1/auth%' OR endpoint LIKE '/api/v1/users%' OR endpoint LIKE '/api/v1/roles%' OR endpoint LIKE '/api/v1/security%' THEN 'iam' " +
                     "    ELSE 'core' " +
                     "  END as category, " +

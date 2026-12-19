@@ -6,6 +6,7 @@ import {
   useSubscriptionPlans,
   type SubscriptionPlanMaster,
 } from "@/hooks/useSubscriptionPlans";
+import { usePlatformPackages } from "@/hooks/usePlatformPackages";
 import { PlanKpiCards } from "@/components/licenses/PlanKpiCards";
 import { PlanTiersGrid } from "@/components/licenses/PlanTiersGrid";
 import { EditSubscriptionPlanModal } from "@/components/licenses/EditSubscriptionPlanModal";
@@ -14,6 +15,18 @@ import { PlanVersionsModal } from "@/components/licenses/PlanVersionsModal";
 export default function LicensePlansPage() {
   const { t } = useTranslation();
   const { data: plans = [], isLoading, refetch, isFetching } = useSubscriptionPlans();
+  const { data: packages = [] } = usePlatformPackages();
+  const includedPackageSummaries = React.useMemo(
+    () =>
+      packages
+        .filter((pkg) => pkg.published || pkg.lifecycleStatus === "PUBLISHED" || pkg.lifecycleStatus === "CORE_BUNDLED")
+        .map((pkg) => ({
+          code: pkg.packageCode,
+          name: pkg.packageName,
+          includedInTiers: pkg.includedInTiers,
+        })),
+    [packages]
+  );
 
   const [selectedPlan, setSelectedPlan] = React.useState<SubscriptionPlanMaster | null>(null);
   const [editModalOpen, setEditModalOpen] = React.useState<boolean>(false);
@@ -74,6 +87,7 @@ export default function LicensePlansPage() {
       <PlanKpiCards plans={plans} loading={isLoading} />
       <PlanTiersGrid
         plans={plans}
+        packages={includedPackageSummaries}
         loading={isLoading}
         onEdit={handleOpenEdit}
         onManageVersions={handleOpenVersions}

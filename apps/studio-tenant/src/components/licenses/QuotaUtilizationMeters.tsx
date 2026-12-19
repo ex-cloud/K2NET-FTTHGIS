@@ -1,5 +1,18 @@
 import * as React from "react";
-import { Server, Network, HardDrive, Activity, AlertTriangle, Layers, Users, type LucideIcon } from "lucide-react";
+import {
+  Server,
+  Network,
+  HardDrive,
+  Activity,
+  AlertTriangle,
+  Layers,
+  Users,
+  Building2,
+  Box,
+  Radio,
+  UserCheck,
+  type LucideIcon,
+} from "lucide-react";
 import { Card } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import type { TenantLicenseDetails } from "../../hooks/useTenantLicense";
@@ -127,19 +140,28 @@ function calcApiItem(
   };
 }
 
-function calcCustomersItem(
-  quotaSummary: { usedCustomers?: number; maxCustomers?: number; effectiveMaxCustomers?: number } | undefined,
-  title: string
+function firstNum(fallback: number, ...vals: Array<number | null | undefined>): number {
+  for (const v of vals) {
+    if (typeof v === "number") return v;
+  }
+  return fallback;
+}
+
+function calcSimpleItem(
+  id: string,
+  title: string,
+  icon: LucideIcon,
+  used: number,
+  max: number,
+  unit: string
 ): QuotaMetricItem {
-  const max = quotaSummary?.effectiveMaxCustomers ?? quotaSummary?.maxCustomers ?? 100;
-  const used = quotaSummary?.usedCustomers ?? 0;
   return {
-    id: "customers",
+    id,
     title,
-    icon: Users,
+    icon,
     used,
     max,
-    unit: "Subs",
+    unit,
     percent: Math.min(100, Math.round((used / Math.max(1, max)) * 100)),
   };
 }
@@ -150,11 +172,22 @@ function resolveQuotaMetrics(
   quotaSummary: { usedCustomers?: number; maxCustomers?: number; effectiveMaxCustomers?: number } | undefined,
   t: (key: string) => string
 ): QuotaMetricItem[] {
+  const maxPops = firstNum(1, summary?.effectiveMaxPops, summary?.maxPops);
+  const maxOdcs = firstNum(10, license?.overrideMaxOdcs, license?.entitlements?.maxOdcs, summary?.effectiveMaxOdcs, summary?.maxOdcs);
+  const maxRadiusNas = firstNum(1, summary?.effectiveMaxRadiusNas, summary?.maxRadiusNas);
+  const maxMembers = firstNum(3, summary?.effectiveMaxMembers, summary?.maxMembers);
+  const customersMax = firstNum(100, quotaSummary?.effectiveMaxCustomers, quotaSummary?.maxCustomers, summary?.effectiveMaxCustomers, summary?.maxCustomers);
+  const customersUsed = Math.max(firstNum(0, quotaSummary?.usedCustomers), firstNum(0, summary?.usedCustomers));
+
   return [
     calcProjectItem(license, summary, t("license.tenant.quota_projects")),
+    calcSimpleItem("pops", t("license.tenant.quota_pops"), Building2, firstNum(0, summary?.usedPops), maxPops, "POP"),
     calcOltItem(license, summary, t("license.tenant.quota_olts")),
+    calcSimpleItem("odcs", t("license.tenant.quota_odcs"), Box, firstNum(0, summary?.usedOdcs), maxOdcs, "ODC"),
     calcOdpItem(license, summary, t("license.tenant.quota_odps")),
-    calcCustomersItem(quotaSummary, t("license.tenant.quota_customers")),
+    calcSimpleItem("radius_nas", t("license.tenant.quota_radius_nas"), Radio, firstNum(0, summary?.usedRadiusNas), maxRadiusNas, "NAS"),
+    calcSimpleItem("customers", t("license.tenant.quota_customers"), Users, customersUsed, customersMax, "Subs"),
+    calcSimpleItem("members", t("license.tenant.quota_members"), UserCheck, firstNum(0, summary?.usedMembers), maxMembers, "Seats"),
     calcStorageItem(license, summary, t("license.tenant.quota_storage")),
     calcApiItem(summary, t("license.tenant.quota_api_rpm")),
   ];

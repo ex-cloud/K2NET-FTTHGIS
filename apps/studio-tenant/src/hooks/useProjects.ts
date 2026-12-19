@@ -17,6 +17,10 @@ export interface Project {
   odpCount?: number;
   cableLengthKm?: number;
   oltCount?: number;
+  popCount?: number;
+  poleCount?: number;
+  homepassCount?: number;
+  zoneCount?: number;
   totalSubscribers?: number;
   onlineSubscribers?: number;
   organizationId?: string;

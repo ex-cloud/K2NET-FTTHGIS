@@ -43,6 +43,15 @@ public class UpdateSubscriptionPlanRequest {
     @Min(value = 0, message = "Maksimum OLT minimal 0")
     private Integer maxOlts;
 
+    @Min(value = 0, message = "Maksimum POP minimal 0")
+    private Integer maxPops;
+
+    @Min(value = 0, message = "Maksimum RADIUS NAS minimal 0")
+    private Integer maxRadiusNas;
+
+    @Min(value = 1, message = "Maksimum anggota tim minimal 1")
+    private Integer maxMembers;
+
     @Min(value = 0, message = "Maksimum storage minimal 0 GB")
     private Integer maxStorageGb;
 

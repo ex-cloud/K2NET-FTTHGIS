@@ -40,6 +40,9 @@ public class OrganizationSubscriptionService {
     private final com.company.ftthgis.domain.tenant.repository.TenantSubscriptionRepository tenantSubscriptionRepository;
     private final com.company.ftthgis.domain.tenant.repository.PlanVersionRepository planVersionRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private void syncLicenseWithPlan(Organization org, SubscriptionPlan newPlan, String action) {
         try {
             // 1. Synchronize or create TenantSubscription record
@@ -150,7 +153,15 @@ public class OrganizationSubscriptionService {
         int effectiveMaxOdcs = projectQuotaService.getEffectiveMaxOdcs(org);
         int usedOdcs = (int) projectQuotaService.getUsedOdcs(org.getId());
         int effectiveMaxPops = projectQuotaService.getEffectiveMaxPops(org);
+        int usedPops = (int) projectQuotaService.getUsedPops(org.getId());
         int effectiveMaxRadiusNas = projectQuotaService.getEffectiveMaxRadiusNas(org);
+        int usedRadiusNas = queryOrgCount("SELECT COUNT(*) FROM radius_nas_devices WHERE organization_id = ? AND deleted_at IS NULL", org.getId());
+        int usedMembers = queryOrgCount("SELECT COUNT(*) FROM organization_members WHERE organization_id = ?", org.getId());
+        double usedCableKm = queryOrgDouble("SELECT COALESCE(SUM(length_meters), 0) / 1000.0 FROM network_edges WHERE organization_id = ? AND deleted_at IS NULL", org.getId());
+        long apiRequests24h = queryOrgApiRequests(org, "24 hours");
+        if (apiRateLimitUsed <= 0) {
+            apiRateLimitUsed = (int) Math.min(Integer.MAX_VALUE, queryOrgApiRequests(org, "1 hour"));
+        }
 
         // 2. Booster Status
         boolean isBoosterActive = org.isBoosterActive();
@@ -187,7 +198,7 @@ public class OrganizationSubscriptionService {
                 .status(org.getStatus().name())
                 .planTier(planTier)
                 .planName(planName)
-                .planPrice(plan != null && plan.getPrice() != null ? plan.getPrice() : BigDecimal.valueOf(3900000))
+                .planPrice(plan != null && plan.getPrice() != null ? plan.getPrice() : BigDecimal.valueOf(2500000))
                 .planCycle(org.getPlanCycle() != null ? org.getPlanCycle() : "MONTHLY")
                 // Standardized Project & Archive quota fields
                 .maxProjects(effectiveMaxProjects)
@@ -196,6 +207,7 @@ public class OrganizationSubscriptionService {
                 .archivedProjects(archivedProjects)
                 .maxArchivedProjects(maxArchivedProjects)
                 .maxMembers(effectiveMaxMembers)
+                .usedMembers(usedMembers)
                 .effectiveMaxMembers(effectiveMaxMembers)
                 // Hardware OLT fields (independent from projects)
                 .maxOlts(effectiveMaxOlts)
@@ -204,8 +216,10 @@ public class OrganizationSubscriptionService {
                 .usedOdps(usedOdps)
                 .maxStorageGb(maxStorageGb)
                 .usedStorageGb(usedStorageGb)
+                .usedCableKm(Math.round(usedCableKm * 100.0) / 100.0)
                 .apiRateLimitMax(apiRateLimitMax)
                 .apiRateLimitUsed(apiRateLimitUsed)
+                .apiRequests24h(apiRequests24h)
                 .isBoosterActive(isBoosterActive)
                 .boosterOlts(boosterOlts)
                 .boosterOdps(boosterOdps)
@@ -219,7 +233,11 @@ public class OrganizationSubscriptionService {
                 .maxCustomers(effectiveMaxCustomers)
                 .usedCustomers(usedCustomers)
                 .effectiveMaxCustomers(effectiveMaxCustomers)
+                .maxPops(effectiveMaxPops)
+                .usedPops(usedPops)
                 .effectiveMaxPops(effectiveMaxPops)
+                .maxRadiusNas(effectiveMaxRadiusNas)
+                .usedRadiusNas(usedRadiusNas)
                 .effectiveMaxRadiusNas(effectiveMaxRadiusNas)
                 .trialExpiresAt(org.getTrialExpiresAt())
                 .isTrialExpired(isTrialExpired)
@@ -580,5 +598,55 @@ public class OrganizationSubscriptionService {
         if (upper.contains("PRO")) return "PRO";
         if (upper.contains("ENTERPRISE") || upper.contains("CUSTOM")) return "ENTERPRISE";
         return "PRO";
+    }
+
+    private int queryOrgCount(String sql, UUID orgId) {
+        if (jdbcTemplate == null || orgId == null) return 0;
+        try {
+            Long val = jdbcTemplate.queryForObject(sql, Long.class, orgId);
+            return val != null ? (int) Math.min(Integer.MAX_VALUE, val) : 0;
+        } catch (Exception e) {
+            log.debug("queryOrgCount skipped: {}", e.getMessage());
+            return 0;
+        }
+    }
+
+    private double queryOrgDouble(String sql, UUID orgId) {
+        if (jdbcTemplate == null || orgId == null) return 0.0;
+        try {
+            Double val = jdbcTemplate.queryForObject(sql, Double.class, orgId);
+            return val != null ? val : 0.0;
+        } catch (Exception e) {
+            log.debug("queryOrgDouble skipped: {}", e.getMessage());
+            return 0.0;
+        }
+    }
+
+    private long queryOrgApiRequests(Organization org, String intervalExpr) {
+        if (jdbcTemplate == null || org == null) return 0L;
+        String safeInterval = "1 hour".equals(intervalExpr) ? "1 hour" : "24 hours";
+        try {
+            if (Boolean.TRUE.equals(org.getIsPlatformRoot())) {
+                Long val = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM api_request_logs WHERE created_at >= NOW() - INTERVAL '" + safeInterval + "'",
+                        Long.class
+                );
+                return val != null ? val : 0L;
+            }
+            String slug = org.getSlug() != null ? org.getSlug().trim().toLowerCase(Locale.ROOT) : "";
+            if (slug.isEmpty()) return 0L;
+            Long val = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM api_request_logs " +
+                    "WHERE created_at >= NOW() - INTERVAL '" + safeInterval + "' " +
+                    "AND (endpoint LIKE ? OR endpoint LIKE ?)",
+                    Long.class,
+                    "/api/v1/organizations/" + slug + "%",
+                    "%tenant=" + slug + "%"
+            );
+            return val != null ? val : 0L;
+        } catch (Exception e) {
+            log.debug("queryOrgApiRequests skipped: {}", e.getMessage());
+            return 0L;
+        }
     }
 }

@@ -16,11 +16,22 @@ import {
   HardDrive,
   Activity,
   GitBranch,
+  Building2,
+  Radio,
+  UserCheck,
+  Package,
 } from "lucide-react";
 import type { SubscriptionPlanMaster } from "@/hooks/useSubscriptionPlans";
 
+export interface PlanIncludedPackageSummary {
+  code: string;
+  name: string;
+  includedInTiers?: string[];
+}
+
 interface PlanTiersGridProps {
   plans: SubscriptionPlanMaster[];
+  packages?: PlanIncludedPackageSummary[];
   loading?: boolean;
   onEdit: (plan: SubscriptionPlanMaster) => void;
   onManageVersions?: (plan: SubscriptionPlanMaster) => void;
@@ -35,7 +46,7 @@ function formatIdr(val?: number): string {
   }).format(val);
 }
 
-export function PlanTiersGrid({ plans, loading, onEdit, onManageVersions }: PlanTiersGridProps) {
+export function PlanTiersGrid({ plans, packages = [], loading, onEdit, onManageVersions }: PlanTiersGridProps) {
   const { t } = useTranslation();
 
   // Sort plans standard order: FREE -> STARTER -> PRO -> ENTERPRISE
@@ -137,11 +148,31 @@ export function PlanTiersGrid({ plans, loading, onEdit, onManageVersions }: Plan
 
                   <div className="flex items-center justify-between text-xs">
                     <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <Building2 className="size-3.5" />
+                      {t("license.modal.max_pops")}
+                    </span>
+                    <span className="font-mono font-medium text-foreground">
+                      {(plan.maxPops ?? 1).toLocaleString("id-ID")}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
                       <Server className="size-3.5" />
                       {t("license.modal.max_olts_capacity")}
                     </span>
                     <span className="font-mono font-medium text-foreground">
                       {(plan.maxOlts ?? 1).toLocaleString("id-ID")}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <Radio className="size-3.5" />
+                      {t("license.modal.max_radius_nas")}
+                    </span>
+                    <span className="font-mono font-medium text-foreground">
+                      {(plan.maxRadiusNas ?? 1).toLocaleString("id-ID")}
                     </span>
                   </div>
 
@@ -172,6 +203,16 @@ export function PlanTiersGrid({ plans, loading, onEdit, onManageVersions }: Plan
                     </span>
                     <span className="font-mono font-medium text-foreground">
                       {plan.maxCustomers?.toLocaleString("id-ID")}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <UserCheck className="size-3.5" />
+                      {t("license.modal.max_members")}
+                    </span>
+                    <span className="font-mono font-medium text-foreground">
+                      {(plan.maxMembers ?? 3).toLocaleString("id-ID")}
                     </span>
                   </div>
 
@@ -249,6 +290,52 @@ export function PlanTiersGrid({ plans, loading, onEdit, onManageVersions }: Plan
                   </div>
                 </div>
               </div>
+
+              {/* Included Marketplace Modules */}
+              {(() => {
+                const upperTier = plan.name.toUpperCase();
+                const included = packages.filter((pkg) =>
+                  (pkg.includedInTiers || []).map((x) => x.toUpperCase()).includes(upperTier)
+                );
+                return (
+                  <div className="space-y-1.5 text-xs pt-2 border-t border-border/60">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1 text-[10px] font-mono tracking-wider uppercase text-foreground/75 dark:text-muted-foreground font-semibold">
+                        <Package className="size-3" />
+                        {t("license.modal.included_modules_heading")}
+                      </span>
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {included.length}
+                      </span>
+                    </div>
+                    {included.length === 0 ? (
+                      <span className="text-[11px] text-muted-foreground/70 block">
+                        {t("license.modal.included_modules_none")}
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {included.slice(0, 4).map((pkg) => (
+                          <Badge
+                            key={pkg.code}
+                            variant="outline"
+                            className="text-[10px] font-normal px-1.5 py-0 border-border/70 bg-muted/30 text-foreground"
+                          >
+                            {pkg.name}
+                          </Badge>
+                        ))}
+                        {included.length > 4 && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-mono px-1.5 py-0 border-border/70 bg-muted/20 text-muted-foreground"
+                          >
+                            +{included.length - 4}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Footer Actions */}

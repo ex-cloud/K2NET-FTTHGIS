@@ -41,10 +41,10 @@ public class ProjectController {
                 List<Project> specificProjects = projectRepository.findByOrganizationSlugAndUserId(
                         orgSlug, apiPrincipal.ownerUserId());
                 if (specificProjects != null && !specificProjects.isEmpty()) {
-                    return ResponseEntity.ok(specificProjects);
+                    return ResponseEntity.ok(enrichList(specificProjects));
                 }
             }
-            return ResponseEntity.ok(projectRepository.findByOrganizationSlug(orgSlug));
+            return ResponseEntity.ok(enrichList(projectRepository.findByOrganizationSlug(orgSlug)));
         }
         if (!(auth.getPrincipal() instanceof Jwt)) {
             return ResponseEntity.status(401).build();
@@ -63,7 +63,7 @@ public class ProjectController {
                     ? platformRealmValidator.isPlatformRealm(issuer)
                     : issuer.contains("/realms/ftth-realm");
             if (isSuperAdmin && isFromSystemRealm) {
-                return ResponseEntity.ok(projectRepository.findByOrganizationSlug(orgSlug));
+                return ResponseEntity.ok(enrichList(projectRepository.findByOrganizationSlug(orgSlug)));
             }
         }
 
@@ -75,16 +75,16 @@ public class ProjectController {
                 var user = userOpt.get();
                 if (user.getRole() != null && 
                     ("TENT-01".equals(user.getRole().getCode()) || "admin".equalsIgnoreCase(user.getRole().getName()))) {
-                    return ResponseEntity.ok(projectRepository.findByOrganizationSlug(orgSlug));
+                    return ResponseEntity.ok(enrichList(projectRepository.findByOrganizationSlug(orgSlug)));
                 }
                 
                 // 3. Regular user - return joined projects if restricted to specific projects,
                 // or all organization projects if user has org-wide access ("All Projects" scope)
                 List<Project> specificProjects = projectRepository.findByOrganizationSlugAndUserId(orgSlug, userId);
                 if (specificProjects != null && !specificProjects.isEmpty()) {
-                    return ResponseEntity.ok(specificProjects);
+                    return ResponseEntity.ok(enrichList(specificProjects));
                 }
-                return ResponseEntity.ok(projectRepository.findByOrganizationSlug(orgSlug));
+                return ResponseEntity.ok(enrichList(projectRepository.findByOrganizationSlug(orgSlug)));
             }
         } catch (Exception e) {
             return ResponseEntity.status(500).build();
@@ -97,8 +97,22 @@ public class ProjectController {
     @PreAuthorize("@tenantSecurity.isOwner(#orgSlug) and @tenantSecurity.canAccessProject(#projectId) and hasAuthority('projects.view')")
     public ResponseEntity<Project> getProjectById(@PathVariable String orgSlug, @PathVariable UUID projectId) {
         return projectRepository.findById(projectId)
+                .map(p -> {
+                    enrichList(List.of(p));
+                    return p;
+                })
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    private List<Project> enrichList(List<Project> list) {
+        if (list == null || list.isEmpty()) {
+            return list;
+        }
+        if (projectService != null) {
+            projectService.enrichProjectMetrics(list);
+        }
+        return list;
     }
 
     @PostMapping

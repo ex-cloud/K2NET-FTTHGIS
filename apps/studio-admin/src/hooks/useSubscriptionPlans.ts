@@ -14,6 +14,9 @@ export interface SubscriptionPlanMaster {
   maxOdps: number;
   maxCustomers: number;
   maxOlts?: number;
+  maxPops?: number;
+  maxRadiusNas?: number;
+  maxMembers?: number;
   maxStorageGb?: number;
   apiRateLimitRpm?: number;
   hasSso: boolean;
@@ -31,6 +34,9 @@ export interface UpdateSubscriptionPlanPayload {
   maxOdps?: number;
   maxCustomers?: number;
   maxOlts?: number;
+  maxPops?: number;
+  maxRadiusNas?: number;
+  maxMembers?: number;
   maxStorageGb?: number;
   apiRateLimitRpm?: number;
   hasSso?: boolean;

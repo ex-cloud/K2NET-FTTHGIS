@@ -54,6 +54,7 @@ export interface TenantMarketplacePackage {
   billingType: PackageBillingType;
   priceMonthly: number;
   minPlanTier?: string;
+  includedInTiers?: string[];
   prerequisiteCodes?: string[];
   conflictCodes?: string[];
   featureKey?: string;

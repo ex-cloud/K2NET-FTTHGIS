@@ -31,7 +31,7 @@ function ManagedAssetsValue({ loading, totalAssets }: { loading: boolean; totalA
     <div className="flex items-center gap-2">
       <span className="text-2xl sm:text-3xl font-bold">{totalAssets.toLocaleString()}</span>
       <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/40 text-foreground/85 border border-border/60">
-        OLT · ODP · OHC
+        POP · OLT · ODC · ODP
       </span>
     </div>
   );

@@ -43,9 +43,11 @@ function ProjectCardItem({
   const { t, formatNumber } = useTranslation();
   const statusInfo = getProjectStatusInfo(project.status, t);
   const isArchived = project.status === "ARCHIVED";
+  const oltCount = project.oltCount ?? 0;
+  const popCount = project.popCount ?? 0;
   const oltHealthLabel = isArchived
     ? t("projects.archived_badge")
-    : `${project.oltCount || 1} OLT ${t("projects.olt_online")}`;
+    : `${popCount} POP · ${oltCount} OLT`;
 
   return (
     <Card
@@ -253,9 +255,11 @@ function ProjectTableRowItem({
   const { t, formatNumber } = useTranslation();
   const statusInfo = getProjectStatusInfo(project.status, t);
   const isArchived = project.status === "ARCHIVED";
+  const oltCount = project.oltCount ?? 0;
+  const popCount = project.popCount ?? 0;
   const oltHealthLabel = isArchived
     ? t("projects.archived_badge")
-    : `${project.oltCount || 1} OLT ${t("projects.olt_online")}`;
+    : `${popCount} POP · ${oltCount} OLT`;
 
   return (
     <Card
