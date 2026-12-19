@@ -5,11 +5,11 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Map;
 
 /**
- * Data Transfer Object for Tenant-scoped Audit Events (Organization & Project Scope).
+ * Data Transfer Object for Tenant-scoped Audit Events (Organization, Team & Project Scope).
  */
 @Data
 @Builder
@@ -25,13 +25,13 @@ public class TenantAuditEventDto {
     private String action;
     private String resourceType;
     private String resourceId;
-    private String scope;        // "ORGANIZATION", "PROJECT", "SYSTEM"
-    private String category;     // "NETWORK", "IAM", "TASK", "SETTINGS", "SECURITY", "BILLING", "OPERATIONS"
+    private String scope;        // "ORGANIZATION", "TEAM", "PROJECT", "SYSTEM"
+    private String category;     // Canonical Org or Project taxonomy category
     private String severity;     // "INFO", "WARN", "ERROR", "CRITICAL"
     private String projectId;
     private String projectName;
     private Map<String, Object> oldValue;
     private Map<String, Object> newValue;
     private Map<String, Object> metadata;
-    private LocalDateTime occurredAt;
+    private OffsetDateTime occurredAt;
 }

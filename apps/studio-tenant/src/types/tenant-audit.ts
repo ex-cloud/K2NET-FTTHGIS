@@ -3,7 +3,7 @@
  * Supports both Organization Scope (/settings/audit-logs) and Project Scope (/project/:projectId/settings/audit-logs)
  */
 
-export type TenantAuditScope = "ORGANIZATION" | "PROJECT" | "SYSTEM";
+export type TenantAuditScope = "ORGANIZATION" | "TEAM" | "PROJECT" | "SYSTEM";
 
 export type TenantAuditSeverity = "INFO" | "WARN" | "ERROR" | "CRITICAL";
 
@@ -61,8 +61,8 @@ export interface TenantAuditStats {
 }
 
 export interface TenantAuditDateRange {
-  from: Date;
-  to: Date;
+  from?: Date;
+  to?: Date;
 }
 
 export interface TenantAuditFilterState {

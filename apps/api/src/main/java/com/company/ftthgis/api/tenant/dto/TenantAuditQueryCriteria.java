@@ -5,10 +5,10 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
- * Filter criteria for querying audit logs at tenant organization and project levels.
+ * Filter criteria for querying audit logs at tenant organization, team, and project levels.
  */
 @Data
 @Builder
@@ -23,8 +23,8 @@ public class TenantAuditQueryCriteria {
     private String category;
     private String severity;
     private String projectId;
-    private LocalDateTime startDate;
-    private LocalDateTime endDate;
+    private OffsetDateTime startDate;
+    private OffsetDateTime endDate;
 
     @Builder.Default
     private int page = 0;

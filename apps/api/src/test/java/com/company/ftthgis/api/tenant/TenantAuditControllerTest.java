@@ -24,7 +24,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.lang.reflect.Method;
-import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.UUID;
 
@@ -66,14 +65,15 @@ class TenantAuditControllerTest {
                 "getOrganizationAuditEvents",
                 String.class, String.class, String.class, String.class, String.class,
                 String.class, String.class, String.class, String.class,
-                LocalDateTime.class, LocalDateTime.class, int.class, int.class, String.class
+                String.class, String.class, int.class, int.class, String.class
         );
         PreAuthorize orgEventsAuth = AnnotationUtils.findAnnotation(getOrgEvents, PreAuthorize.class);
         assertNotNull(orgEventsAuth, "getOrganizationAuditEvents must be protected");
         assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", orgEventsAuth.value());
 
         // 2. Organization Audit Stats
-        Method getOrgStats = TenantAuditController.class.getDeclaredMethod("getOrganizationAuditStats", String.class);
+        Method getOrgStats = TenantAuditController.class.getDeclaredMethod(
+                "getOrganizationAuditStats", String.class, String.class, String.class, String.class);
         PreAuthorize orgStatsAuth = AnnotationUtils.findAnnotation(getOrgStats, PreAuthorize.class);
         assertNotNull(orgStatsAuth, "getOrganizationAuditStats must be protected");
         assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", orgStatsAuth.value());
@@ -83,7 +83,7 @@ class TenantAuditControllerTest {
                 "exportOrganizationAuditCsv",
                 String.class, String.class, String.class, String.class, String.class,
                 String.class, String.class, String.class,
-                LocalDateTime.class, LocalDateTime.class
+                String.class, String.class
         );
         PreAuthorize exportOrgAuth = AnnotationUtils.findAnnotation(exportOrgCsv, PreAuthorize.class);
         assertNotNull(exportOrgAuth, "exportOrganizationAuditCsv must be protected");
@@ -94,14 +94,15 @@ class TenantAuditControllerTest {
                 "getProjectAuditEvents",
                 String.class, UUID.class, String.class, String.class, String.class, String.class,
                 String.class, String.class,
-                LocalDateTime.class, LocalDateTime.class, int.class, int.class, String.class
+                String.class, String.class, int.class, int.class, String.class
         );
         PreAuthorize projEventsAuth = AnnotationUtils.findAnnotation(getProjectEvents, PreAuthorize.class);
         assertNotNull(projEventsAuth, "getProjectAuditEvents must be protected");
         assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('network.audit') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", projEventsAuth.value());
 
         // 5. Project Audit Stats
-        Method getProjectStats = TenantAuditController.class.getDeclaredMethod("getProjectAuditStats", String.class, UUID.class);
+        Method getProjectStats = TenantAuditController.class.getDeclaredMethod(
+                "getProjectAuditStats", String.class, UUID.class, String.class, String.class);
         PreAuthorize projStatsAuth = AnnotationUtils.findAnnotation(getProjectStats, PreAuthorize.class);
         assertNotNull(projStatsAuth, "getProjectAuditStats must be protected");
         assertEquals("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('network.audit') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))", projStatsAuth.value());
@@ -111,7 +112,7 @@ class TenantAuditControllerTest {
                 "exportProjectAuditCsv",
                 String.class, UUID.class, String.class, String.class, String.class,
                 String.class, String.class, String.class,
-                LocalDateTime.class, LocalDateTime.class
+                String.class, String.class
         );
         PreAuthorize exportProjAuth = AnnotationUtils.findAnnotation(exportProjCsv, PreAuthorize.class);
         assertNotNull(exportProjAuth, "exportProjectAuditCsv must be protected");
@@ -147,9 +148,11 @@ class TenantAuditControllerTest {
                 .totalEvents7d(120)
                 .build();
 
-        when(tenantAuditService.getOrganizationAuditStats("telkom-isp")).thenReturn(stats);
+        when(tenantAuditService.getOrganizationAuditStats(eq("telkom-isp"), any(), any(), any())).thenReturn(stats);
 
         mockMvc.perform(get("/api/v1/tenants/telkom-isp/audit-events/stats")
+                        .param("scope", "TEAM")
+                        .param("startDate", "2026-12-18T09:00:00.000Z")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalEvents24h").value(15))

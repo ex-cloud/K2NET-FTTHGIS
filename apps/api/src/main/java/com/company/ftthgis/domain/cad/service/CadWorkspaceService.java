@@ -819,6 +819,7 @@ public class CadWorkspaceService {
         if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, permission)) {
             throw new AccessDeniedException("Insufficient project permission: " + permission);
         }
+        com.company.ftthgis.config.tenant.AuditContext.setProject(project.getName(), project.getId());
         return project;
     }
 

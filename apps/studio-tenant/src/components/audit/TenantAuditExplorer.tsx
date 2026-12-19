@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  Button,
   LogsTableGridShell,
   LogsHistogramCore,
   LogsStatusBar,
@@ -8,9 +9,11 @@ import {
   type LogsTableColumn,
   buildHistogramDataFromLogs,
 } from "@k2net/ui";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import { toast } from "sonner";
 import { useTenantAudit, type UseTenantAuditOptions } from "../../hooks/useTenantAudit";
+import { resolveTimeRangeBounds } from "./audit-time-utils";
 import { TenantLogsFilterSidebar } from "./TenantLogsFilterSidebar";
 import { TenantLogsTopHeader } from "./TenantLogsTopHeader";
 import { TenantLogsRowItem } from "./TenantLogsRowItem";
@@ -21,6 +24,7 @@ interface TenantAuditExplorerProps {
   scope: TenantAuditScope;
   projectId?: string;
   initialCategory?: string;
+  defaultSidebarCollapsed?: boolean;
   title?: string;
   description?: string;
 }
@@ -62,7 +66,10 @@ function matchesCategory(event: TenantAuditEvent, categories: Set<string>): bool
 }
 
 function matchesSeverity(event: TenantAuditEvent, severities: Set<string>): boolean {
-  return severities.size === 0 || severities.has((event.severity || "INFO").toUpperCase());
+  if (severities.size === 0) return true;
+  const raw = (event.severity || "INFO").toUpperCase();
+  const norm = raw === "WARNING" ? "WARN" : raw;
+  return severities.has(norm) || severities.has(raw);
 }
 
 function matchesLevel(event: TenantAuditEvent, levels: Set<string>): boolean {
@@ -125,41 +132,111 @@ function filterAuditEvents(events: TenantAuditEvent[], criteria: AuditFilterCrit
   );
 }
 
-function parseTimeRangeBounds(val: string): { from: Date; to: Date } {
-  const now = Date.now();
-  let from = new Date(now - 24 * 60 * 60 * 1000);
-  const to = new Date(now);
-
-  if (val.startsWith("custom:")) {
-    const parts = val.substring(7).split("_");
-    if (parts.length === 2) {
-      from = new Date(parts[0]);
-      return { from, to: new Date(parts[1]) };
-    }
-  } else if (val === "15m") {
-    from = new Date(now - 15 * 60 * 1000);
-  } else if (val === "60m" || val === "1h") {
-    from = new Date(now - 60 * 60 * 1000);
-  } else if (val === "24h" || val === "1d") {
-    from = new Date(now - 24 * 60 * 60 * 1000);
-  } else if (val === "7d") {
-    from = new Date(now - 7 * 24 * 60 * 60 * 1000);
-  } else if (val === "30d") {
-    from = new Date(now - 30 * 24 * 60 * 60 * 1000);
-  }
-  return { from, to };
+function AuditStatusBarControls({
+  totalElements,
+  totalPages,
+  currentPage,
+  pageSize,
+  isFetching,
+  isHistoricalMode,
+  autoRefreshMs,
+  onChangePageSize,
+  onChangePage,
+}: {
+  totalElements: number;
+  totalPages: number;
+  currentPage: number;
+  pageSize: number;
+  isFetching: boolean;
+  isHistoricalMode: boolean;
+  autoRefreshMs: number;
+  onChangePageSize: (size: number) => void;
+  onChangePage: (page: number) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-2">
+      {totalElements > 0 && (
+        <div className="flex items-center gap-1.5">
+          <div className="hidden sm:flex items-center gap-0.5 rounded border border-border/50 bg-muted/20 p-0.5">
+            {[50, 100, 200].map((sz) => (
+              <Button
+                key={sz}
+                type="button"
+                size="xs"
+                variant={pageSize === sz ? "default" : "ghost"}
+                onClick={() => onChangePageSize(sz)}
+                className="h-5 px-1.5 text-[10px] font-mono"
+              >
+                {sz}
+              </Button>
+            ))}
+          </div>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={currentPage <= 0 || isFetching}
+                onClick={() => onChangePage(Math.max(0, currentPage - 1))}
+                aria-label={t("security.audit_prev_page")}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                <ChevronLeft className="size-3" />
+              </Button>
+              <span className="text-[10px] font-mono text-muted-foreground px-1 whitespace-nowrap">
+                {t("security.audit_page_info", {
+                  current: currentPage + 1,
+                  total: totalPages,
+                })}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={currentPage + 1 >= totalPages || isFetching}
+                onClick={() => onChangePage(Math.min(totalPages - 1, currentPage + 1))}
+                aria-label={t("security.audit_next_page")}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                <ChevronRight className="size-3" />
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {isHistoricalMode ? (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-muted/40 text-muted-foreground border border-border/40 font-sans font-medium text-[10px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60" />
+          <span>Forensic Mode</span>
+        </span>
+      ) : autoRefreshMs === 0 ? (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-muted/40 text-muted-foreground border border-border/40 font-sans font-medium text-[10px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50" />
+          <span>Stream Paused</span>
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/30 font-sans font-medium text-[10px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+          <span>Live Tail Mode</span>
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function TenantAuditExplorer({
   scope,
   projectId,
   initialCategory,
+  defaultSidebarCollapsed = false,
 }: TenantAuditExplorerProps) {
   const { t } = useTranslation();
   const [autoRefreshMs, setAutoRefreshMs] = React.useState<number>(30000);
   const [selectedEvent, setSelectedEvent] = React.useState<TenantAuditEvent | null>(null);
   const [timeRange, setTimeRange] = React.useState<string>("24h");
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState<boolean>(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState<boolean>(defaultSidebarCollapsed);
   const [showHistogram, setShowHistogram] = React.useState<boolean>(true);
   const [columnVisibility, setColumnVisibility] = React.useState<Record<string, boolean>>(DEFAULT_COLUMN_VISIBILITY);
   const [selectedRowIds, setSelectedRowIds] = React.useState<Set<string>>(new Set());
@@ -178,9 +255,10 @@ export function TenantAuditExplorer({
       scope,
       projectId,
       initialCategory,
+      timeRange,
       autoRefreshInterval: autoRefreshMs,
     }),
-    [scope, projectId, initialCategory, autoRefreshMs]
+    [scope, projectId, initialCategory, timeRange, autoRefreshMs]
   );
 
   const {
@@ -189,18 +267,36 @@ export function TenantAuditExplorer({
     isLoading,
     isFetching,
     totalElements,
+    totalPages,
+    currentPage,
+    pageSize,
     filters,
     setFilters,
+    setPage,
     resetFilters,
     refetch,
     exportCsv,
   } = useTenantAudit(auditOptions);
 
+  const syncServerFacets = React.useCallback(
+    (nextCats: Set<string>, nextSevs: Set<string>) => {
+      setFilters((prev) => ({
+        ...prev,
+        category: nextCats.size > 0 ? Array.from(nextCats).join(",") : "ALL",
+        severity: nextSevs.size > 0 ? Array.from(nextSevs).join(",") : "ALL",
+        page: 0,
+      }));
+    },
+    [setFilters]
+  );
+
   const handleToggleSeverity = (sev: string) => {
+    setActivePreset(null);
     setSelectedSeverities((prev) => {
       const next = new Set(prev);
       if (next.has(sev)) next.delete(sev);
       else next.add(sev);
+      syncServerFacets(selectedCategories, next);
       return next;
     });
   };
@@ -211,6 +307,7 @@ export function TenantAuditExplorer({
       const next = new Set(prev);
       if (next.has(cat)) next.delete(cat);
       else next.add(cat);
+      syncServerFacets(next, selectedSeverities);
       return next;
     });
   };
@@ -233,28 +330,36 @@ export function TenantAuditExplorer({
     });
   };
 
+  const applyPresetSelection = (cats: string[], sevs: string[], search = "") => {
+    const nextCats = new Set(cats);
+    const nextSevs = new Set(sevs);
+    setSelectedCategories(nextCats);
+    setSelectedSeverities(nextSevs);
+    setFilters((prev) => ({
+      ...prev,
+      category: nextCats.size > 0 ? Array.from(nextCats).join(",") : "ALL",
+      severity: nextSevs.size > 0 ? Array.from(nextSevs).join(",") : "ALL",
+      search,
+      page: 0,
+    }));
+  };
+
   const handleApplyPreset = (presetKey: string) => {
     setActivePreset(presetKey);
     const presetsMap: Record<string, () => void> = {
-      critical: () => {
-        setSelectedSeverities(new Set(["CRITICAL", "ERROR"]));
-        setSelectedCategories(new Set());
-      },
-      impersonation: () => {
-        setSelectedCategories(new Set(["IMPERSONATION"]));
-        setFilters((prev) => ({ ...prev, search: "impersonat", page: 0 }));
-      },
-      iam: () => setSelectedCategories(new Set(["IAM"])),
-      mfa: () => setSelectedCategories(new Set(["SECURITY"])),
-      billing: () => setSelectedCategories(new Set(["BILLING"])),
-      topology: () => setSelectedCategories(new Set(["GIS_NODE"])),
-      fiber: () => setSelectedCategories(new Set(["GIS_CABLE", "FIBER_SPLICING"])),
-      customer: () => setSelectedCategories(new Set(["CUSTOMER_HOMEPASS"])),
-      tasks: () => setSelectedCategories(new Set(["FIELD_TASK"])),
+      critical: () => applyPresetSelection([], ["CRITICAL", "ERROR"]),
+      siem: () => applyPresetSelection(["API_INTEGRATION"], [], "SECURITY_SIEM_"),
+      auth: () => applyPresetSelection(["SECURITY"], [], "AUTH_"),
+      impersonation: () => applyPresetSelection(["IMPERSONATION"], []),
+      iam: () => applyPresetSelection(["IAM"], []),
+      mfa: () => applyPresetSelection(["SECURITY"], []),
+      billing: () => applyPresetSelection(["BILLING"], []),
+      topology: () => applyPresetSelection(["GIS_NODE"], []),
+      fiber: () => applyPresetSelection(["GIS_CABLE", "FIBER_SPLICING"], []),
+      customer: () => applyPresetSelection(["CUSTOMER_HOMEPASS"], []),
+      tasks: () => applyPresetSelection(["FIELD_TASK"], []),
     };
-    if (presetsMap[presetKey]) {
-      presetsMap[presetKey]();
-    }
+    presetsMap[presetKey]?.();
   };
 
   const handleResetAll = () => {
@@ -270,10 +375,10 @@ export function TenantAuditExplorer({
 
   const handleTimeRangeChange = (val: string) => {
     setTimeRange(val);
-    const { from, to } = parseTimeRangeBounds(val);
+    const bounds = resolveTimeRangeBounds(val);
     setFilters((prev) => ({
       ...prev,
-      dateRange: { from, to },
+      dateRange: bounds.to ? { from: bounds.from, to: bounds.to } : {},
       page: 0,
     }));
   };
@@ -343,7 +448,10 @@ export function TenantAuditExplorer({
     return buildHistogramDataFromLogs(rawForHistogram, timeRange);
   }, [filteredEvents, timeRange]);
 
-  const isHistoricalMode = timeRange.startsWith("custom:") || timeRange === "7d" || timeRange === "30d";
+  const isHistoricalMode = React.useMemo(
+    () => resolveTimeRangeBounds(timeRange).isHistorical,
+    [timeRange]
+  );
   const selectedEventIndex = selectedEvent ? filteredEvents.findIndex((e) => e.id === selectedEvent.id) : -1;
   const hasPrevLog = selectedEventIndex > 0;
   const hasNextLog = selectedEventIndex >= 0 && selectedEventIndex < filteredEvents.length - 1;
@@ -392,7 +500,7 @@ export function TenantAuditExplorer({
           timeRange={timeRange}
           onTimeRangeChange={handleTimeRangeChange}
           isSidebarCollapsed={isSidebarCollapsed}
-          onToggleSidebar={() => setIsSidebarCollapsed(false)}
+          onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
           showHistogram={showHistogram}
           onToggleHistogram={() => setShowHistogram(!showHistogram)}
           onRefresh={refetch}
@@ -413,6 +521,10 @@ export function TenantAuditExplorer({
           onToggleMethod={handleToggleMethod}
           pathnameFilter={pathnameFilter}
           onPathnameFilterChange={setPathnameFilter}
+          actorFilter={filters.actorId}
+          onActorFilterChange={(actor) =>
+            setFilters((prev) => ({ ...prev, actorId: actor, page: 0 }))
+          }
         />
 
         {/* Interactive Histogram Chart across the top */}
@@ -421,6 +533,7 @@ export function TenantAuditExplorer({
             <LogsHistogramCore
               data={histogramBuckets}
               onSelectRange={(startIso, endIso) => {
+                setTimeRange(`custom:${startIso}_${endIso}`);
                 setFilters((prev) => ({
                   ...prev,
                   dateRange: { from: new Date(startIso), to: new Date(endIso) },
@@ -450,22 +563,19 @@ export function TenantAuditExplorer({
                 onClearSelection={() => setSelectedRowIds(new Set())}
                 onCopySelected={handleCopySelected}
                 rightSlot={
-                  isHistoricalMode ? (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-muted/40 text-muted-foreground border border-border/40 font-sans font-medium text-[10px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60" />
-                      <span>Forensic Mode</span>
-                    </span>
-                  ) : autoRefreshMs === 0 ? (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-muted/40 text-muted-foreground border border-border/40 font-sans font-medium text-[10px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50" />
-                      <span>Stream Paused</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/30 font-sans font-medium text-[10px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                      <span>Live Tail Mode</span>
-                    </span>
-                  )
+                  <AuditStatusBarControls
+                    totalElements={totalElements}
+                    totalPages={totalPages}
+                    currentPage={currentPage}
+                    pageSize={pageSize}
+                    isFetching={isFetching}
+                    isHistoricalMode={isHistoricalMode}
+                    autoRefreshMs={autoRefreshMs}
+                    onChangePageSize={(sz) =>
+                      setFilters((prev) => ({ ...prev, pageSize: sz, page: 0 }))
+                    }
+                    onChangePage={setPage}
+                  />
                 }
               />
             }

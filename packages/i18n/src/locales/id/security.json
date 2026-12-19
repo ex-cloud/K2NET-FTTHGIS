@@ -139,6 +139,8 @@
   "audit_polling_60s": "60 Detik",
   "audit_org_title": "Audit Trail Organisasi",
   "audit_org_desc": "Log keamanan, perubahan anggota tim, billing, API keys, dan kebijakan MFA organisasi.",
+  "audit_team_title": "Aktivitas Tim & IAM",
+  "audit_team_desc": "Perubahan anggota tim, peran PBAC, login, passkey, kebijakan MFA, dan sesi impersonasi.",
   "audit_proj_title": "Audit Trail Proyek",
   "audit_proj_desc": "Log mutasi fisik topologi jaringan, ODP/ODC, kabel fiber optik, dan penugasan tiket.",
   "audit_category_all": "Semua Kategori",

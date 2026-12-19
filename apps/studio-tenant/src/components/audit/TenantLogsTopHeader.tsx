@@ -59,6 +59,8 @@ interface TenantLogsTopHeaderProps {
   onToggleMethod: (m: string) => void;
   pathnameFilter: string;
   onPathnameFilterChange: (path: string) => void;
+  actorFilter?: string;
+  onActorFilterChange?: (actor: string) => void;
 }
 
 const AVAILABLE_COLUMNS = [
@@ -95,6 +97,7 @@ const STRING_OPERATORS = [
 
 function buildPaletteFields(scope: TenantAuditScope): FilterFieldConfig[] {
   const isProject = scope === "PROJECT";
+  const isTeam = scope === "TEAM";
   const categoryOptions = isProject
     ? [
         { label: "ODC & ODP Nodes", value: "GIS_NODE" },
@@ -104,6 +107,12 @@ function buildPaletteFields(scope: TenantAuditScope): FilterFieldConfig[] {
         { label: "Dispatch & Tickets", value: "FIELD_TASK" },
         { label: "Spatial File I/O", value: "SPATIAL_IO" },
         { label: "Project Team Access", value: "PROJECT_ACCESS" },
+      ]
+    : isTeam
+    ? [
+        { label: "Team & Roles (IAM)", value: "IAM" },
+        { label: "Security, Auth & MFA", value: "SECURITY" },
+        { label: "Super Admin Sessions", value: "IMPERSONATION" },
       ]
     : [
         { label: "Team & Roles (IAM)", value: "IAM" },
@@ -204,7 +213,10 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
     else if (f.field === "level") props.onToggleLevel(f.value.toLowerCase());
     else if (f.field === "method") props.onToggleMethod(f.value.toUpperCase());
     else if (f.field === "pathname") props.onPathnameFilterChange(f.value);
-    else if (f.field === "actor") props.onSearchChange(f.value);
+    else if (f.field === "actor") {
+      if (props.onActorFilterChange) props.onActorFilterChange(f.value);
+      else props.onSearchChange(f.value);
+    }
   };
 
   const activePills = React.useMemo(() => {
@@ -247,6 +259,14 @@ export function TenantLogsTopHeader(props: TenantLogsTopHeaderProps) {
         id: "pathname",
         label: `Path = ${props.pathnameFilter.trim()}`,
         onRemove: () => props.onPathnameFilterChange(""),
+      });
+    }
+
+    if (props.actorFilter?.trim()) {
+      list.push({
+        id: "actor",
+        label: `Actor = ${props.actorFilter.trim()}`,
+        onRemove: () => props.onActorFilterChange?.(""),
       });
     }
 

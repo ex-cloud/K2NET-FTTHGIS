@@ -139,6 +139,8 @@
   "audit_polling_60s": "60 Seconds",
   "audit_org_title": "Organization Audit Trail",
   "audit_org_desc": "Security policies, team memberships, billing, API keys, and MFA compliance logs.",
+  "audit_team_title": "Team Activity & IAM",
+  "audit_team_desc": "Team member changes, role permissions, logins, passkeys, MFA policies, and impersonation sessions.",
   "audit_proj_title": "Project Audit Trail",
   "audit_proj_desc": "Physical network topology mutations, ODP/ODC, fiber cable routes, and trouble tickets.",
   "audit_category_all": "All Categories",

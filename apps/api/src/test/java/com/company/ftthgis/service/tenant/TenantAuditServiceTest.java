@@ -28,6 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -91,7 +93,7 @@ class TenantAuditServiceTest {
                 .scope("ORGANIZATION")
                 .category("CRM")
                 .severity("INFO")
-                .occurredAt(LocalDateTime.now())
+                .occurredAt(OffsetDateTime.now(ZoneOffset.UTC))
                 .build();
 
         doAnswer(invocation -> {
@@ -106,6 +108,8 @@ class TenantAuditServiceTest {
             when(rs.getString("resource_type")).thenReturn("CUSTOMER");
             when(rs.getString("resource_id")).thenReturn("cust-001");
             when(rs.getString("metadata_json")).thenReturn("{\"scope\":\"ORGANIZATION\",\"category\":\"CRM\",\"severity\":\"INFO\",\"actorEmail\":\"admin@acme.com\"}");
+            when(rs.getString("resolved_category")).thenReturn("GENERAL");
+            when(rs.getString("resolved_severity")).thenReturn("INFO");
             when(rs.getTimestamp("occurred_at")).thenReturn(Timestamp.valueOf(LocalDateTime.now()));
 
             return Collections.singletonList(mapper.mapRow(rs, 1));
@@ -200,5 +204,34 @@ class TenantAuditServiceTest {
         String csvString = new String(csv, StandardCharsets.UTF_8);
         assertTrue(csvString.contains("Occurred At,Event ID,Actor ID,Actor Email"));
         assertTrue(csvString.contains("ODP_CREATED"));
+    }
+
+    @Test
+    @DisplayName("BUG-2026-12-19: TEAM scope enforces hard domain lock (IAM/SECURITY/IMPERSONATION) and normalizes WARNING -> WARN")
+    void testTeamScopeDomainLockAndSeverityNormalization() {
+        when(organizationRepository.findBySlug("acme-isp")).thenReturn(Optional.of(testOrg));
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(jdbcTemplate.queryForObject(sqlCaptor.capture(), eq(Long.class), any(Object[].class))).thenReturn(0L);
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(Collections.emptyList());
+
+        TenantAuditQueryCriteria criteria = TenantAuditQueryCriteria.builder()
+                .scope("TEAM")
+                .severity("WARNING,CRITICAL")
+                .startDate(OffsetDateTime.parse("2026-12-18T09:00:00Z"))
+                .page(0)
+                .size(50)
+                .build();
+
+        tenantAuditService.getOrganizationAuditEvents("acme-isp", criteria);
+
+        String executedCountSql = sqlCaptor.getValue();
+        assertTrue(executedCountSql.contains("IN ('IAM', 'SECURITY', 'IMPERSONATION')"),
+                "TEAM scope must hard-lock domain categories in SQL");
+        assertTrue(executedCountSql.contains("WHEN 'WARNING' THEN 'WARN'"),
+                "Severity query must normalize WARNING -> WARN");
+        assertTrue(executedCountSql.contains("occurred_at >= ?"),
+                "StartDate filter must be applied");
+        assertFalse(executedCountSql.contains("occurred_at <= ?"),
+                "Relative live window must omit frozen endDate");
     }
 }

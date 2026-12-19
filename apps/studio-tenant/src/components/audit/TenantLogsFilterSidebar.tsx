@@ -34,10 +34,19 @@ interface CategoryMeta {
 
 const ORG_PRESETS = [
   { key: "critical", label: "Critical Security Alerts" },
+  { key: "siem", label: "SIEM & Forensic Exports" },
+  { key: "auth", label: "Auth & Passkey Logins" },
   { key: "impersonation", label: "Super Admin Impersonation" },
   { key: "iam", label: "Team PBAC Changes" },
   { key: "mfa", label: "Security & MFA Policies" },
   { key: "billing", label: "Billing & Subscriptions" },
+];
+
+const TEAM_PRESETS = [
+  { key: "iam", label: "Member & Role Changes" },
+  { key: "auth", label: "Team Logins & Passkeys" },
+  { key: "mfa", label: "Security & MFA Policies" },
+  { key: "impersonation", label: "Super Admin Impersonation" },
 ];
 
 const PROJECT_PRESETS = [
@@ -56,6 +65,12 @@ const PROJECT_CATEGORIES: CategoryMeta[] = [
   { key: "FIELD_TASK", i18nKey: "security.audit_log_type_dispatch", defaultLabel: "Dispatch & Tickets" },
   { key: "SPATIAL_IO", i18nKey: "security.audit_log_type_spatial_io", defaultLabel: "Spatial File I/O" },
   { key: "PROJECT_ACCESS", i18nKey: "security.audit_log_type_project_access", defaultLabel: "Project Team Access" },
+];
+
+const TEAM_CATEGORIES: CategoryMeta[] = [
+  { key: "IAM", i18nKey: "security.audit_log_type_iam", defaultLabel: "Team & Roles (IAM)" },
+  { key: "SECURITY", i18nKey: "security.audit_log_type_security", defaultLabel: "Security, Auth & MFA" },
+  { key: "IMPERSONATION", i18nKey: "security.audit_log_type_impersonation", defaultLabel: "Super Admin Sessions" },
 ];
 
 const ORG_CATEGORIES: CategoryMeta[] = [
@@ -86,6 +101,13 @@ const METHOD_CONFIG = [
   { key: "PUT", label: "PUT", badge: "text-blue-400 bg-blue-500/10 border-blue-500/30" },
   { key: "DELETE", label: "DELETE", badge: "text-rose-400 bg-rose-500/10 border-rose-500/30" },
   { key: "RPC", label: "RPC", badge: "text-teal-400 bg-teal-500/10 border-teal-500/30" },
+];
+
+const TEAM_QUICK_PATHS = [
+  "iam/users",
+  "auth_session",
+  "tenant_ip_policy",
+  "impersonation",
 ];
 
 const ORG_QUICK_PATHS = [
@@ -121,6 +143,7 @@ function buildCategoryFacetItems(
 export function TenantLogsFilterSidebar(props: TenantLogsFilterSidebarProps) {
   const { t } = useTranslation();
   const isProject = props.scope === "PROJECT";
+  const isTeam = props.scope === "TEAM";
 
   const facetTitle = isProject
     ? (t("security.audit_log_type_label") || "LOG TYPE")
@@ -128,12 +151,14 @@ export function TenantLogsFilterSidebar(props: TenantLogsFilterSidebarProps) {
 
   const title = isProject
     ? (t("security.audit_proj_title") || "Project Audit Trail")
+    : isTeam
+    ? (t("security.audit_team_title") || "Team Activity & IAM")
     : (t("security.audit_org_title") || "Organization Audit Trail");
 
   const categoryDefinitions = React.useMemo(() => {
-    const metas = isProject ? PROJECT_CATEGORIES : ORG_CATEGORIES;
+    const metas = isProject ? PROJECT_CATEGORIES : isTeam ? TEAM_CATEGORIES : ORG_CATEGORIES;
     return buildCategoryFacetItems(metas, t, props.stats);
-  }, [isProject, t, props.stats]);
+  }, [isProject, isTeam, t, props.stats]);
 
   const severities = React.useMemo(() => {
     return SEVERITY_CONFIG.map((s) => ({
@@ -151,6 +176,9 @@ export function TenantLogsFilterSidebar(props: TenantLogsFilterSidebarProps) {
     props.pathnameFilter.trim().length > 0 ||
     props.activePreset !== null;
 
+  const activePresets = isProject ? PROJECT_PRESETS : isTeam ? TEAM_PRESETS : ORG_PRESETS;
+  const activeQuickPaths = isProject ? PROJECT_QUICK_PATHS : isTeam ? TEAM_QUICK_PATHS : ORG_QUICK_PATHS;
+
   return (
     <LogsFilterSidebarShell
       title={title}
@@ -162,7 +190,7 @@ export function TenantLogsFilterSidebar(props: TenantLogsFilterSidebarProps) {
       timeRange={props.timeRange}
       onTimeRangeChange={props.onTimeRangeChange}
       timeRangeLabel={t("security.audit_time_label") || "TIME RANGE"}
-      presets={isProject ? PROJECT_PRESETS : ORG_PRESETS}
+      presets={activePresets}
       activePreset={props.activePreset}
       onApplyPreset={props.onApplyPreset}
       severities={severities}
@@ -180,7 +208,7 @@ export function TenantLogsFilterSidebar(props: TenantLogsFilterSidebarProps) {
       onToggleMethod={props.onToggleMethod}
       pathnameFilter={props.pathnameFilter}
       onPathnameFilterChange={props.onPathnameFilterChange}
-      quickPaths={isProject ? PROJECT_QUICK_PATHS : ORG_QUICK_PATHS}
+      quickPaths={activeQuickPaths}
       translateFn={(k) => t(k)}
     />
   );

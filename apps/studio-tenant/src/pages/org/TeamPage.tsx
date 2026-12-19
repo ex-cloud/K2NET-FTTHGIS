@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Plus, Shield, Users, Activity } from "lucide-react";
+import { Plus, Shield, Users } from "lucide-react";
 import {
   PageHero,
   PageLayout,
@@ -27,26 +27,27 @@ export function TeamPage() {
   const { t, translate, orgSlug, subView, memberViewMode, selectedMember } = state;
 
   const isMembersDirectory = subView === "members" && memberViewMode === "list";
+  const isTeamActivity = subView === "activity";
 
   const heroTitle =
     subView === "roles"
       ? t("security.roles_matrix")
-      : subView === "activity"
-      ? t("security.audit_trail_title")
       : t("users.title");
 
   const heroSubtitle =
     subView === "roles"
       ? t("security.roles_matrix_subtitle")
-      : subView === "activity"
-      ? t("security.audit_trail_desc")
       : t("users.manage_team_subtitle");
 
   const scopeAccountName = `${orgSlug.toUpperCase()} Workspace (${orgSlug}.kdua.net)`;
 
   return (
     <>
-      {isMembersDirectory ? (
+      {isTeamActivity ? (
+        <div className="h-[calc(100vh-3.5rem)] w-full overflow-hidden">
+          <TenantAuditExplorer scope="TEAM" defaultSidebarCollapsed />
+        </div>
+      ) : isMembersDirectory ? (
         <TeamMembersTableSection
           isLoading={state.isLoading}
           members={state.members}
@@ -87,13 +88,7 @@ export function TeamPage() {
             className="pb-0"
             eyebrow={t("nav.team_members")}
             title={heroTitle}
-            icon={
-              subView === "roles"
-                ? Shield
-                : subView === "activity"
-                ? Activity
-                : Users
-            }
+            icon={subView === "roles" ? Shield : Users}
             subtitle={heroSubtitle}
             actions={
               subView === "roles" && state.canManageRoles ? (
@@ -167,15 +162,6 @@ export function TeamPage() {
                   state.setRoleBuilderOpen(true);
                 }}
                 onDeleteRole={(role) => state.setDeletingRole(role)}
-              />
-            )}
-
-            {subView === "activity" && (
-              <TenantAuditExplorer
-                scope="ORGANIZATION"
-                initialCategory="IAM"
-                title={t("security.audit_trail_title")}
-                description={t("security.audit_trail_desc")}
               />
             )}
           </div>

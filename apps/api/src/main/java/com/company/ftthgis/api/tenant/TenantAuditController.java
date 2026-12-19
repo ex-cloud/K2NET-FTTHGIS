@@ -7,7 +7,6 @@ import com.company.ftthgis.service.tenant.TenantAuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +14,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
@@ -47,8 +48,8 @@ public class TenantAuditController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String severity,
             @RequestParam(required = false) String projectId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
             @RequestParam(defaultValue = "DESC") String sortDirection
@@ -62,8 +63,8 @@ public class TenantAuditController {
                 .category(category)
                 .severity(severity)
                 .projectId(projectId)
-                .startDate(startDate)
-                .endDate(endDate)
+                .startDate(parseDateTime(startDate))
+                .endDate(parseDateTime(endDate))
                 .page(page)
                 .size(size)
                 .sortDirection(sortDirection)
@@ -74,8 +75,14 @@ public class TenantAuditController {
 
     @GetMapping("/{slug}/audit-events/stats")
     @PreAuthorize("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))")
-    public ResponseEntity<TenantAuditStatsDto> getOrganizationAuditStats(@PathVariable String slug) {
-        return ResponseEntity.ok(tenantAuditService.getOrganizationAuditStats(slug));
+    public ResponseEntity<TenantAuditStatsDto> getOrganizationAuditStats(
+            @PathVariable String slug,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
+    ) {
+        return ResponseEntity.ok(tenantAuditService.getOrganizationAuditStats(
+                slug, scope, parseDateTime(startDate), parseDateTime(endDate)));
     }
 
     @GetMapping("/{slug}/audit-events/export")
@@ -89,8 +96,8 @@ public class TenantAuditController {
             @RequestParam(required = false) String scope,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String severity,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
     ) {
         TenantAuditQueryCriteria criteria = TenantAuditQueryCriteria.builder()
                 .search(search)
@@ -100,8 +107,8 @@ public class TenantAuditController {
                 .scope(scope)
                 .category(category)
                 .severity(severity)
-                .startDate(startDate)
-                .endDate(endDate)
+                .startDate(parseDateTime(startDate))
+                .endDate(parseDateTime(endDate))
                 .build();
 
         byte[] csvData = tenantAuditService.exportOrganizationAuditCsv(slug, criteria);
@@ -129,8 +136,8 @@ public class TenantAuditController {
             @RequestParam(required = false) String actorId,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String severity,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
             @RequestParam(defaultValue = "DESC") String sortDirection
@@ -142,8 +149,8 @@ public class TenantAuditController {
                 .actorId(actorId)
                 .category(category)
                 .severity(severity)
-                .startDate(startDate)
-                .endDate(endDate)
+                .startDate(parseDateTime(startDate))
+                .endDate(parseDateTime(endDate))
                 .page(page)
                 .size(size)
                 .sortDirection(sortDirection)
@@ -156,9 +163,12 @@ public class TenantAuditController {
     @PreAuthorize("hasAuthority('system.audit.view') or (@tenantSecurity.isOwner(#slug) and @tenantSecurity.canAccessProject(#projectId) and (@tenantSecurity.hasEffectivePermission('audit.view') or @tenantSecurity.hasEffectivePermission('network.audit') or @tenantSecurity.hasEffectivePermission('project.audit.view') or @tenantSecurity.hasEffectivePermission('organization.audit.view')))")
     public ResponseEntity<TenantAuditStatsDto> getProjectAuditStats(
             @PathVariable String slug,
-            @PathVariable UUID projectId
+            @PathVariable UUID projectId,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
     ) {
-        return ResponseEntity.ok(tenantAuditService.getProjectAuditStats(slug, projectId));
+        return ResponseEntity.ok(tenantAuditService.getProjectAuditStats(
+                slug, projectId, parseDateTime(startDate), parseDateTime(endDate)));
     }
 
     @GetMapping("/{slug}/projects/{projectId}/audit-events/export")
@@ -172,8 +182,8 @@ public class TenantAuditController {
             @RequestParam(required = false) String actorId,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String severity,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
     ) {
         TenantAuditQueryCriteria criteria = TenantAuditQueryCriteria.builder()
                 .search(search)
@@ -182,8 +192,8 @@ public class TenantAuditController {
                 .actorId(actorId)
                 .category(category)
                 .severity(severity)
-                .startDate(startDate)
-                .endDate(endDate)
+                .startDate(parseDateTime(startDate))
+                .endDate(parseDateTime(endDate))
                 .build();
 
         byte[] csvData = tenantAuditService.exportProjectAuditCsv(slug, projectId, criteria);
@@ -194,5 +204,21 @@ public class TenantAuditController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
                 .body(csvData);
+    }
+
+    private OffsetDateTime parseDateTime(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        try {
+            return OffsetDateTime.parse(trimmed);
+        } catch (Exception ignored) {
+            try {
+                return LocalDateTime.parse(trimmed).atOffset(ZoneOffset.UTC);
+            } catch (Exception ignoredAgain) {
+                return null;
+            }
+        }
     }
 }

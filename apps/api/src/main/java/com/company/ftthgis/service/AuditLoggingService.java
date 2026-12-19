@@ -283,6 +283,7 @@ public class AuditLoggingService {
             } catch (Exception ignored) {}
 
             Map<String, Object> sanitizedMeta = sanitizeMap(metadata != null ? metadata : new HashMap<>());
+            enrichCanonicalAuditMetadata(sanitizedMeta, action, resourceType);
             boolean qualifyingSiem = eventPublisher != null && tenantSlug != null
                     && SecuritySiemStreamingService.isQualifyingSecurityAction(action);
             if (qualifyingSiem) {
@@ -347,5 +348,45 @@ public class AuditLoggingService {
             }
         }
         return result;
+    }
+
+    /**
+     * Auto-enriches canonical category & normalized severity (WARNING -> WARN) when callers
+     * omit them, keeping Organization / Team / Project Audit Trail facets consistent.
+     */
+    private void enrichCanonicalAuditMetadata(Map<String, Object> meta, String action, String resourceType) {
+        String rawSev = meta.get("severity") != null ? String.valueOf(meta.get("severity")).trim().toUpperCase(java.util.Locale.ROOT) : "";
+        if ("WARNING".equals(rawSev)) {
+            meta.put("severity", "WARN");
+        } else if (rawSev.isBlank()) {
+            meta.put("severity", "INFO");
+        }
+
+        String existingCat = meta.get("category") != null ? String.valueOf(meta.get("category")).trim() : "";
+        if (existingCat.isBlank() || "GENERAL".equalsIgnoreCase(existingCat)) {
+            String act = action != null ? action.trim().toUpperCase(java.util.Locale.ROOT) : "";
+            String res = resourceType != null ? resourceType.trim().toUpperCase(java.util.Locale.ROOT) : "";
+            if (act.startsWith("IMPERSONATION") || res.contains("IMPERSONATION")) {
+                meta.put("category", "IMPERSONATION");
+            } else if (act.startsWith("USER_") || act.startsWith("MEMBER_") || act.startsWith("ROLE_")
+                    || act.startsWith("PERMISSION_") || act.startsWith("INVIT") || act.startsWith("SCIM_")) {
+                meta.put("category", "IAM");
+            } else if (act.startsWith("API_TOKEN_") || act.startsWith("API_KEY_") || act.startsWith("WEBHOOK_")
+                    || act.startsWith("SECURITY_SIEM_") || act.startsWith("SIEM_") || act.startsWith("TR069_")
+                    || act.startsWith("OGC_") || act.startsWith("QGIS_")) {
+                meta.put("category", "API_INTEGRATION");
+            } else if (act.startsWith("AUTH_") || act.startsWith("MFA_") || act.startsWith("PASSKEY_")
+                    || act.startsWith("SSO_") || act.startsWith("SECURITY_") || act.startsWith("TENANT_SECURITY_")
+                    || act.startsWith("SUDO_")) {
+                meta.put("category", "SECURITY");
+            } else if (act.startsWith("BILLING_") || act.startsWith("INVOICE_") || act.startsWith("SUBSCRIBER_")
+                    || act.startsWith("PLAN_") || act.startsWith("PACKAGE_") || act.startsWith("ISP_SERVICE_PLAN_")) {
+                meta.put("category", "BILLING");
+            } else if (act.startsWith("PROJECT_") || act.startsWith("CAD_") || act.startsWith("POLE_")
+                    || act.startsWith("ODP_") || act.startsWith("ODC_") || act.startsWith("CABLE_")
+                    || act.startsWith("POP_") || act.startsWith("OLT_") || act.startsWith("HOMEPASS_")) {
+                meta.put("category", "PROJECT_GOVERNANCE");
+            }
+        }
     }
 }
