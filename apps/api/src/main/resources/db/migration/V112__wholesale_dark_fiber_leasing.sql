@@ -115,11 +115,11 @@ CREATE TABLE IF NOT EXISTS wholesale_fiber_lease_cores_aud (
     PRIMARY KEY (id, rev)
 );
 
--- Register TENANT-scope PBAC permissions (idempotent)
-INSERT INTO permissions (id, code, name, module, scope)
+-- Register TENANT-scope PBAC permissions (idempotent; permissions.id is BIGSERIAL)
+INSERT INTO permissions (code, name, module, scope, created_at, updated_at)
 VALUES
-    (gen_random_uuid(), 'wholesale.view',   'View B2B Dark Fiber & Duct Space Leases',       'commercial', 'TENANT'),
-    (gen_random_uuid(), 'wholesale.manage', 'Manage B2B Dark Fiber Leases & Core Locks',     'commercial', 'TENANT')
+    ('wholesale.view',   'View B2B Dark Fiber & Duct Space Leases',       'commercial', 'TENANT', NOW(), NOW()),
+    ('wholesale.manage', 'Manage B2B Dark Fiber Leases & Core Locks',     'commercial', 'TENANT', NOW(), NOW())
 ON CONFLICT (code) DO NOTHING;
 
 -- Publish PKG_WHOLESALE_LEASED in platform_packages catalog
