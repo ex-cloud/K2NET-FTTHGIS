@@ -17,6 +17,7 @@ public interface ODCRepository extends JpaRepository<ODC, UUID>, JpaSpecificatio
 
     Optional<ODC> findByCode(String code);
     Optional<ODC> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
+    List<ODC> findByOrganizationIdAndProjectId(UUID organizationId, UUID projectId);
 
     List<ODC> findByOlt(OLT olt);
 

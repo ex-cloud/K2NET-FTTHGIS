@@ -6,6 +6,7 @@ import {
   EnterpriseKpiGrid,
   RichKpiCard,
   EnterpriseToolbar,
+  PageHeaderTabs,
   DataTable,
   DataTableColumnHeader,
   TierQuotaGuard,
@@ -24,7 +25,6 @@ import {
   FileEdit,
   CheckCircle2,
   Wallet,
-  Plus,
   ExternalLink,
   Copy,
   Pencil,
@@ -42,6 +42,12 @@ import { ensureSudoElevation, fetchCadSudoPolicy } from "../../../lib/sudo-guard
 import { usePermissions } from "../../../hooks/use-permissions";
 import { useTenantSubscription } from "../../../hooks/useTenantSubscription";
 import { CadWorkspaceWizardModal } from "../../../components/gis/cad/CadWorkspaceWizardModal";
+import { AiFtthPlannerModal } from "../../../components/gis/cad/AiFtthPlannerModal";
+import {
+  AiFtthPlannerHistoryPanel,
+  CadWorkspacesPrimaryActions,
+} from "../../../components/gis/cad/AiFtthPlannerHistoryPanel";
+import { useAiFtthDesigner } from "../../../components/gis/cad/useAiFtthDesigner";
 import {
   ArchiveCadWorkspaceDialog,
   DeleteCadWorkspaceGuardDialog,
@@ -256,10 +262,13 @@ export function CadWorkspacesPage() {
   const canManage = canAccess("network.manage");
   const { canAccessCadBuilder, tier } = useTenantSubscription();
 
+  const [activeTab, setActiveTab] = React.useState<"workspaces" | "ai_planner">("workspaces");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
   const [stageFilter, setStageFilter] = React.useState("ALL");
   const [compactView, setCompactView] = React.useState(false);
+
+  const aiDesigner = useAiFtthDesigner(projectId, canAccessCadBuilder);
 
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<CadWorkspaceRecord | null>(null);
@@ -473,43 +482,93 @@ export function CadWorkspacesPage() {
           </EnterpriseKpiGrid>
         }
         toolbar={
-          <EnterpriseToolbar
-            searchValue={searchQuery}
-            onSearchChange={setSearchQuery}
-            searchPlaceholder={t("common.search")}
-            compactView={compactView}
-            onToggleCompactView={() => setCompactView((v) => !v)}
-            onRefresh={() => void refetch()}
-            isRefreshing={isFetching}
-            filters={
-              <div className="flex items-center gap-1.5">
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="h-7 w-36 text-xs font-mono"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {STATUS_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <Select value={stageFilter} onValueChange={setStageFilter}>
-                  <SelectTrigger className="h-7 w-32 text-xs font-mono"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {STAGE_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            }
-            primaryAction={
-              canManage ? (
-                <Button size="sm" onClick={() => { setEditing(null); setCloning(null); setWizardOpen(true); }} className="h-7 px-2.5 text-xs font-medium gap-1.5">
-                  <Plus className="size-3.5" />
-                  {t("gis.cad_ws_btn_new")}
-                </Button>
-              ) : undefined
-            }
-          />
+          <div className="space-y-3">
+            <PageHeaderTabs
+              activeTab={activeTab}
+              onTabChange={(tab) => setActiveTab(tab)}
+              tabs={[
+                { id: "workspaces" as const, label: t("gis.ai_planner_tab_workspaces"), count: rows.length },
+                { id: "ai_planner" as const, label: t("gis.ai_planner_tab_runs"), count: aiDesigner.runs.length },
+              ]}
+            />
+            <EnterpriseToolbar
+              searchValue={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder={t("common.search")}
+              compactView={compactView}
+              onToggleCompactView={() => setCompactView((v) => !v)}
+              onRefresh={() => {
+                void refetch();
+                void aiDesigner.refetchRuns();
+              }}
+              isRefreshing={isFetching}
+              filters={
+                activeTab === "workspaces" ? (
+                  <div className="flex items-center gap-1.5">
+                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                      <SelectTrigger className="h-7 w-36 text-xs font-mono"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {STATUS_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <Select value={stageFilter} onValueChange={setStageFilter}>
+                      <SelectTrigger className="h-7 w-32 text-xs font-mono"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {STAGE_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : undefined
+              }
+              primaryAction={
+                canManage ? (
+                  <CadWorkspacesPrimaryActions
+                    activeTab={activeTab}
+                    onLaunchAiPlanner={aiDesigner.launchNewWizard}
+                    onNewWorkspace={() => {
+                      setEditing(null);
+                      setCloning(null);
+                      setWizardOpen(true);
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+          </div>
         }
       >
-        <DataTable columns={columns} data={rows} isLoading={isLoading} density="compact" containerClassName="border-0 rounded-none shadow-none bg-transparent" />
+        {activeTab === "workspaces" ? (
+          <DataTable columns={columns} data={rows} isLoading={isLoading} density="compact" containerClassName="border-0 rounded-none shadow-none bg-transparent" />
+        ) : (
+          <AiFtthPlannerHistoryPanel
+            context={aiDesigner.context}
+            runs={aiDesigner.runs}
+            isLoading={aiDesigner.isLoadingRuns}
+            canManage={canManage}
+            onInspectRun={(id) => void aiDesigner.inspectRun(id)}
+            onOpenCadDraft={aiDesigner.openInCadDraft}
+            onOpenLinkedWorkspace={(workspaceId) =>
+              void navigate({
+                to: "/project/$projectId/infrastructure/canvas/$workspaceId",
+                params: { projectId, workspaceId },
+              })
+            }
+            onDeleteRun={aiDesigner.deleteRun}
+            onLaunchWizard={aiDesigner.launchNewWizard}
+          />
+        )}
       </EnterpriseCommandCenterShell>
+
+      <AiFtthPlannerModal
+        open={aiDesigner.plannerModalOpen}
+        onOpenChange={aiDesigner.setPlannerModalOpen}
+        context={aiDesigner.context}
+        initialResult={aiDesigner.selectedRunDetail}
+        isRunning={aiDesigner.isRunning}
+        isOpeningCad={aiDesigner.isOpeningCad}
+        onRun={aiDesigner.runSimulation}
+        onOpenCadDraft={aiDesigner.openInCadDraft}
+      />
 
       <CadWorkspaceWizardModal
         open={wizardOpen}

@@ -69,7 +69,7 @@ export function WholesaleRouteMapModal({
       container: mapContainerRef.current,
       style: getBasemapStyle({
         mode: basemapMode,
-        provider: basemapMode === "satellite-hybrid" ? "esri" : "carto",
+        provider: "esri",
       }),
       center,
       zoom: 14,
