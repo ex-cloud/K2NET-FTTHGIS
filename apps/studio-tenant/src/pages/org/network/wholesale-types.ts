@@ -153,6 +153,25 @@ export function formatWholesaleIdr(value: number | null | undefined): string {
   return `IDR ${Math.round(Number(value) || 0).toLocaleString("en-US")}`;
 }
 
+const TIA_598_HEX: Record<string, string> = {
+  BLUE: "#2563eb",
+  ORANGE: "#f97316",
+  GREEN: "#16a34a",
+  BROWN: "#92400e",
+  SLATE: "#64748b",
+  WHITE: "#f8fafc",
+  RED: "#dc2626",
+  BLACK: "#18181b",
+  YELLOW: "#eab308",
+  VIOLET: "#7c3aed",
+  ROSE: "#ec4899",
+  AQUA: "#06b6d4",
+};
+
+export function getTia598ColorHex(colorName: string | null | undefined): string {
+  return TIA_598_HEX[(colorName || "").trim().toUpperCase()] || "#64748b";
+}
+
 export function getWholesaleStatusBadgeClass(status: string): string {
   switch ((status || "").toUpperCase()) {
     case "ACTIVE":

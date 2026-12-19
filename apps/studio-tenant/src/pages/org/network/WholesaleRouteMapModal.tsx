@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { maplibregl } from "@k2net/map";
+import { getBasemapStyle, maplibregl, type BasemapMode } from "@k2net/map";
 import { Loader2, Map as MapIcon } from "lucide-react";
 import {
   Badge,
@@ -46,6 +46,7 @@ export function WholesaleRouteMapModal({
   const { t } = useTranslation();
   const mapContainerRef = React.useRef<HTMLDivElement | null>(null);
   const mapRef = React.useRef<maplibregl.Map | null>(null);
+  const [basemapMode, setBasemapMode] = React.useState<BasemapMode>("satellite-hybrid");
 
   const { data: geoJson, isLoading } = useQuery<WholesaleRouteGeoJson>({
     queryKey: ["wholesale-route-geojson", lease?.id],
@@ -66,17 +67,10 @@ export function WholesaleRouteMapModal({
 
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-          },
-        },
-        layers: [{ id: "osm-base", type: "raster", source: "osm" }],
-      },
+      style: getBasemapStyle({
+        mode: basemapMode,
+        provider: basemapMode === "satellite-hybrid" ? "esri" : "carto",
+      }),
       center,
       zoom: 14,
       attributionControl: false,
@@ -95,7 +89,7 @@ export function WholesaleRouteMapModal({
         paint: {
           "line-color": "#09090b",
           "line-width": 7,
-          "line-opacity": 0.75,
+          "line-opacity": 0.8,
         },
       });
       map.addLayer({
@@ -119,7 +113,7 @@ export function WholesaleRouteMapModal({
       map.remove();
       mapRef.current = null;
     };
-  }, [geoJson, lease]);
+  }, [basemapMode, geoJson, lease]);
 
   const features = geoJson?.features || [];
 
@@ -147,6 +141,25 @@ export function WholesaleRouteMapModal({
           </div>
         ) : (
           <div className="space-y-3">
+            <div className="flex items-center justify-end gap-1.5">
+              {(
+                [
+                  { id: "satellite-hybrid", label: t("gis.cad_basemap_sat_hybrid") },
+                  { id: "dark", label: t("gis.cad_basemap_dark") },
+                  { id: "light", label: t("gis.cad_basemap_light") },
+                ] as const
+              ).map((opt) => (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  size="xs"
+                  variant={basemapMode === opt.id ? "default" : "outline"}
+                  onClick={() => setBasemapMode(opt.id)}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
             <div
               ref={mapContainerRef}
               className="h-[360px] w-full rounded-md border border-border/60 overflow-hidden bg-muted/20"
@@ -164,7 +177,7 @@ export function WholesaleRouteMapModal({
 
         <DialogFooter>
           <Button type="button" size="sm" variant="outline" onClick={onClose}>
-            {t("gis.wholesale_btn_cancel")}
+            {t("common.close")}
           </Button>
         </DialogFooter>
       </DialogContent>

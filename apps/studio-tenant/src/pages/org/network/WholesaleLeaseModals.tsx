@@ -20,13 +20,14 @@ import {
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
-import type {
-  Tia598CoreCell,
-  UpsertWholesaleLeaseInput,
-  WholesaleCableSummary,
-  WholesaleLease,
-  WholesaleLeaseStatus,
-  WholesaleLeaseType,
+import {
+  getTia598ColorHex,
+  type Tia598CoreCell,
+  type UpsertWholesaleLeaseInput,
+  type WholesaleCableSummary,
+  type WholesaleLease,
+  type WholesaleLeaseStatus,
+  type WholesaleLeaseType,
 } from "./wholesale-types";
 
 export function WholesaleLeaseFormModal({
@@ -481,7 +482,14 @@ export function WholesaleCoreAllocatorModal({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-medium">#{cell.coreNumber}</span>
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        <span
+                          className="size-2 rounded-full border border-border/70 shrink-0"
+                          style={{ backgroundColor: getTia598ColorHex(cell.coreColor) }}
+                          aria-hidden="true"
+                        />
+                        #{cell.coreNumber}
+                      </span>
                       <span className="text-[9px] truncate">{cell.coreColor}</span>
                     </div>
                     <div className="text-[9px] truncate opacity-80">

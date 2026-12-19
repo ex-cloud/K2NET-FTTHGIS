@@ -18,6 +18,7 @@ import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
 import {
   formatWholesaleIdr,
+  getTia598ColorHex,
   type AffectedLeaseItem,
   type BackboneOutageImpact,
   type Tia598CoreCell,
@@ -213,7 +214,14 @@ export function WholesaleCoreMatrixPanel({
                       className={`rounded-md border px-2.5 py-2 text-xs font-mono ${getCoreCellTone(cell.status)}`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-medium">#{cell.coreNumber}</span>
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <span
+                            className="size-2 rounded-full border border-border/70 shrink-0"
+                            style={{ backgroundColor: getTia598ColorHex(cell.coreColor) }}
+                            aria-hidden="true"
+                          />
+                          #{cell.coreNumber}
+                        </span>
                         <span className="text-[10px] opacity-80">{cell.coreColor}</span>
                       </div>
                       <div className="mt-1 text-[10px] truncate">

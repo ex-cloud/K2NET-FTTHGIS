@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ActionTooltip,
   Badge,
   Button,
   Card,
@@ -86,7 +87,7 @@ function buildLeaseColumns({
   onEdit,
   onDelete,
 }: {
-  t: (k: string) => string;
+  t: (k: string, params?: Record<string, string | number>) => string;
   canManage: boolean;
   onManageCores: (lease: WholesaleLease) => void;
   onPreviewMap: (lease: WholesaleLease) => void;
@@ -172,48 +173,62 @@ function buildLeaseColumns({
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1">
           {canManage && (
+            <ActionTooltip
+              label={t("gis.wholesale_alloc_title", { contract: row.original.contractNumber })}
+              enableGlobalShortcut={false}
+            >
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => onManageCores(row.original)}
+                className="gap-1"
+              >
+                <Cable className="size-3" />
+                {t("gis.wholesale_action_cores")}
+              </Button>
+            </ActionTooltip>
+          )}
+          <ActionTooltip
+            label={t("gis.wholesale_map_title", { contract: row.original.contractNumber })}
+            enableGlobalShortcut={false}
+          >
             <Button
               type="button"
               size="xs"
               variant="outline"
-              onClick={() => onManageCores(row.original)}
+              onClick={() => onPreviewMap(row.original)}
               className="gap-1"
             >
-              <Cable className="size-3" />
-              {t("gis.wholesale_action_cores")}
+              <MapIcon className="size-3" />
+              {t("gis.wholesale_action_map")}
             </Button>
-          )}
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => onPreviewMap(row.original)}
-            className="gap-1"
-          >
-            <MapIcon className="size-3" />
-            {t("gis.wholesale_action_map")}
-          </Button>
+          </ActionTooltip>
           {canManage && (
             <>
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => onEdit(row.original)}
-                aria-label={t("gis.wholesale_action_edit")}
-              >
-                <Pencil className="size-3" />
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => onDelete(row.original)}
-                aria-label={t("gis.wholesale_action_delete")}
-                className="text-destructive hover:text-destructive"
-              >
-                <Trash2 className="size-3" />
-              </Button>
+              <ActionTooltip label={t("gis.wholesale_action_edit")} enableGlobalShortcut={false}>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onEdit(row.original)}
+                  aria-label={t("gis.wholesale_action_edit")}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+              </ActionTooltip>
+              <ActionTooltip label={t("gis.wholesale_action_delete")} enableGlobalShortcut={false}>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onDelete(row.original)}
+                  aria-label={t("gis.wholesale_action_delete")}
+                  className="text-destructive hover:text-destructive"
+                >
+                  <Trash2 className="size-3" />
+                </Button>
+              </ActionTooltip>
             </>
           )}
         </div>

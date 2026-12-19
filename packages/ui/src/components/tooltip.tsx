@@ -108,8 +108,9 @@ if (typeof window !== "undefined") {
         return;
       }
 
-      // If leader key pressed (e.g., 'g' or 's')
-      if (key === "g" || key === "s") {
+      // If leader key pressed (e.g., 'g', 's', or 'n') — do not overwrite an active leader key
+      // so sequences like "G then S", "G then N", "S then G", and "N then W" match reliably.
+      if (!activeLeaderKey && (key === "g" || key === "s" || key === "n")) {
         activeLeaderKey = key;
         if (leaderKeyTimeout) clearTimeout(leaderKeyTimeout);
         leaderKeyTimeout = setTimeout(() => {
