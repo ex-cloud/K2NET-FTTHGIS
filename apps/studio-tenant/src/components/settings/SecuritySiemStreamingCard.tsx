@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   Lock,
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import { useTenantLicense } from "../../hooks/useTenantLicense";
 import { useTenantSubscription } from "../../hooks/useTenantSubscription";
 import { usePermissions } from "../../hooks/use-permissions";
+import { SecuritySiemForensicExportBar } from "./SecuritySiemForensicExportBar";
 import {
   SiemConfirmDialog,
   SiemDeliveriesModal,
@@ -27,12 +29,15 @@ import { buildSiemColumns, SiemStatsRow } from "./SecuritySiemTableColumns";
 export function SecuritySiemStreamingCard({ slug }: { slug?: string }) {
   const { t } = useTranslation();
   const { license } = useTenantLicense();
-  const { tier, canAccessSso } = useTenantSubscription();
+  const { tier, canAccessSso, hasActiveFeature } = useTenantSubscription();
   const { canAccess } = usePermissions();
 
   const canManage = canAccess(["security.policy.manage", "organizations.update"]);
   const isEnterpriseAllowed = Boolean(
-    license?.entitlements?.ssoEnabled || tier === "enterprise" || canAccessSso
+    hasActiveFeature("feature.security.siem_exporter") ||
+      license?.entitlements?.ssoEnabled ||
+      tier === "enterprise" ||
+      canAccessSso
   );
 
   const [endpoints, setEndpoints] = React.useState<SiemEndpointItem[]>([]);
@@ -257,6 +262,11 @@ export function SecuritySiemStreamingCard({ slug }: { slug?: string }) {
               <Badge variant="outline" className="text-[10px] font-mono">{t("settings.siem.enterprise_badge")}</Badge>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">{t("settings.siem.enterprise_locked_desc")}</p>
+            <div className="pt-1">
+              <Button asChild type="button" size="sm" variant="outline">
+                <Link to="/billing/marketplace">{t("settings.siem.upgrade_marketplace_btn")}</Link>
+              </Button>
+            </div>
           </div>
         </div>
       </Card>
@@ -301,6 +311,8 @@ export function SecuritySiemStreamingCard({ slug }: { slug?: string }) {
       </div>
 
       <SiemStatsRow activeCount={activeCount} autoDisabledCount={autoDisabledCount} totalDlq={totalDlq} />
+
+      <SecuritySiemForensicExportBar slug={slug} />
 
       {autoDisabledCount > 0 && (
         <div className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">

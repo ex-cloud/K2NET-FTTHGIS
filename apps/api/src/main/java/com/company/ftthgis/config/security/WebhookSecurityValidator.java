@@ -127,6 +127,33 @@ public class WebhookSecurityValidator {
     }
 
     /**
+     * Validates a SIEM target URL: supports standard HTTPS webhooks (https://...)
+     * as well as RFC-5424 Syslog over TLS endpoints (tls://fqdn:6514) with identical SSRF protection.
+     */
+    public void validateSiemUrl(String urlString) {
+        if (urlString == null || urlString.trim().isEmpty()) {
+            throw new IllegalArgumentException("SIEM Target URL tidak boleh kosong.");
+        }
+        String trimmed = urlString.trim();
+        if (trimmed.regionMatches(true, 0, "tls://", 0, 6)) {
+            URI uri;
+            try {
+                uri = URI.create(trimmed);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Format Syslog TLS URL tidak valid: " + e.getMessage());
+            }
+            int port = uri.getPort();
+            if (port < 1 || port > 65535) {
+                throw new IllegalArgumentException("Syslog TLS URL wajib menyertakan port yang valid (mis. tls://siem.example.com:6514).");
+            }
+            // Reuse full HTTPS host/FQDN/internal-mesh/DNS/IP SSRF validator on equivalent https URI
+            validateUrl("https://" + uri.getHost() + ":" + port);
+            return;
+        }
+        validateUrl(trimmed);
+    }
+
+    /**
      * Checks if an IP address falls into restricted ranges (loopback, private RFC-1918, link-local, cloud metadata, CGNAT, multicast).
      */
     public boolean isRestrictedIp(InetAddress address) {

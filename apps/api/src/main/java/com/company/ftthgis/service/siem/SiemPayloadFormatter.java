@@ -42,17 +42,139 @@ public class SiemPayloadFormatter {
 
     public String format(SiemTargetFormat format, SiemEventEnvelope event) {
         SiemTargetFormat target = format != null ? format : SiemTargetFormat.GENERIC_JSON;
+        if (target == SiemTargetFormat.CEF) {
+            return buildCefLine(event);
+        }
+        if (target == SiemTargetFormat.SYSLOG_RFC5424) {
+            return buildSyslogRfc5424Line(event);
+        }
         Map<String, Object> body = switch (target) {
             case SLACK -> buildSlackPayload(event);
             case MS_TEAMS -> buildTeamsPayload(event);
             case WAZUH_ECS -> buildWazuhEcsPayload(event);
             case SPLUNK_HEC -> buildSplunkHecPayload(event);
-            case GENERIC_JSON -> buildGenericJsonPayload(event);
+            default -> buildGenericJsonPayload(event);
         };
         try {
             return objectMapper.writeValueAsString(body);
         } catch (Exception e) {
             return "{\"eventId\":\"" + safe(event.eventId()) + "\",\"action\":\"" + safe(event.action()) + "\"}";
+        }
+    }
+
+    /**
+     * Formats an ArcSight / QRadar Common Event Format (CEF:0) single-line record.
+     */
+    public String buildCefLine(SiemEventEnvelope ev) {
+        int cefSev = switch (safe(ev.severity()).toUpperCase(Locale.ROOT)) {
+            case "CRITICAL" -> 9;
+            case "WARNING", "WARN" -> 6;
+            default -> 3;
+        };
+        long epochMs = (ev.epochSeconds() > 0 ? ev.epochSeconds() : Instant.now().getEpochSecond()) * 1000L;
+        String action = escapeCefHeader(safe(ev.action()));
+        StringBuilder ext = new StringBuilder();
+        ext.append("rt=").append(epochMs)
+                .append(" externalId=").append(escapeCefExt(safe(ev.eventId())))
+                .append(" suser=").append(escapeCefExt(safe(ev.actorId())))
+                .append(" sproc=").append(escapeCefExt(safe(ev.actorRole())));
+        if (!safe(ev.actorIp()).isBlank()) {
+            ext.append(" src=").append(escapeCefExt(safe(ev.actorIp())));
+        }
+        ext.append(" cs1=").append(escapeCefExt(safe(ev.tenantSlug())))
+                .append(" cs1Label=TenantSlug")
+                .append(" cs2=").append(escapeCefExt(safe(ev.category())))
+                .append(" cs2Label=Category")
+                .append(" cs3=").append(escapeCefExt(safe(ev.resourceType()) + ":" + safe(ev.resourceId())))
+                .append(" cs3Label=Resource");
+
+        return "CEF:0|K2NET|FTTH-GIS|1.0|" + action + "|" + action + "|" + cefSev + "|" + ext;
+    }
+
+    /**
+     * Formats a canonical RFC-5424 Syslog message (Facility 10 security/authpriv).
+     */
+    public String buildSyslogRfc5424Line(SiemEventEnvelope ev) {
+        int syslogSev = switch (safe(ev.severity()).toUpperCase(Locale.ROOT)) {
+            case "CRITICAL" -> 2; // Critical
+            case "WARNING", "WARN" -> 4; // Warning
+            default -> 6; // Informational
+        };
+        int pri = (10 * 8) + syslogSev; // facility=10 (security/authpriv)
+        String ts = !safe(ev.occurredAtIso()).isBlank() ? safe(ev.occurredAtIso()) : Instant.now().toString();
+        String appName = sanitizeSyslogToken(safe(ev.tenantSlug()), "k2net");
+        String msgId = sanitizeSyslogToken(safe(ev.eventId()), "-");
+        String sd = String.format(
+                "[k2net@55555 action=\"%s\" category=\"%s\" severity=\"%s\" actor=\"%s\" role=\"%s\" ip=\"%s\" resource=\"%s\"]",
+                escapeSyslogSd(safe(ev.action())),
+                escapeSyslogSd(safe(ev.category())),
+                escapeSyslogSd(safe(ev.severity())),
+                escapeSyslogSd(safe(ev.actorId())),
+                escapeSyslogSd(safe(ev.actorRole())),
+                escapeSyslogSd(safe(ev.actorIp())),
+                escapeSyslogSd(safe(ev.resourceType()) + ":" + safe(ev.resourceId()))
+        );
+        String msg = String.format("%s by %s on %s:%s",
+                stripLineBreaks(safe(ev.action())),
+                stripLineBreaks(safe(ev.actorId())),
+                stripLineBreaks(safe(ev.resourceType())),
+                stripLineBreaks(safe(ev.resourceId())));
+        return "<" + pri + ">1 " + ts + " k2net-ftth-gis " + appName + " - " + msgId + " " + sd + " " + msg;
+    }
+
+    /**
+     * Formats a forensic batch export in CEF, JSONL, or CSV (with CSV formula injection protection).
+     */
+    public String formatForensicBatch(String format, List<SiemEventEnvelope> events) {
+        String fmt = format != null ? format.trim().toUpperCase(Locale.ROOT) : "JSONL";
+        StringBuilder sb = new StringBuilder();
+        if ("CSV".equals(fmt)) {
+            sb.append("event_id,occurred_at,tenant_slug,category,severity,action,actor_id,actor_role,actor_ip,resource_type,resource_id\n");
+            for (SiemEventEnvelope ev : events) {
+                sb.append(csvCell(ev.eventId())).append(',')
+                        .append(csvCell(ev.occurredAtIso())).append(',')
+                        .append(csvCell(ev.tenantSlug())).append(',')
+                        .append(csvCell(ev.category())).append(',')
+                        .append(csvCell(ev.severity())).append(',')
+                        .append(csvCell(ev.action())).append(',')
+                        .append(csvCell(ev.actorId())).append(',')
+                        .append(csvCell(ev.actorRole())).append(',')
+                        .append(csvCell(ev.actorIp())).append(',')
+                        .append(csvCell(ev.resourceType())).append(',')
+                        .append(csvCell(ev.resourceId())).append('\n');
+            }
+            return sb.toString();
+        }
+        if ("CEF".equals(fmt)) {
+            for (SiemEventEnvelope ev : events) {
+                sb.append(buildCefLine(ev)).append('\n');
+            }
+            return sb.toString();
+        }
+        if ("SYSLOG".equals(fmt) || "SYSLOG_RFC5424".equals(fmt)) {
+            for (SiemEventEnvelope ev : events) {
+                sb.append(buildSyslogRfc5424Line(ev)).append('\n');
+            }
+            return sb.toString();
+        }
+        // Default: JSONL (NDJSON — 1 canonical JSON object per line)
+        for (SiemEventEnvelope ev : events) {
+            sb.append(format(SiemTargetFormat.GENERIC_JSON, ev)).append('\n');
+        }
+        return sb.toString();
+    }
+
+    public String sha256Hex(String content) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest((content != null ? content : "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -214,5 +336,35 @@ public class SiemPayloadFormatter {
 
     private String safe(String val) {
         return val != null ? val : "";
+    }
+
+    private String stripLineBreaks(String val) {
+        return safe(val).replace('\r', ' ').replace('\n', ' ').trim();
+    }
+
+    private String escapeCefHeader(String val) {
+        return stripLineBreaks(val).replace("\\", "\\\\").replace("|", "\\|");
+    }
+
+    private String escapeCefExt(String val) {
+        return stripLineBreaks(val).replace("\\", "\\\\").replace("=", "\\=");
+    }
+
+    private String sanitizeSyslogToken(String val, String fallback) {
+        String cleaned = stripLineBreaks(val).replaceAll("[^A-Za-z0-9._-]", "_");
+        if (cleaned.isEmpty()) return fallback;
+        return cleaned.length() > 48 ? cleaned.substring(0, 48) : cleaned;
+    }
+
+    private String escapeSyslogSd(String val) {
+        return stripLineBreaks(val).replace("\\", "\\\\").replace("\"", "\\\"").replace("]", "\\]");
+    }
+
+    private String csvCell(String val) {
+        String s = stripLineBreaks(val);
+        if (!s.isEmpty() && ("=+-@\t".indexOf(s.charAt(0)) >= 0)) {
+            s = "'" + s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
     }
 }

@@ -16,9 +16,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -30,6 +32,7 @@ import java.util.*;
 @Slf4j
 public class SecuritySiemStreamingService {
 
+    public static final String SIEM_FEATURE_KEY = "feature.security.siem_exporter";
     public static final int CIRCUIT_BREAKER_THRESHOLD = 20;
     public static final int MAX_ATTEMPTS = 5;
     private static final int[] BACKOFF_SECONDS = {0, 30, 120, 600, 1800};
@@ -49,6 +52,28 @@ public class SecuritySiemStreamingService {
     private final LicenseManagementService licenseManagementService;
     private final AuditLoggingService auditLoggingService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.service.TenantPackageSubscriptionService packageSubscriptionService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @org.springframework.beans.factory.annotation.Value("${app.gateway.audit-url:http://ftth-audit-gateway:5009}")
+    private String auditGatewayUrl = "http://ftth-audit-gateway:5009";
+
+    @org.springframework.beans.factory.annotation.Value("${app.gateway.token:}")
+    private String gatewayToken = "";
+
+    public record ForensicExportResult(
+            String filename,
+            String contentType,
+            String body,
+            String sha256Hex,
+            int recordCount,
+            String format
+    ) {
+    }
+
     // -------------------------------------------------------------------------
     // Public CRUD & Management (Tenant Portal)
     // -------------------------------------------------------------------------
@@ -56,6 +81,7 @@ public class SecuritySiemStreamingService {
     @Transactional(readOnly = true)
     public List<SiemEndpointDto> listEndpoints(String slug) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         return endpointRepository.findByOrganizationIdOrderByCreatedAtDesc(org.getId())
                 .stream()
                 .map(this::mapEndpointToDto)
@@ -65,8 +91,9 @@ public class SecuritySiemStreamingService {
     @Transactional
     public SiemEndpointDto createEndpoint(String slug, UpsertSiemEndpointRequest request, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         String normalizedUrl = request.getTargetUrl().trim();
-        securityValidator.validateUrl(normalizedUrl);
+        securityValidator.validateSiemUrl(normalizedUrl);
 
         String plainSecret = "whsec_siem_" + encryptionUtil.generateSecureToken(24);
         String encryptedSecret = encryptionUtil.encrypt(plainSecret);
@@ -115,11 +142,12 @@ public class SecuritySiemStreamingService {
     @Transactional
     public SiemEndpointDto updateEndpoint(String slug, UUID endpointId, UpsertSiemEndpointRequest request, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         TenantSiemEndpoint endpoint = endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
         String normalizedUrl = request.getTargetUrl().trim();
-        securityValidator.validateUrl(normalizedUrl);
+        securityValidator.validateSiemUrl(normalizedUrl);
 
         endpoint.setName(request.getName().trim());
         endpoint.setTargetUrl(normalizedUrl);
@@ -173,6 +201,7 @@ public class SecuritySiemStreamingService {
     @Transactional
     public void deleteEndpoint(String slug, UUID endpointId, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         TenantSiemEndpoint endpoint = endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
@@ -191,6 +220,7 @@ public class SecuritySiemStreamingService {
     @Transactional
     public SiemEndpointDto rollSecret(String slug, UUID endpointId, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         TenantSiemEndpoint endpoint = endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
@@ -217,6 +247,7 @@ public class SecuritySiemStreamingService {
     @Transactional
     public SiemEndpointDto reEnableEndpoint(String slug, UUID endpointId, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         TenantSiemEndpoint endpoint = endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
@@ -242,10 +273,11 @@ public class SecuritySiemStreamingService {
     @Transactional
     public SiemTestResultDto sendTestEvent(String slug, UUID endpointId, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         TenantSiemEndpoint endpoint = endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
-        securityValidator.validateUrl(endpoint.getTargetUrl());
+        securityValidator.validateSiemUrl(endpoint.getTargetUrl());
 
         Instant now = Instant.now();
         String eventId = "evt_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
@@ -313,6 +345,7 @@ public class SecuritySiemStreamingService {
     @Transactional(readOnly = true)
     public List<SiemDeliveryDto> listDeliveries(String slug, UUID endpointId, int limit) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
@@ -327,6 +360,7 @@ public class SecuritySiemStreamingService {
     @Transactional
     public SiemDeliveryDto replayDelivery(String slug, UUID endpointId, UUID deliveryId, String actor) {
         Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
         TenantSiemEndpoint endpoint = endpointRepository.findByIdAndOrganizationId(endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("SIEM endpoint tidak ditemukan."));
 
@@ -334,7 +368,7 @@ public class SecuritySiemStreamingService {
                         deliveryId, endpointId, org.getId())
                 .orElseThrow(() -> new NoSuchElementException("Log pengiriman SIEM tidak ditemukan."));
 
-        securityValidator.validateUrl(endpoint.getTargetUrl());
+        securityValidator.validateSiemUrl(endpoint.getTargetUrl());
 
         delivery.setAttemptCount(delivery.getAttemptCount() + 1);
         SSRFSafeHttpClient.HttpResponse httpResp = dispatchHttp(endpoint, delivery);
@@ -440,13 +474,8 @@ public class SecuritySiemStreamingService {
         }
         Organization org = orgOpt.get();
 
-        // Enforce Enterprise entitlement (aligned with ADR-0015 / SCIM / SSO)
-        try {
-            if (!licenseManagementService.getEffectiveLicenseEntitlements(org.getId()).isSsoEnabled()) {
-                return 0;
-            }
-        } catch (Exception e) {
-            log.debug("License entitlement check skipped during SIEM ingest for {}: {}", org.getSlug(), e.getMessage());
+        // Enforce PKG_SIEM_AUDIT (feature.security.siem_exporter) or Enterprise entitlement
+        if (!isSiemEntitled(org)) {
             return 0;
         }
 
@@ -534,7 +563,7 @@ public class SecuritySiemStreamingService {
         delivery.setAttemptCount(attempt);
 
         try {
-            securityValidator.validateUrl(endpoint.getTargetUrl());
+            securityValidator.validateSiemUrl(endpoint.getTargetUrl());
         } catch (Exception ssrfEx) {
             delivery.setDeliveryStatus("FAILED_DLQ");
             delivery.setErrorMessage(truncate("SSRF Blocked: " + ssrfEx.getMessage(), 500));
@@ -573,6 +602,9 @@ public class SecuritySiemStreamingService {
     // -------------------------------------------------------------------------
 
     private SSRFSafeHttpClient.HttpResponse dispatchHttp(TenantSiemEndpoint endpoint, TenantSiemDelivery delivery) {
+        if (endpoint.getTargetUrl() != null && endpoint.getTargetUrl().trim().regionMatches(true, 0, "tls://", 0, 6)) {
+            return dispatchSyslogTlsViaGateway(endpoint, delivery);
+        }
         String plainSecret = encryptionUtil.decrypt(endpoint.getSigningSecretEncrypted());
         String body = delivery.getPayloadJson() != null ? delivery.getPayloadJson() : "{}";
         long timestampEpoch = Instant.now().getEpochSecond();
@@ -880,5 +912,179 @@ public class SecuritySiemStreamingService {
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\"", "&quot;");
+    }
+
+    // -------------------------------------------------------------------------
+    // PKG_SIEM_AUDIT (V111): Entitlement, Syslog TLS Relay & Forensic Export
+    // -------------------------------------------------------------------------
+
+    public boolean isSiemEntitled(Organization org) {
+        if (org == null) {
+            return false;
+        }
+        if (Boolean.TRUE.equals(org.getIsPlatformRoot())) {
+            return true;
+        }
+        try {
+            if (packageSubscriptionService != null
+                    && packageSubscriptionService.hasActiveFeature(org.getId(), SIEM_FEATURE_KEY)) {
+                return true;
+            }
+        } catch (Exception e) {
+            log.debug("Package entitlement lookup failed for SIEM on {}: {}", org.getSlug(), e.getMessage());
+        }
+        try {
+            return licenseManagementService != null
+                    && licenseManagementService.getEffectiveLicenseEntitlements(org.getId()).isSsoEnabled();
+        } catch (Exception e) {
+            log.debug("Legacy license entitlement lookup failed for SIEM on {}: {}", org.getSlug(), e.getMessage());
+            return false;
+        }
+    }
+
+    private void assertSiemEntitled(Organization org) {
+        if (!isSiemEntitled(org)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Fitur SIEM & Forensic Audit Exporter memerlukan paket PKG_SIEM_AUDIT atau tier ENTERPRISE."
+            );
+        }
+    }
+
+    /**
+     * Relays an RFC-5424 Syslog or CEF payload over TLS (tls://host:6514) via Go gateway-audit (:5009).
+     */
+    private SSRFSafeHttpClient.HttpResponse dispatchSyslogTlsViaGateway(TenantSiemEndpoint endpoint, TenantSiemDelivery delivery) {
+        long startNs = System.nanoTime();
+        try {
+            String baseUrl = (auditGatewayUrl != null && !auditGatewayUrl.isBlank())
+                    ? auditGatewayUrl.replaceAll("/+$", "")
+                    : "http://ftth-audit-gateway:5009";
+            java.net.URI relayUri = java.net.URI.create(baseUrl + "/api/v1/audit/siem/syslog-tls");
+
+            Map<String, Object> reqPayload = new LinkedHashMap<>();
+            reqPayload.put("targetUrl", endpoint.getTargetUrl());
+            reqPayload.put("payload", delivery.getPayloadJson() != null ? delivery.getPayloadJson() : "");
+            reqPayload.put("format", endpoint.getTargetFormat() != null ? endpoint.getTargetFormat().name() : "SYSLOG_RFC5424");
+            reqPayload.put("tenantSlug", endpoint.getOrganization() != null ? endpoint.getOrganization().getSlug() : "");
+            reqPayload.put("deliveryId", delivery.getId() != null ? delivery.getId().toString() : "");
+            reqPayload.put("octetCounting", endpoint.getTargetFormat() == SiemTargetFormat.SYSLOG_RFC5424);
+
+            String jsonBody = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(reqPayload);
+
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .build();
+            java.net.http.HttpRequest.Builder reqBuilder = java.net.http.HttpRequest.newBuilder(relayUri)
+                    .timeout(java.time.Duration.ofSeconds(8))
+                    .header("Content-Type", "application/json")
+                    .header("X-Tenant-ID", endpoint.getOrganization() != null ? endpoint.getOrganization().getSlug() : "system")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(jsonBody));
+            if (gatewayToken != null && !gatewayToken.isBlank()) {
+                reqBuilder.header("X-Gateway-Token", gatewayToken);
+            }
+
+            java.net.http.HttpResponse<String> resp = client.send(reqBuilder.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+            int latencyMs = (int) ((System.nanoTime() - startNs) / 1_000_000L);
+            boolean ok = resp.statusCode() >= 200 && resp.statusCode() < 300;
+            return SSRFSafeHttpClient.HttpResponse.builder()
+                    .statusCode(resp.statusCode())
+                    .body(resp.body())
+                    .latencyMs(Math.max(1, latencyMs))
+                    .success(ok)
+                    .errorMessage(ok ? null : truncate("Syslog TLS Relay HTTP " + resp.statusCode() + ": " + resp.body(), 500))
+                    .build();
+        } catch (Exception e) {
+            int latencyMs = (int) ((System.nanoTime() - startNs) / 1_000_000L);
+            return SSRFSafeHttpClient.HttpResponse.builder()
+                    .statusCode(0)
+                    .body("")
+                    .latencyMs(Math.max(1, latencyMs))
+                    .success(false)
+                    .errorMessage(truncate("Syslog TLS Relay failed: " + e.getMessage(), 500))
+                    .build();
+        }
+    }
+
+    /**
+     * Generates a tamper-evident forensic audit export bundle (CEF, JSONL, SYSLOG_RFC5424, or CSV)
+     * scoped strictly to the tenant organization, stamped with SHA-256 chain-of-custody digest.
+     */
+    @Transactional
+    public ForensicExportResult exportForensicLogs(String slug, String format, int days, int limit, String actor) {
+        Organization org = resolveOrganization(slug);
+        assertSiemEntitled(org);
+
+        int safeDays = Math.max(1, Math.min(days, 90));
+        int safeLimit = Math.max(1, Math.min(limit, 5000));
+        String fmt = (format != null && !format.isBlank()) ? format.trim().toUpperCase(Locale.ROOT) : "JSONL";
+        if (!Set.of("JSONL", "CEF", "CSV", "SYSLOG", "SYSLOG_RFC5424").contains(fmt)) {
+            throw new IllegalArgumentException("Format ekspor forensik tidak didukung: " + fmt + " (gunakan JSONL, CEF, SYSLOG_RFC5424, atau CSV).");
+        }
+
+        List<SiemPayloadFormatter.SiemEventEnvelope> envelopes = new ArrayList<>();
+        if (jdbcTemplate != null) {
+            try {
+                jdbcTemplate.query(
+                        "SELECT id::text, tenant_slug, actor_id, actor_role, actor_ip, action, resource_type, resource_id, occurred_at " +
+                        "FROM audit_events " +
+                        "WHERE tenant_slug = ? AND occurred_at >= NOW() - (? * INTERVAL '1 day') " +
+                        "ORDER BY occurred_at DESC LIMIT ?",
+                        rs -> {
+                            String action = rs.getString("action");
+                            OffsetDateTime occ = rs.getObject("occurred_at", OffsetDateTime.class);
+                            Instant inst = occ != null ? occ.toInstant() : Instant.now();
+                            String actionUpper = action != null ? action.toUpperCase(Locale.ROOT) : "AUDIT_EVENT";
+                            envelopes.add(new SiemPayloadFormatter.SiemEventEnvelope(
+                                    rs.getString("id"),
+                                    inst.toString(),
+                                    inst.getEpochSecond(),
+                                    org.getSlug(),
+                                    org.getName(),
+                                    action != null ? action : "AUDIT_EVENT",
+                                    classifyCategory(actionUpper),
+                                    inferSeverity(actionUpper),
+                                    rs.getString("actor_id"),
+                                    rs.getString("actor_role"),
+                                    rs.getString("actor_ip"),
+                                    rs.getString("resource_type"),
+                                    rs.getString("resource_id"),
+                                    Map.of("source", "forensic_export")
+                            ));
+                        },
+                        org.getSlug(), safeDays, safeLimit
+                );
+            } catch (Exception e) {
+                log.warn("Forensic export query on audit_events skipped for {}: {}", org.getSlug(), e.getMessage());
+            }
+        }
+
+        String body = payloadFormatter.formatForensicBatch(fmt, envelopes);
+        String sha256 = payloadFormatter.sha256Hex(body);
+        String dateStamp = java.time.LocalDate.now(ZoneOffset.UTC).toString();
+        String ext = switch (fmt) {
+            case "CSV" -> "csv";
+            case "CEF" -> "cef";
+            case "SYSLOG", "SYSLOG_RFC5424" -> "log";
+            default -> "jsonl";
+        };
+        String contentType = switch (fmt) {
+            case "CSV" -> "text/csv; charset=utf-8";
+            case "JSONL" -> "application/x-ndjson; charset=utf-8";
+            default -> "text/plain; charset=utf-8";
+        };
+        String filename = "k2net-forensic-" + org.getSlug() + "-" + dateStamp + "." + ext;
+
+        auditLoggingService.logEvent(
+                org.getSlug(),
+                "SECURITY_SIEM_FORENSIC_EXPORTED",
+                "SIEM_FORENSIC_EXPORT",
+                filename,
+                Map.of(),
+                Map.of("format", fmt, "days", safeDays, "recordCount", envelopes.size(), "sha256", sha256),
+                Map.of("actor", actor != null ? actor : "admin")
+        );
+
+        return new ForensicExportResult(filename, contentType, body, sha256, envelopes.size(), fmt);
     }
 }

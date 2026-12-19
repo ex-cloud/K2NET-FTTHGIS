@@ -325,4 +325,76 @@ class SecuritySiemStreamingServiceTest {
         assertEquals(disabledAt, ep.getAutoDisabledAt());
         assertNotNull(ep.getAutoDisabledReason());
     }
+
+    @Test
+    @DisplayName("PKG_SIEM_AUDIT (V111): Rejects SSRF internal hosts on tls:// Syslog endpoints")
+    void testCreateSyslogTlsRejectsInternalSsrfHosts() {
+        List<String> blockedUrls = List.of(
+                "tls://127.0.0.1:6514",
+                "tls://169.254.169.254:6514",
+                "tls://localhost:6514",
+                "tls://ftth-postgres:5432",
+                "tls://backend:9090"
+        );
+        for (String url : blockedUrls) {
+            UpsertSiemEndpointRequest req = UpsertSiemEndpointRequest.builder()
+                    .name("Blocked Syslog")
+                    .targetUrl(url)
+                    .targetFormat(SiemTargetFormat.SYSLOG_RFC5424)
+                    .build();
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.createEndpoint("ops", req, "admin@kdua.net"),
+                    "Expected SSRF rejection for: " + url);
+        }
+        verify(endpointRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("PKG_SIEM_AUDIT (V111): Grants SIEM access to PRO tenant via PKG_SIEM_AUDIT feature flag even when SSO is disabled")
+    void testEntitlementViaPkgSiemAuditFeatureFlag() throws Exception {
+        com.company.ftthgis.service.TenantPackageSubscriptionService pkgSubService =
+                mock(com.company.ftthgis.service.TenantPackageSubscriptionService.class);
+        java.lang.reflect.Field field = SecuritySiemStreamingService.class.getDeclaredField("packageSubscriptionService");
+        field.setAccessible(true);
+        field.set(service, pkgSubService);
+
+        when(licenseManagementService.getEffectiveLicenseEntitlements(opsOrg.getId()))
+                .thenReturn(LicenseEntitlementsDto.builder().ssoEnabled(false).build());
+        when(pkgSubService.hasActiveFeature(opsOrg.getId(), SecuritySiemStreamingService.SIEM_FEATURE_KEY))
+                .thenReturn(false);
+        assertFalse(service.isSiemEntitled(opsOrg));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.listEndpoints("ops"));
+
+        when(pkgSubService.hasActiveFeature(opsOrg.getId(), SecuritySiemStreamingService.SIEM_FEATURE_KEY))
+                .thenReturn(true);
+        assertTrue(service.isSiemEntitled(opsOrg));
+        when(endpointRepository.findByOrganizationIdOrderByCreatedAtDesc(opsOrg.getId())).thenReturn(List.of());
+        assertEquals(0, service.listEndpoints("ops").size());
+    }
+
+    @Test
+    @DisplayName("PKG_SIEM_AUDIT (V111): Generates Forensic Audit Batch Export with SHA-256 chain-of-custody digest and audit trail")
+    void testForensicExportGeneratesDigestAndLogsAudit() {
+        SecuritySiemStreamingService.ForensicExportResult res =
+                service.exportForensicLogs("ops", "CEF", 30, 500, "secops@kdua.net");
+
+        assertNotNull(res);
+        assertEquals("CEF", res.format());
+        assertTrue(res.filename().startsWith("k2net-forensic-ops-"));
+        assertTrue(res.filename().endsWith(".cef"));
+        assertEquals(64, res.sha256Hex().length());
+        verify(auditLoggingService).logEvent(
+                eq("ops"),
+                eq("SECURITY_SIEM_FORENSIC_EXPORTED"),
+                eq("SIEM_FORENSIC_EXPORT"),
+                eq(res.filename()),
+                anyMap(),
+                anyMap(),
+                anyMap()
+        );
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.exportForensicLogs("ops", "XML_UNSUPPORTED", 30, 500, "secops@kdua.net"));
+    }
 }

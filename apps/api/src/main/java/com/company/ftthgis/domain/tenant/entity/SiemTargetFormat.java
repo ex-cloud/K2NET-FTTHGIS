@@ -8,5 +8,7 @@ public enum SiemTargetFormat {
     SLACK,
     MS_TEAMS,
     WAZUH_ECS,
-    SPLUNK_HEC
+    SPLUNK_HEC,
+    CEF,
+    SYSLOG_RFC5424
 }

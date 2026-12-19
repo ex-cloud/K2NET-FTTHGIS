@@ -2,11 +2,12 @@ package com.company.ftthgis.api.tenant;
 
 import com.company.ftthgis.api.security.dto.*;
 import com.company.ftthgis.config.security.RequireSudoMode;
-import com.company.ftthgis.config.tenant.LicenseCheck;
 import com.company.ftthgis.service.siem.SecuritySiemStreamingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,11 +20,11 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 
 /**
- * Tenant-scoped REST API for Real-Time Security Audit Webhook / SIEM Event Streaming (ADR-0031).
+ * Tenant-scoped REST API for Real-Time Security Audit Webhook / SIEM Event Streaming (ADR-0031 & PKG_SIEM_AUDIT V111).
+ * Entitlement is enforced by PKG_SIEM_AUDIT (feature.security.siem_exporter: PRO add-on / ENTERPRISE included).
  */
 @RestController
 @RequestMapping("/api/v1/organizations/{slug}/security/siem")
-@LicenseCheck(feature = "sso")
 @RequiredArgsConstructor
 public class TenantSiemWebhookController {
 
@@ -148,6 +149,36 @@ public class TenantSiemWebhookController {
             @AuthenticationPrincipal Jwt jwt) {
         try {
             return ResponseEntity.ok(siemService.replayDelivery(slug, endpointId, deliveryId, resolveActor(jwt)));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "message", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    /**
+     * Tamper-evident Forensic Audit Batch Export (CEF / JSONL / SYSLOG_RFC5424 / CSV)
+     * with SHA-256 chain-of-custody digest in X-Forensic-SHA256 header (PKG_SIEM_AUDIT V111).
+     */
+    @GetMapping("/export")
+    @PreAuthorize("@tenantSecurity.isOwner(#slug) and (hasAuthority('security.policy.view') or hasAuthority('organizations.view'))")
+    public ResponseEntity<?> exportForensicLogs(
+            @PathVariable String slug,
+            @RequestParam(defaultValue = "JSONL") String format,
+            @RequestParam(defaultValue = "30") int days,
+            @RequestParam(defaultValue = "1000") int limit,
+            @AuthenticationPrincipal Jwt jwt) {
+        try {
+            SecuritySiemStreamingService.ForensicExportResult res =
+                    siemService.exportForensicLogs(slug, format, days, limit, resolveActor(jwt));
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + res.filename() + "\"")
+                    .header("X-Forensic-SHA256", res.sha256Hex())
+                    .header("X-Forensic-Record-Count", String.valueOf(res.recordCount()))
+                    .header("X-Forensic-Format", res.format())
+                    .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Disposition, X-Forensic-SHA256, X-Forensic-Record-Count, X-Forensic-Format")
+                    .contentType(MediaType.parseMediaType(res.contentType()))
+                    .body(res.body());
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "message", e.getMessage()));
         } catch (IllegalArgumentException e) {

@@ -322,6 +322,7 @@ export function useTenantSubscription() {
       canAccessRadiusAaa: hasActiveFeature("feature.network.radius_aaa") || features.isProOrEnterprise,
       canAccessWaOutage: hasActiveFeature("feature.notification.wa_blast"),
       canAccessWarehouseOnt: hasActiveFeature("feature.inventory.warehouse_ont") || features.isEnterprise,
+      canAccessSiemExporter: hasActiveFeature("feature.security.siem_exporter") || features.isEnterprise,
     }),
     [features, hasActiveFeature, summary?.hasApiAccess, summary?.hasSso]
   );

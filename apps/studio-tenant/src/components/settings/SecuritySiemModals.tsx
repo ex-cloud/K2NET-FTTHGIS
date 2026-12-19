@@ -38,7 +38,9 @@ export type SiemTargetFormat =
   | "SLACK"
   | "MS_TEAMS"
   | "WAZUH_ECS"
-  | "SPLUNK_HEC";
+  | "SPLUNK_HEC"
+  | "CEF"
+  | "SYSLOG_RFC5424";
 
 export interface SiemEndpointItem {
   id: string;
@@ -206,6 +208,8 @@ export function SiemEndpointFormModal({
                   <SelectItem value="MS_TEAMS">{t("settings.siem.format_ms_teams")}</SelectItem>
                   <SelectItem value="WAZUH_ECS">{t("settings.siem.format_wazuh_ecs")}</SelectItem>
                   <SelectItem value="SPLUNK_HEC">{t("settings.siem.format_splunk_hec")}</SelectItem>
+                  <SelectItem value="CEF">{t("settings.siem.format_cef")}</SelectItem>
+                  <SelectItem value="SYSLOG_RFC5424">{t("settings.siem.format_syslog_rfc5424")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -217,9 +221,18 @@ export function SiemEndpointFormModal({
               required
               value={targetUrl}
               onChange={(e) => setTargetUrl(e.target.value)}
-              placeholder={t("settings.siem.field_url_placeholder")}
+              placeholder={
+                targetFormat === "SYSLOG_RFC5424" || targetFormat === "CEF"
+                  ? t("settings.siem.field_url_syslog_placeholder")
+                  : t("settings.siem.field_url_placeholder")
+              }
               className="h-8 text-xs font-mono"
             />
+            {(targetFormat === "SYSLOG_RFC5424" || targetFormat === "CEF") && (
+              <p className="text-[10px] text-muted-foreground">
+                {t("settings.siem.field_url_syslog_hint")}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1">

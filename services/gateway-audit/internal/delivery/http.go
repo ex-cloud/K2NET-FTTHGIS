@@ -15,14 +15,21 @@ import (
 )
 
 type HTTPHandler struct {
-	repo          *audit.Repository
-	engine        *audit.BatchIngestionEngine
-	archiveReader *audit.ArchiveReader
-	dispatcher    *audit.AlertDispatcher
+	repo           *audit.Repository
+	engine         *audit.BatchIngestionEngine
+	archiveReader  *audit.ArchiveReader
+	dispatcher     *audit.AlertDispatcher
+	syslogTLSRelay *audit.SyslogTLSRelay
 }
 
 func NewHTTPHandler(repo *audit.Repository, engine *audit.BatchIngestionEngine, archiveReader *audit.ArchiveReader, dispatcher *audit.AlertDispatcher) *HTTPHandler {
-	return &HTTPHandler{repo: repo, engine: engine, archiveReader: archiveReader, dispatcher: dispatcher}
+	return &HTTPHandler{
+		repo:           repo,
+		engine:         engine,
+		archiveReader:  archiveReader,
+		dispatcher:     dispatcher,
+		syslogTLSRelay: audit.NewSyslogTLSRelay(),
+	}
 }
 
 // requireInternalMeshOnly blocks end-user edge requests proxied through Kong
@@ -728,6 +735,55 @@ func (h *HTTPHandler) TestAlert(c *gin.Context) {
 
 	c.JSON(status, gin.H{
 		"success": result.Success,
+		"data":    result,
+	})
+}
+
+// POST /api/v1/audit/siem/syslog-tls
+// Internal service-mesh only endpoint called by ftth-backend to relay RFC-5424 / CEF
+// security events over TLS 1.2+ (RFC 5425) with SSRF & DNS-rebinding guards.
+func (h *HTTPHandler) RelaySyslogTLS(c *gin.Context) {
+	if !requireInternalMeshOnly(c) {
+		return
+	}
+	var req audit.SyslogTLSRelayRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "BAD_REQUEST",
+				"message": err.Error(),
+			},
+		})
+		return
+	}
+
+	relay := h.syslogTLSRelay
+	if relay == nil {
+		relay = audit.NewSyslogTLSRelay()
+	}
+
+	result := relay.Send(c.Request.Context(), req)
+	if !result.Success {
+		status := http.StatusBadGateway
+		errCode := "SYSLOG_TLS_RELAY_FAILED"
+		if strings.Contains(result.Error, "SSRF guard") || strings.Contains(result.Error, "payload") {
+			status = http.StatusBadRequest
+			errCode = "SSRF_BLOCKED"
+		}
+		c.JSON(status, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    errCode,
+				"message": result.Error,
+			},
+			"data": result,
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
 		"data":    result,
 	})
 }

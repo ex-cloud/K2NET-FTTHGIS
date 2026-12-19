@@ -148,6 +148,7 @@ func main() {
 		api.GET("/audit/analytics/summary", handler.GetAnalyticsSummary)
 		api.POST("/audit/analytics/refresh", handler.RefreshSummary)
 		api.POST("/audit/export", handler.ExportAuditEvents)
+		api.POST("/audit/siem/syslog-tls", handler.RelaySyslogTLS)
 	}
 
 	srv := &http.Server{

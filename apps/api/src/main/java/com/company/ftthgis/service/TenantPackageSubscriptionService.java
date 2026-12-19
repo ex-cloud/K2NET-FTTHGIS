@@ -726,6 +726,7 @@ public class TenantPackageSubscriptionService {
                 .billingType(pkg.getBillingType())
                 .priceMonthly(pkg.getPriceMonthly())
                 .minPlanTier(pkg.getMinPlanTier())
+                .includedInTiers(eligibilityService.parseJsonStringList(pkg.getIncludedInTiers()))
                 .prerequisiteCodes(eligibilityService.parseJsonStringList(pkg.getPrerequisiteCodes()))
                 .conflictCodes(eligibilityService.parseJsonStringList(pkg.getConflictCodes()))
                 .featureKey(pkg.getFeatureKey())
