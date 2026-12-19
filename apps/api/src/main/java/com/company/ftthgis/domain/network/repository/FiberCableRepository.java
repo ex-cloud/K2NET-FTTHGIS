@@ -77,5 +77,11 @@ public interface FiberCableRepository extends JpaRepository<FiberCable, UUID>, J
 
         @Query("SELECT DISTINCT c.project.id FROM FiberCable c WHERE c.id IN :ids AND c.project IS NOT NULL")
         java.util.Set<UUID> findDistinctProjectIdsByIdIn(@Param("ids") java.util.List<UUID> ids);
+
+        @Query("SELECT c FROM FiberCable c WHERE c.organization.id = :orgId AND c.deletedAt IS NULL ORDER BY c.code ASC")
+        List<FiberCable> findAllActiveByOrganizationId(@Param("orgId") UUID orgId);
+
+        @Query("SELECT c FROM FiberCable c WHERE c.id = :id AND c.organization.id = :orgId AND c.deletedAt IS NULL")
+        java.util.Optional<FiberCable> findActiveByIdAndOrganizationId(@Param("id") UUID id, @Param("orgId") UUID orgId);
 }
 

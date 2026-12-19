@@ -316,6 +316,7 @@
   "net_sec_backbone_cpe": "Backbone & Remote CPE",
   "net_upstream_bgp": "Upstream Transit & BGP",
   "net_tr069_acs": "TR-069 / GenieACS CPE",
+  "net_wholesale_fiber": "Dark Fiber & Duct Leasing",
   "bss_sec_intelligence": "Executive Intelligence",
   "bss_executive_analytics": "Executive ISP Analytics"
 }

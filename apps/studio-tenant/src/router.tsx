@@ -181,6 +181,9 @@ const UpstreamBgpPage = lazyWithRetry(() =>
 const Tr069AcsPage = lazyWithRetry(() =>
   import("./pages/org/network/Tr069AcsPage").then((m) => ({ default: m.Tr069AcsPage }))
 );
+const WholesaleFiberPage = lazyWithRetry(() =>
+  import("./pages/org/network/WholesaleFiberPage").then((m) => ({ default: m.WholesaleFiberPage }))
+);
 const ExecutiveIspAnalyticsPage = lazyWithRetry(() =>
   import("./pages/org/bss/ExecutiveIspAnalyticsPage").then((m) => ({ default: m.ExecutiveIspAnalyticsPage }))
 );
@@ -639,6 +642,16 @@ const orgNetworkTr069Route = createRoute({
   component: () => (
     <Lazy>
       <Tr069AcsPage />
+    </Lazy>
+  ),
+});
+
+const orgNetworkWholesaleFiberRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/network/wholesale-fiber",
+  component: () => (
+    <Lazy>
+      <WholesaleFiberPage />
     </Lazy>
   ),
 });
@@ -1457,6 +1470,7 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   orgNetworkVlansRoute,
   orgNetworkUpstreamRoute,
   orgNetworkTr069Route,
+  orgNetworkWholesaleFiberRoute,
   orgExecutiveAnalyticsRoute,
   orgWarehouseFallbackRoute,
   orgWarehouseInventoryRoute,

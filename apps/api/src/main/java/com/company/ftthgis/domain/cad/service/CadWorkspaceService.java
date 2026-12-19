@@ -548,6 +548,9 @@ public class CadWorkspaceService {
         ws.setPlannedLengthMeters(BigDecimal.ZERO);
         ws.setEstimatedBoqIdr(BigDecimal.ZERO);
         CadDesignWorkspace saved = workspaceRepository.save(ws);
+        // Re-stamp AuditContext after nested @AuditRequired asset mutations (e.g. POLE_CREATED) cleared ThreadLocal
+        com.company.ftthgis.config.tenant.AuditContext.setProject(project.getName(), project.getId());
+        com.company.ftthgis.config.tenant.AuditContext.setResource(saved.getCode(), saved.getId().toString());
 
         return CadCommitRequestDto.CadCommitResultDto.builder()
                 .committedCount(totalCreated)

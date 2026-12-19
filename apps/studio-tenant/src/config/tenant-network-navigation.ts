@@ -1,4 +1,4 @@
-import { Activity, Globe, Network, Radio, Router, Wifi, Share2 } from "lucide-react";
+import { Activity, Globe, Layers, Network, Radio, Router, Wifi, Share2 } from "lucide-react";
 import type { SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
 export const TENANT_NETWORK_SIDEBAR_CONFIG: SecondarySidebarConfig = {
@@ -82,6 +82,16 @@ export const TENANT_NETWORK_SIDEBAR_CONFIG: SecondarySidebarConfig = {
           description: "BYO GenieACS remote ONT diagnostics, Wi-Fi & reboot",
           shortcut: "N then T",
           requiredPermission: ["cpe.acs.view", "cpe.acs.execute", "network.view"],
+        },
+        {
+          id: "network-wholesale-fiber",
+          title: "Dark Fiber & Duct Leasing",
+          translationKey: "nav.net_wholesale_fiber",
+          href: "/network/wholesale-fiber",
+          icon: Layers,
+          description: "B2B dark fiber contracts, TIA-598 ACID core lock & outage SLA impact",
+          shortcut: "N then W",
+          requiredPermission: ["wholesale.view", "wholesale.manage", "network.view"],
         },
       ],
     },

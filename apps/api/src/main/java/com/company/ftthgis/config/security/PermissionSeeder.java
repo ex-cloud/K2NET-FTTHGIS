@@ -153,6 +153,8 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("billing.packages.subscribe", "Subscribe Tenant Marketplace Packages","billing", SCOPE_TENANT),
             new PermissionData("subscribers.billing.view",   "View ISP Broadband Service Plans & Subscriber Subscriptions", "billing", SCOPE_TENANT),
             new PermissionData("subscribers.billing.manage", "Manage ISP Service Plans, Subscriptions & Lifecycle Isolir",  "billing", SCOPE_TENANT),
+            new PermissionData("wholesale.view",             "View B2B Dark Fiber & Duct Space Leases",                     "commercial", SCOPE_TENANT),
+            new PermissionData("wholesale.manage",           "Manage B2B Dark Fiber Leases & Core Locks",                   "commercial", SCOPE_TENANT),
 
             // security (tenant) — roles & user account management
             new PermissionData("roles.view",   "View Roles & Permissions", "security", SCOPE_TENANT),
@@ -329,7 +331,7 @@ public class PermissionSeeder implements CommandLineRunner {
             "iot.view", "iot.manage", "network.upstream.view", "network.upstream.manage", "cpe.acs.view", "cpe.acs.execute", "analytics.view",
             "inventory.view", "inventory.edit", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
-            "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage");
+            "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage", "wholesale.view", "wholesale.manage");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "radius.view", "olt.provision", "olt.reboot", "outage.view",
@@ -339,7 +341,7 @@ public class PermissionSeeder implements CommandLineRunner {
         // Viewer is strictly a read-only operational GIS & project observer — NEVER granted org/billing/security/team/audit permissions
         syncSystemRole("viewer", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view",
-            "network.view", "radius.view", "outage.view", "iot.view", "network.upstream.view", "cpe.acs.view", "analytics.view", "inventory.view", "warehouse.view");
+            "network.view", "radius.view", "outage.view", "iot.view", "network.upstream.view", "cpe.acs.view", "analytics.view", "inventory.view", "warehouse.view", "wholesale.view");
 
         // 5. Evict Hibernate L2 Cache AFTER mutations so fresh role mappings are immediately visible
         evictSecondLevelCache();
