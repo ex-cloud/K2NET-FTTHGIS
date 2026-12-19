@@ -33,6 +33,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.Map;
 import java.util.HashMap;
@@ -61,7 +62,6 @@ import java.util.HashMap;
 @Transactional(readOnly = true)
 public class TaskService {
 
-    private static final UUID LEGACY_FALLBACK_ROOT_ORG_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private volatile UUID cachedPlatformRootOrgId;
     private static final GeometryFactory GEO = new GeometryFactory(new PrecisionModel(), 4326);
     private static final List<TaskStatus> TERMINAL_STATUSES = List.of(TaskStatus.RESOLVED, TaskStatus.CLOSED);
@@ -93,21 +93,30 @@ public class TaskService {
      */
     /**
      * Dynamically resolves the platform root organization UUID via {@code organizations.is_platform_root = true}
-     * (SEC-HYGIENE-2026-12-08 / BE-04), cached in-memory with safe fallback for isolated unit test mocks.
+     * (SEC-HYGIENE-2026-12-08 / BE-04), cached in-memory and fail-closed if unconfigured.
      */
     public UUID resolvePlatformRootOrgId() {
+        return findPlatformRootOrgId()
+                .orElseThrow(() -> new IllegalStateException("Platform root organization (is_platform_root = true) is not configured."));
+    }
+
+    private Optional<UUID> findPlatformRootOrgId() {
         UUID cached = this.cachedPlatformRootOrgId;
         if (cached != null) {
-            return cached;
+            return Optional.of(cached);
         }
         if (organizationRepository != null) {
             var rootOpt = organizationRepository.findFirstByIsPlatformRootTrue();
             if (rootOpt.isPresent() && rootOpt.get().getId() != null) {
                 this.cachedPlatformRootOrgId = rootOpt.get().getId();
-                return this.cachedPlatformRootOrgId;
+                return Optional.of(this.cachedPlatformRootOrgId);
             }
         }
-        return LEGACY_FALLBACK_ROOT_ORG_ID;
+        return Optional.empty();
+    }
+
+    private boolean isPlatformRootOrg(UUID orgId) {
+        return orgId != null && findPlatformRootOrgId().map(orgId::equals).orElse(false);
     }
 
     public Page<Task> findByScope(TaskScope scope, Pageable pageable) {
@@ -149,8 +158,7 @@ public class TaskService {
                 .orElseThrow(() -> new EntityNotFoundException("Task tidak ditemukan: " + id));
         // Explicit Tenant Ownership Guard (BUG-SEC-F4-10): Hibernate @Filter does NOT apply to JpaRepository.findById()
         UUID callerOrgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
-        UUID rootOrgId = resolvePlatformRootOrgId();
-        if (callerOrgId != null && !rootOrgId.equals(callerOrgId)) {
+        if (callerOrgId != null && !isPlatformRootOrg(callerOrgId)) {
             UUID taskOrgId = task.getOrganization() != null ? task.getOrganization().getId() : null;
             if (task.getScope() == TaskScope.PLATFORM_INTERNAL || taskOrgId == null || !callerOrgId.equals(taskOrgId)) {
                 log.warn("🚫 Cross-tenant Task BOLA blocked: taskId={}, taskOrg={}, callerOrg={}", id, taskOrgId, callerOrgId);

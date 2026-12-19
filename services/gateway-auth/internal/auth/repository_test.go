@@ -89,8 +89,8 @@ func TestResolveTenantContext_SentinelSlugs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("expected nil error for sentinel %q, got %v", slug, err)
 		}
-		if res.ID != sentinelPlatformOrgID {
-			t.Errorf("expected sentinel org ID %q, got %q", sentinelPlatformOrgID, res.ID)
+		if res.ID != "" {
+			t.Errorf("expected empty org ID when DB is nil (no hardcoded sentinel UUID), got %q", res.ID)
 		}
 		if res.RealmKey != "ftth-realm" {
 			t.Errorf("expected PlatformRealm 'ftth-realm', got %q", res.RealmKey)

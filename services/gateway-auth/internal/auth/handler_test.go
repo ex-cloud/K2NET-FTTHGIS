@@ -24,12 +24,17 @@ import (
 )
 
 type mockRepo struct {
+	platformRootOrgID string
 	tenants           map[string]*TenantContextResponse
 	userOrgMatch      map[string]bool
 	syncedUsers       []JITUserSyncInput
 	backupCodes       map[string]bool
 	discoverableCreds []WebauthnCredentialModel
 	credOwners        map[string]*WebauthnCredentialOwner
+}
+
+func (m *mockRepo) ResolvePlatformRootOrgID(_ context.Context) string {
+	return m.platformRootOrgID
 }
 
 func (m *mockRepo) ResolveTenantContext(_ context.Context, slug string) (*TenantContextResponse, error) {

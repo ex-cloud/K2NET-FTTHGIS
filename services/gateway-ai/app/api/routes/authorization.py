@@ -365,13 +365,13 @@ async def get_agent_authorization(
             res = await session.execute(text(sql), {"user_id": user_uuid, "tenant_id": tenant_uuid})
             row = res.fetchone()
 
-            if not row or not row[9]:
-                # Check root user default fallback
+            if (not row or not row[9]) and x_user_scope == "PLATFORM_INTERNAL":
+                # Check platform-internal root default fallback only for PLATFORM_INTERNAL scope
                 sql_root = """
                     SELECT id, user_id, tenant_id, user_scope, user_role, agent_name, 
                            access_tier, role_preset, granted_permissions, is_active, created_at
                     FROM ai_agent_authorizations
-                    WHERE user_id = :user_id AND is_active = TRUE
+                    WHERE user_id = :user_id AND user_scope = 'PLATFORM_INTERNAL' AND is_active = TRUE
                 """
                 res_root = await session.execute(text(sql_root), {"user_id": uuid.UUID(DEFAULT_USER_ID)})
                 root_row = res_root.fetchone()

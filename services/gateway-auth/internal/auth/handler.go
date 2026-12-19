@@ -633,8 +633,9 @@ func (h *Handler) Login(c *gin.Context) {
 }
 
 func (h *Handler) completeLoginSession(c *gin.Context, session *PreAuthSession, clientIP string, mfaMethodUsed string) {
-	// R3 TOCTOU defense: re-verify tenant membership at single completion point
-	if session.Plane == "TENANT" && session.OrganizationID != "" && session.OrganizationID != sentinelPlatformOrgID {
+	// R3 TOCTOU defense: re-verify tenant membership at single completion point (fail-closed via is_platform_root)
+	platformRootID := h.repo.ResolvePlatformRootOrgID(c.Request.Context())
+	if session.Plane == "TENANT" && session.OrganizationID != "" && (platformRootID == "" || session.OrganizationID != platformRootID) {
 		isMember, err := h.repo.VerifyUserBelongsToOrg(c.Request.Context(), session.UserID, session.Email, session.OrganizationID)
 		if err != nil || !isMember {
 			h.revokeKeycloakSession(c.Request.Context(), session.TargetRealm, session.RefreshToken)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"gateways/gateway-auth/internal/config"
@@ -16,8 +17,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 )
-
-const sentinelPlatformOrgID = "00000000-0000-0000-0000-000000000001"
 
 // ErrTenantNotFound indicates the requested tenant slug or alias does not exist.
 var ErrTenantNotFound = errors.New("tenant organization not found")
@@ -38,6 +37,7 @@ type JITUserSyncInput struct {
 
 // Repository abstracts PostgreSQL + Redis lookups for tenant context resolution and JIT user sync.
 type Repository interface {
+	ResolvePlatformRootOrgID(ctx context.Context) string
 	ResolveTenantContext(ctx context.Context, slug string) (*TenantContextResponse, error)
 	VerifyUserBelongsToOrg(ctx context.Context, userID, email, organizationID string) (bool, error)
 	CheckMembershipStatus(ctx context.Context, userID, email, organizationID string) (string, error)
@@ -69,8 +69,10 @@ type WebauthnCredentialModel struct {
 
 // PostgresRepository implements Repository backed by pgxpool and optional Redis cache.
 type PostgresRepository struct {
-	db  *pgxpool.Pool
-	rdb *redis.Client
+	db                  *pgxpool.Pool
+	rdb                 *redis.Client
+	rootOrgMu           sync.RWMutex
+	cachedPlatformOrgID string
 }
 
 // NewPostgresRepository creates a new Postgres + Redis repository.
@@ -81,17 +83,30 @@ func NewPostgresRepository(db *pgxpool.Pool, rdb *redis.Client) *PostgresReposit
 	}
 }
 
-// ResolvePlatformRootOrgID dynamically fetches organizations.id where is_platform_root = true (BE-04),
-// falling back to sentinelPlatformOrgID only when DB is nil (unit tests) or unseeded.
+// ResolvePlatformRootOrgID dynamically fetches organizations.id where is_platform_root = true
+// (SEC-HYGIENE-2026-12-08 / BE-04). Returns "" (fail-closed, zero hardcoded sentinel UUID) when DB is nil or unseeded.
 func (r *PostgresRepository) ResolvePlatformRootOrgID(ctx context.Context) string {
-	if r == nil || r.db == nil {
-		return sentinelPlatformOrgID
+	if r == nil {
+		return ""
+	}
+	r.rootOrgMu.RLock()
+	cached := r.cachedPlatformOrgID
+	r.rootOrgMu.RUnlock()
+	if cached != "" {
+		return cached
+	}
+	if r.db == nil {
+		return ""
 	}
 	var rootID string
 	if err := r.db.QueryRow(ctx, `SELECT id::text FROM organizations WHERE is_platform_root = true LIMIT 1`).Scan(&rootID); err == nil && strings.TrimSpace(rootID) != "" {
-		return strings.TrimSpace(rootID)
+		resolved := strings.TrimSpace(rootID)
+		r.rootOrgMu.Lock()
+		r.cachedPlatformOrgID = resolved
+		r.rootOrgMu.Unlock()
+		return resolved
 	}
-	return sentinelPlatformOrgID
+	return ""
 }
 
 // ResolveTenantContext fetches tenant login card metadata with 60s Redis cache.

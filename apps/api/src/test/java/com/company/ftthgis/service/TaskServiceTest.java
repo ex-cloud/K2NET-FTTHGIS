@@ -273,11 +273,13 @@ class TaskServiceTest {
         when(mockSession.enableFilter(anyString())).thenReturn(mockFilter);
         when(taskRepository.findById(ticketId)).thenReturn(Optional.of(ticket));
 
-        UUID sentinelId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        Organization sentinelOrg = new Organization();
-        sentinelOrg.setId(sentinelId);
-        sentinelOrg.setName("FTTH GIS Platform Core");
-        when(organizationRepository.findById(sentinelId)).thenReturn(Optional.of(sentinelOrg));
+        UUID rootOrgId = UUID.randomUUID();
+        Organization rootOrg = new Organization();
+        rootOrg.setId(rootOrgId);
+        rootOrg.setName("FTTH GIS Platform Core");
+        rootOrg.setIsPlatformRoot(true);
+        when(organizationRepository.findFirstByIsPlatformRootTrue()).thenReturn(Optional.of(rootOrg));
+        when(organizationRepository.findById(rootOrgId)).thenReturn(Optional.of(rootOrg));
 
         when(taskRepository.save(any(Task.class))).thenAnswer(inv -> {
             Task t = inv.getArgument(0);
@@ -300,6 +302,12 @@ class TaskServiceTest {
         assertEquals(com.company.ftthgis.domain.task.entity.TaskPriority.URGENT, createdIssue.getPriority());
         assertEquals("TICKET", createdIssue.getReferenceType());
         verify(commentRepository).save(any(TaskComment.class));
+    }
+
+    @Test
+    void resolvePlatformRootOrgIdShouldFailClosedWhenUnconfigured() {
+        when(organizationRepository.findFirstByIsPlatformRootTrue()).thenReturn(Optional.empty());
+        assertThrows(IllegalStateException.class, () -> taskService.resolvePlatformRootOrgId());
     }
 
     @Test
