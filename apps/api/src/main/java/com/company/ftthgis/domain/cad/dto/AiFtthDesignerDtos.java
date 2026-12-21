@@ -1,7 +1,7 @@
 package com.company.ftthgis.domain.cad.dto;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -87,7 +87,7 @@ public final class AiFtthDesignerDtos {
             String recommendedRatio,
             String recommendationReason,
             String status,
-            OffsetDateTime createdAt,
+            Instant createdAt,
             String createdBy
     ) {}
 
