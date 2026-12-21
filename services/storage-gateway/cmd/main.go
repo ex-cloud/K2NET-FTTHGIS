@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -181,11 +182,199 @@ func main() {
 				map[string]any{"bucket": bucket, "url": url, "size": header.Size, "mime": contentType},
 			)
 
+			// Extract final object key cleanly for callers
+			objectKey := ""
+			if bucket != "" && strings.Contains(url, "/"+bucket+"/") {
+				objectKey = url[strings.Index(url, "/"+bucket+"/")+len(bucket)+2:]
+			}
+
 			c.JSON(http.StatusOK, gin.H{
 				"status": "Success",
 				"url":    url,
+				"key":    objectKey,
 				"name":   header.Filename,
 				"size":   header.Size,
+			})
+		})
+
+		// List tenant vault objects inside tenant-assets (tenants/<slug>/...)
+		api.GET("/objects", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			folder := c.Query("folder")
+			search := c.Query("search")
+			limit := service.DefaultListObjectsLimit
+			if limitStr := c.Query("limit"); limitStr != "" {
+				if parsed, err := strconv.Atoi(limitStr); err == nil && parsed > 0 {
+					limit = parsed
+				}
+			}
+
+			items, err := storageService.ListTenantObjects(c.Request.Context(), slug, folder, search, limit)
+			if err != nil {
+				logger.Error(c.Request.Context(), "Failed to list tenant objects", zap.Error(err), zap.String("tenant", slug))
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+
+			c.JSON(http.StatusOK, gin.H{
+				"tenant_slug": slug,
+				"bucket":      service.TenantAssetsBucket,
+				"count":       len(items),
+				"objects":     items,
+			})
+		})
+
+		// Stream a single tenant-assets object back to internal BFF (safe authenticated download/preview)
+		api.GET("/objects/content", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			rawKey := c.Query("key")
+			if slug == "" || rawKey == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug and key are required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			body, contentType, contentLength, fileName, err := storageService.GetTenantObjectStream(c.Request.Context(), slug, rawKey)
+			if err != nil {
+				status := http.StatusNotFound
+				if strings.Contains(strings.ToLower(err.Error()), "access denied") {
+					status = http.StatusForbidden
+				} else if strings.Contains(strings.ToLower(err.Error()), "invalid") {
+					status = http.StatusBadRequest
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+			defer body.Close()
+
+			c.Header("X-Content-Type-Options", "nosniff")
+			c.Header("X-Object-File-Name", fileName)
+			c.Header("Content-Type", contentType)
+			if contentLength >= 0 {
+				c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
+			}
+			c.Status(http.StatusOK)
+			_, _ = io.Copy(c.Writer, body)
+		})
+
+		// Delete a single tenant-assets object
+		api.DELETE("/objects", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			rawKey := c.Query("key")
+			if slug == "" || rawKey == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug and key are required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			deletedKey, err := storageService.DeleteTenantObject(c.Request.Context(), slug, rawKey)
+			if err != nil {
+				status := http.StatusInternalServerError
+				if strings.Contains(strings.ToLower(err.Error()), "access denied") {
+					status = http.StatusForbidden
+				} else if strings.Contains(strings.ToLower(err.Error()), "invalid") || strings.Contains(strings.ToLower(err.Error()), ".keep") {
+					status = http.StatusBadRequest
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_DELETED", "FILE", deletedKey,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"bucket": service.TenantAssetsBucket, "key": deletedKey},
+			)
+
+			c.JSON(http.StatusOK, gin.H{
+				"status":      "Success",
+				"deleted_key": deletedKey,
+			})
+		})
+
+		// Batch delete up to 100 tenant-assets objects
+		api.POST("/objects/batch-delete", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			var req struct {
+				Slug string   `json:"slug"`
+				Keys []string `json:"keys"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload: keys array required"})
+				return
+			}
+			if slug == "" {
+				slug = strings.TrimSpace(req.Slug)
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			deletedKeys, err := storageService.BatchDeleteTenantObjects(c.Request.Context(), slug, req.Keys)
+			if err != nil {
+				status := http.StatusBadRequest
+				if strings.Contains(strings.ToLower(err.Error()), "access denied") {
+					status = http.StatusForbidden
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_BULK_DELETED", "FILE", slug,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"bucket": service.TenantAssetsBucket, "deleted_count": len(deletedKeys)},
+			)
+
+			c.JSON(http.StatusOK, gin.H{
+				"status":        "Success",
+				"deleted_count": len(deletedKeys),
+				"deleted_keys":  deletedKeys,
 			})
 		})
 

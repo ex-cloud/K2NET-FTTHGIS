@@ -1,0 +1,194 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useTranslation } from "@k2net/i18n";
+import {
+  apiClient,
+  getApiAuthToken,
+  getImpersonationSessionId,
+} from "../../lib/api-client";
+import { extractTenantSlug } from "../../lib/keycloak-config";
+import type {
+  BulkDeleteFilesResponse,
+  ProjectOption,
+  StorageVaultSummaryResponse,
+  UpdateFileMetadataRequest,
+  VaultFileItemResponse,
+  VaultObjectListResponse,
+} from "./file-manager-types";
+
+function buildAuthBlobHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getApiAuthToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const impSession = getImpersonationSessionId();
+  if (impSession) headers["X-Impersonation-Session-Id"] = impSession;
+  if (typeof window !== "undefined") {
+    const slug = extractTenantSlug();
+    if (slug) headers["X-Tenant-Slug"] = slug;
+  }
+  return headers;
+}
+
+export async function fetchAuthenticatedFileBlob(
+  endpoint: "/api/v1/files/download" | "/api/v1/files/preview",
+  key: string
+): Promise<{ blob: Blob; contentType: string }> {
+  const url = `${endpoint}?key=${encodeURIComponent(key)}`;
+  const res = await fetch(url, { headers: buildAuthBlobHeaders() });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => `HTTP ${res.status}`);
+    throw new Error(errText || `HTTP ${res.status}`);
+  }
+  const blob = await res.blob();
+  return {
+    blob,
+    contentType: res.headers.get("content-type") || blob.type || "application/octet-stream",
+  };
+}
+
+export function useTenantFileManager(filters: {
+  category: string;
+  projectId: string;
+  search: string;
+  orphanOnly: boolean;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-objects"] });
+    void queryClient.invalidateQueries({ queryKey: ["tenant-subscription"] });
+  };
+
+  const summaryQuery = useQuery({
+    queryKey: ["tenant-file-manager-summary"],
+    queryFn: () => apiClient<StorageVaultSummaryResponse>("/api/v1/files/summary"),
+    staleTime: 20_000,
+  });
+
+  const objectsQuery = useQuery({
+    queryKey: ["tenant-file-manager-objects", filters],
+    queryFn: () => {
+      const params: Record<string, string | boolean> = {};
+      if (filters.category && filters.category !== "all") params.category = filters.category;
+      if (filters.projectId && filters.projectId !== "all") params.projectId = filters.projectId;
+      if (filters.search.trim()) params.search = filters.search.trim();
+      if (filters.orphanOnly) params.orphanOnly = true;
+      return apiClient<VaultObjectListResponse>("/api/v1/files/objects", { params });
+    },
+    staleTime: 15_000,
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: ["tenant-file-manager-projects"],
+    queryFn: async () => {
+      const raw = await apiClient<ProjectOption[] | { content?: ProjectOption[] }>("/api/v1/projects");
+      if (Array.isArray(raw)) return raw;
+      return Array.isArray(raw?.content) ? raw.content : [];
+    },
+    staleTime: 60_000,
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async (payload: {
+      file: File;
+      folder: string;
+      projectId: string;
+      displayName: string;
+      description: string;
+      tags: string;
+    }) => {
+      const formData = new FormData();
+      formData.append("file", payload.file);
+      formData.append("folder", payload.folder);
+      if (payload.projectId && payload.projectId !== "none") {
+        formData.append("projectId", payload.projectId);
+      }
+      if (payload.displayName.trim()) formData.append("displayName", payload.displayName.trim());
+      if (payload.description.trim()) formData.append("description", payload.description.trim());
+      if (payload.tags.trim()) formData.append("tags", payload.tags.trim());
+      return apiClient<VaultFileItemResponse>("/api/v1/files/objects/upload", {
+        method: "POST",
+        body: formData,
+      });
+    },
+    onSuccess: () => {
+      toast.success(t("workspace.fm_toast_uploaded"));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const updateMetadataMutation = useMutation({
+    mutationFn: (payload: UpdateFileMetadataRequest) =>
+      apiClient<VaultFileItemResponse>("/api/v1/files/objects/metadata", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      toast.success(t("workspace.fm_toast_updated"));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteSingleMutation = useMutation({
+    mutationFn: ({ key, force }: { key: string; force: boolean }) =>
+      apiClient<void>("/api/v1/files/objects", {
+        method: "DELETE",
+        params: { key, force },
+      }),
+    onSuccess: () => {
+      toast.success(t("workspace.fm_toast_deleted"));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: ({ keys, force }: { keys: string[]; force: boolean }) =>
+      apiClient<BulkDeleteFilesResponse>("/api/v1/files/objects/bulk-delete", {
+        method: "POST",
+        body: JSON.stringify({ keys, force }),
+      }),
+    onSuccess: (res) => {
+      toast.success(t("workspace.fm_toast_bulk_deleted", { count: res.deletedCount }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const downloadFile = async (item: VaultFileItemResponse) => {
+    try {
+      const { blob } = await fetchAuthenticatedFileBlob("/api/v1/files/download", item.key);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = item.displayName || item.fileName || "download";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error(t("workspace.fm_toast_download_failed"));
+    }
+  };
+
+  return {
+    summary: summaryQuery.data,
+    isLoadingSummary: summaryQuery.isLoading,
+    objects: objectsQuery.data?.items ?? [],
+    isLoadingObjects: objectsQuery.isLoading,
+    projects: projectsQuery.data ?? [],
+    refetchAll: () => {
+      void summaryQuery.refetch();
+      void objectsQuery.refetch();
+    },
+    uploadMutation,
+    updateMetadataMutation,
+    deleteSingleMutation,
+    bulkDeleteMutation,
+    downloadFile,
+  };
+}

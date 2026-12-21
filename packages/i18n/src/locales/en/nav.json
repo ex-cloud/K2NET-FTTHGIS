@@ -318,5 +318,9 @@
   "net_tr069_acs": "TR-069 / GenieACS CPE",
   "net_wholesale_fiber": "Dark Fiber & Duct Leasing",
   "bss_sec_intelligence": "Executive Intelligence",
-  "bss_executive_analytics": "Executive ISP Analytics"
+  "bss_executive_analytics": "Executive ISP Analytics",
+  "usage_sec_overview": "Usage & Quotas",
+  "usage_overview": "Quota & Capacity",
+  "usage_sec_vault": "Object Storage Vault",
+  "usage_file_manager": "File Manager (S3)"
 }

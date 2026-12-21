@@ -1,6 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import {
   MapPin,
   HardDrive,
+  FolderOpen,
   Cpu,
   TrendingUp,
   Download,
@@ -174,15 +176,28 @@ export function UsagePage() {
         subtitle={t("billing.cycle_quota_usage", { plan: planName })}
         icon={Activity}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExport}
-            className="h-7 px-2.5 text-xs font-medium gap-1.5 border-border/80 rounded-md cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t("common.export")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-xs font-medium gap-1.5 border-border/80 rounded-md cursor-pointer"
+            >
+              <Link to="/usage/files">
+                <FolderOpen className="h-3.5 w-3.5" />
+                {t("workspace.fm_btn_manage_files")}
+              </Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExport}
+              className="h-7 px-2.5 text-xs font-medium gap-1.5 border-border/80 rounded-md cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {t("common.export")}
+            </Button>
+          </div>
         }
       />
 

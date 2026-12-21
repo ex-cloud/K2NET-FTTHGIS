@@ -1,0 +1,86 @@
+package service
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestValidateTenantObjectKey_EnforcesIsolationAndTraversalGuards(t *testing.T) {
+	valid, err := ValidateTenantObjectKey("ops", "tenants/ops/documents/legal/pks-2026.pdf", false)
+	if err != nil || valid != "tenants/ops/documents/legal/pks-2026.pdf" {
+		t.Fatalf("expected valid tenant key, got key=%q err=%v", valid, err)
+	}
+
+	blockedCases := []struct {
+		name string
+		slug string
+		key  string
+	}{
+		{"cross_tenant", "ops", "tenants/other-isp/documents/legal/secret.pdf"},
+		{"prefix_collision", "ops", "tenants/ops-evil/documents/legal/secret.pdf"},
+		{"dotdot_traversal", "ops", "tenants/ops/../../db-backups/dump.sql"},
+		{"encoded_traversal", "ops", "tenants/ops/%2e%2e/other/file.pdf"},
+		{"backslash_traversal", "ops", `tenants\ops\..\other\file.pdf`},
+		{"null_byte", "ops", "tenants/ops/documents/a.pdf\x00.png"},
+		{"keep_marker_protected", "ops", "tenants/ops/documents/legal/.keep"},
+		{"outside_tenants_root", "ops", "db-backups/latest.sql.gz"},
+	}
+
+	for _, tc := range blockedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ValidateTenantObjectKey(tc.slug, tc.key, false); err == nil {
+				t.Fatalf("expected %s to be blocked, but got %q", tc.name, got)
+			}
+		})
+	}
+}
+
+func TestValidateTenantUploadContent_BlocksDangerousTypes(t *testing.T) {
+	if err := ValidateTenantUploadContent("payload.html", "text/html", []byte("<html></html>")); err == nil {
+		t.Fatal("expected .html upload to be blocked")
+	}
+	if err := ValidateTenantUploadContent("run.sh", "application/x-sh", []byte("#!/bin/sh")); err == nil {
+		t.Fatal("expected .sh upload to be blocked")
+	}
+	if err := ValidateTenantUploadContent("evil.svg", "image/svg+xml", []byte(`<svg onload="alert(1)"></svg>`)); err == nil {
+		t.Fatal("expected active SVG upload to be blocked")
+	}
+	if err := ValidateTenantUploadContent("contract.pdf", "application/pdf", []byte("%PDF-1.7")); err != nil {
+		t.Fatalf("expected valid PDF to be allowed, got: %v", err)
+	}
+	if err := ValidateTenantUploadContent("survey.gpkg", "application/octet-stream", []byte("SQLite format 3")); err != nil {
+		t.Fatalf("expected valid GeoPackage to be allowed, got: %v", err)
+	}
+}
+
+func TestBatchDeleteTenantObjects_RejectsOversizedAndCrossTenant(t *testing.T) {
+	svc := &StorageService{localStore: true}
+
+	tooMany := make([]string, MaxBatchDeleteKeys+1)
+	for i := range tooMany {
+		tooMany[i] = "tenants/ops/exports/f.csv"
+	}
+	if _, err := svc.BatchDeleteTenantObjects(context.Background(), "ops", tooMany); err == nil {
+		t.Fatal("expected batch delete > 100 keys to fail")
+	}
+
+	if _, err := svc.BatchDeleteTenantObjects(context.Background(), "ops", []string{
+		"tenants/ops/documents/legal/ok.pdf",
+		"tenants/victim/documents/legal/steal.pdf",
+	}); err == nil || !strings.Contains(err.Error(), "outside tenant vault") {
+		t.Fatalf("expected cross-tenant key in batch to fail closed, got: %v", err)
+	}
+
+	deleted, err := svc.BatchDeleteTenantObjects(context.Background(), "ops", []string{
+		"tenants/ops/documents/legal/a.pdf",
+		"tenants/ops/documents/legal/a.pdf",
+		"tenants/ops/documents/technical/b.pdf",
+	})
+	if err != nil {
+		t.Fatalf("expected valid batch delete to succeed, got: %v", err)
+	}
+	if len(deleted) != 2 {
+		t.Fatalf("expected deduplicated 2 deleted keys, got %d", len(deleted))
+	}
+}

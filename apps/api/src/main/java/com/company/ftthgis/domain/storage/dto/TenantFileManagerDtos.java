@@ -1,0 +1,87 @@
+package com.company.ftthgis.domain.storage.dto;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public final class TenantFileManagerDtos {
+
+    private TenantFileManagerDtos() {}
+
+    public record FolderUsageBreakdown(
+            String folder,
+            String category,
+            int fileCount,
+            long totalBytes
+    ) {}
+
+    public record StorageVaultSummaryResponse(
+            String tenantSlug,
+            String bucket,
+            long totalBytes,
+            double totalSizeMb,
+            int effectiveMaxStorageGb,
+            long effectiveMaxStorageBytes,
+            int packageBoosterStorageGb,
+            double usedPercentage,
+            int totalFiles,
+            int inUseFiles,
+            int orphanFiles,
+            long orphanBytes,
+            List<FolderUsageBreakdown> folderBreakdown
+    ) {}
+
+    public record VaultFileItemResponse(
+            UUID metadataId,
+            String key,
+            String fileName,
+            String displayName,
+            String folder,
+            String category,
+            String contentType,
+            long sizeBytes,
+            String sha256Checksum,
+            String description,
+            List<String> tags,
+            UUID projectId,
+            String projectName,
+            boolean inUse,
+            String referencedBy,
+            boolean orphan,
+            boolean previewable,
+            String uploadedBy,
+            Instant lastModified
+    ) {}
+
+    public record VaultObjectListResponse(
+            String tenantSlug,
+            int totalCount,
+            long totalBytes,
+            List<VaultFileItemResponse> items
+    ) {}
+
+    public record UpdateFileMetadataRequest(
+            String key,
+            String displayName,
+            String description,
+            List<String> tags,
+            UUID projectId
+    ) {}
+
+    public record BulkDeleteFilesRequest(
+            List<String> keys,
+            boolean force
+    ) {}
+
+    public record BulkDeleteFilesResponse(
+            int deletedCount,
+            List<String> deletedKeys,
+            List<String> skippedInUseKeys
+    ) {}
+
+    public record FileBinaryPayload(
+            byte[] bytes,
+            String contentType,
+            String fileName
+    ) {}
+}

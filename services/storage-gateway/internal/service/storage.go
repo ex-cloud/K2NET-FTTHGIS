@@ -180,6 +180,16 @@ func (s *StorageService) UploadFile(ctx context.Context, file io.Reader, filenam
 		statsMutex.Unlock()
 		return "", err
 	}
+	if bucket == TenantAssetsBucket {
+		if err := ValidateTenantUploadContent(safeFilename, mimeType, rawBytes); err != nil {
+			statsMutex.Lock()
+			stats, _ = s.readStats()
+			stats.FailureCount++
+			s.writeStats(stats)
+			statsMutex.Unlock()
+			return "", err
+		}
+	}
 
 	var uploadBytes []byte
 	var finalMimeType string
@@ -314,6 +324,8 @@ func (s *StorageService) InitTenantVaultFolders(ctx context.Context, tenantSlug 
 		"documents/technical",
 		"documents/compliance",
 		"documents/billing",
+		"cad-annotations",
+		"exports",
 		"users/avatars",
 		"branding",
 		"tasks/attachments",

@@ -4,6 +4,7 @@ export * from "./ProjectsPageWrapper";
 export * from "./TeamPageWrapper";
 export * from "./IntegrationsPageWrapper";
 export * from "./UsagePageWrapper";
+export * from "./FileManagerPageWrapper";
 export * from "./BillingPageWrapper";
 export * from "./AuditLogsPageWrapper";
 export * from "./OrgSettingsPageWrapper";

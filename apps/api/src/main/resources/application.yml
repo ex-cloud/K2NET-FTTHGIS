@@ -19,8 +19,8 @@ spring:
     type: redis
   servlet:
     multipart:
-      max-file-size: 15MB
-      max-request-size: 20MB
+      max-file-size: 25MB
+      max-request-size: 30MB
 
   datasource:
     url: jdbc:postgresql://localhost:5432/ftth_gis

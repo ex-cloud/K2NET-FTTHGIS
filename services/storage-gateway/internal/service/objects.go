@@ -1,0 +1,323 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"gateways/shared/logger"
+	"github.com/aws/aws-sdk-go/aws"
+	"github.com/aws/aws-sdk-go/service/s3"
+	"go.uber.org/zap"
+)
+
+const (
+	TenantAssetsBucket       = "tenant-assets"
+	MaxBatchDeleteKeys       = 100
+	DefaultListObjectsLimit  = 500
+	MaxListObjectsLimit      = 2000
+)
+
+var blockedTenantExts = map[string]bool{
+	".html": true, ".htm": true, ".xhtml": true, ".shtml": true,
+	".js": true, ".mjs": true, ".cjs": true,
+	".php": true, ".jsp": true, ".asp": true, ".aspx": true,
+	".exe": true, ".dll": true, ".sh": true, ".bat": true, ".ps1": true, ".cmd": true,
+}
+
+type TenantObjectItem struct {
+	Key          string `json:"key"`
+	FileName     string `json:"file_name"`
+	Folder       string `json:"folder"`
+	SizeBytes    int64  `json:"size_bytes"`
+	LastModified string `json:"last_modified"`
+	ETag         string `json:"etag"`
+	ContentType  string `json:"content_type"`
+}
+
+// ValidateTenantObjectKey enforces strict path traversal protection and
+// tenant prefix isolation (tenants/<slug>/...) for tenant-assets operations.
+func ValidateTenantObjectKey(tenantSlug string, rawKey string, allowKeepMarker bool) (string, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	if cleanSlug == "" || strings.ContainsAny(cleanSlug, "/\\.\x00 ") {
+		return "", errors.New("invalid tenant slug")
+	}
+	if strings.ContainsRune(rawKey, '\x00') {
+		return "", errors.New("invalid key: null byte not permitted")
+	}
+
+	unescaped, err := url.QueryUnescape(rawKey)
+	if err != nil {
+		unescaped = rawKey
+	}
+	lower := strings.ToLower(unescaped)
+	if strings.Contains(lower, "..") || strings.Contains(lower, "%2e") ||
+		strings.Contains(lower, "\\") || strings.Contains(lower, "//") {
+		return "", errors.New("invalid key: directory traversal characters not permitted")
+	}
+	for _, r := range unescaped {
+		if r < 32 || r == 127 {
+			return "", errors.New("invalid key: control characters not permitted")
+		}
+	}
+
+	cleaned := strings.TrimPrefix(path.Clean("/"+unescaped), "/")
+	if cleaned == "" || cleaned == "." {
+		return "", errors.New("invalid empty key")
+	}
+
+	expectedPrefix := "tenants/" + cleanSlug + "/"
+	if !strings.HasPrefix(cleaned, expectedPrefix) {
+		return "", fmt.Errorf("access denied: key outside tenant vault prefix (%s)", expectedPrefix)
+	}
+	if !allowKeepMarker && (strings.HasSuffix(cleaned, "/.keep") || cleaned == expectedPrefix+".keep") {
+		return "", errors.New("cannot delete protected vault folder marker (.keep)")
+	}
+	return cleaned, nil
+}
+
+// ValidateTenantUploadContent blocks executable/script/HTML uploads into tenant-assets.
+func ValidateTenantUploadContent(safeFilename string, mimeType string, rawBytes []byte) error {
+	ext := strings.ToLower(filepath.Ext(safeFilename))
+	if blockedTenantExts[ext] {
+		return fmt.Errorf("file extension %q is not permitted in tenant vault", ext)
+	}
+	lowerMime := strings.ToLower(strings.TrimSpace(mimeType))
+	if strings.Contains(lowerMime, "text/html") ||
+		strings.Contains(lowerMime, "application/xhtml") ||
+		strings.Contains(lowerMime, "javascript") ||
+		strings.Contains(lowerMime, "x-sh") ||
+		strings.Contains(lowerMime, "x-msdownload") {
+		return fmt.Errorf("MIME type %q is not permitted in tenant vault", mimeType)
+	}
+	if ext == ".svg" || strings.Contains(lowerMime, "image/svg") {
+		if svgActiveContentRe.Match(rawBytes) {
+			return errors.New("SVG contains prohibited active script/event content")
+		}
+	}
+	return nil
+}
+
+func extractTenantRelativeParts(tenantSlug string, key string) (folder string, fileName string) {
+	prefix := "tenants/" + strings.ToLower(strings.TrimSpace(tenantSlug)) + "/"
+	rel := strings.TrimPrefix(key, prefix)
+	lastSlash := strings.LastIndex(rel, "/")
+	if lastSlash < 0 {
+		return "", rel
+	}
+	return rel[:lastSlash], rel[lastSlash+1:]
+}
+
+func inferContentTypeFromExt(fileName string) string {
+	switch strings.ToLower(filepath.Ext(fileName)) {
+	case ".pdf":
+		return "application/pdf"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".csv":
+		return "text/csv"
+	case ".txt":
+		return "text/plain"
+	case ".md":
+		return "text/markdown"
+	case ".json", ".geojson":
+		return "application/json"
+	case ".kml":
+		return "application/vnd.google-earth.kml+xml"
+	case ".kmz":
+		return "application/vnd.google-earth.kmz"
+	case ".gpkg":
+		return "application/geopackage+sqlite3"
+	case ".zip":
+		return "application/zip"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+// ListTenantObjects lists non-.keep objects under tenants/<slug>/ in tenant-assets.
+func (s *StorageService) ListTenantObjects(ctx context.Context, tenantSlug string, folderFilter string, search string, limit int) ([]TenantObjectItem, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	if cleanSlug == "" {
+		return nil, errors.New("tenant slug cannot be empty")
+	}
+	if limit <= 0 {
+		limit = DefaultListObjectsLimit
+	}
+	if limit > MaxListObjectsLimit {
+		limit = MaxListObjectsLimit
+	}
+
+	prefix := fmt.Sprintf("tenants/%s/", cleanSlug)
+	cleanFolder := strings.Trim(strings.TrimSpace(folderFilter), "/")
+	if cleanFolder != "" {
+		if strings.Contains(cleanFolder, "..") || strings.Contains(cleanFolder, "\\") {
+			return nil, errors.New("invalid folder filter")
+		}
+		prefix = prefix + cleanFolder + "/"
+	}
+
+	if s.localStore {
+		return []TenantObjectItem{}, nil
+	}
+
+	items := make([]TenantObjectItem, 0, 64)
+	searchLower := strings.ToLower(strings.TrimSpace(search))
+
+	err := s.s3Client.ListObjectsPagesWithContext(ctx, &s3.ListObjectsInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Prefix: aws.String(prefix),
+	}, func(page *s3.ListObjectsOutput, lastPage bool) bool {
+		for _, obj := range page.Contents {
+			key := aws.StringValue(obj.Key)
+			if key == "" || strings.HasSuffix(key, "/.keep") || strings.HasSuffix(key, "/") {
+				continue
+			}
+			folder, fileName := extractTenantRelativeParts(cleanSlug, key)
+			if searchLower != "" &&
+				!strings.Contains(strings.ToLower(fileName), searchLower) &&
+				!strings.Contains(strings.ToLower(folder), searchLower) {
+				continue
+			}
+			lastMod := ""
+			if obj.LastModified != nil {
+				lastMod = obj.LastModified.UTC().Format(time.RFC3339)
+			}
+			items = append(items, TenantObjectItem{
+				Key:          key,
+				FileName:     fileName,
+				Folder:       folder,
+				SizeBytes:    aws.Int64Value(obj.Size),
+				LastModified: lastMod,
+				ETag:         strings.Trim(aws.StringValue(obj.ETag), "\""),
+				ContentType:  inferContentTypeFromExt(fileName),
+			})
+		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Sort newest first
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].LastModified > items[j].LastModified
+	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	return items, nil
+}
+
+// GetTenantObjectStream returns an S3 stream for a validated tenant object in tenant-assets.
+func (s *StorageService) GetTenantObjectStream(ctx context.Context, tenantSlug string, rawKey string) (io.ReadCloser, string, int64, string, error) {
+	cleanKey, err := ValidateTenantObjectKey(tenantSlug, rawKey, false)
+	if err != nil {
+		return nil, "", 0, "", err
+	}
+	if s.localStore {
+		return nil, "", 0, "", errors.New("S3 storage is not configured")
+	}
+
+	out, err := s.s3Client.GetObjectWithContext(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Key:    aws.String(cleanKey),
+	})
+	if err != nil {
+		return nil, "", 0, "", err
+	}
+
+	_, fileName := extractTenantRelativeParts(tenantSlug, cleanKey)
+	ct := aws.StringValue(out.ContentType)
+	if ct == "" || ct == "application/octet-stream" {
+		ct = inferContentTypeFromExt(fileName)
+	}
+	return out.Body, ct, aws.Int64Value(out.ContentLength), fileName, nil
+}
+
+// DeleteTenantObject removes a single validated object under tenants/<slug>/.
+func (s *StorageService) DeleteTenantObject(ctx context.Context, tenantSlug string, rawKey string) (string, error) {
+	cleanKey, err := ValidateTenantObjectKey(tenantSlug, rawKey, false)
+	if err != nil {
+		return "", err
+	}
+	if s.localStore {
+		return cleanKey, nil
+	}
+
+	_, err = s.s3Client.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Key:    aws.String(cleanKey),
+	})
+	if err != nil {
+		logger.Error(ctx, "Failed to delete tenant object", zap.String("key", cleanKey), zap.Error(err))
+		return "", err
+	}
+	return cleanKey, nil
+}
+
+// BatchDeleteTenantObjects validates every key against tenant isolation before deleting up to 100 objects.
+func (s *StorageService) BatchDeleteTenantObjects(ctx context.Context, tenantSlug string, rawKeys []string) ([]string, error) {
+	if len(rawKeys) == 0 {
+		return []string{}, nil
+	}
+	if len(rawKeys) > MaxBatchDeleteKeys {
+		return nil, fmt.Errorf("batch delete exceeds maximum limit of %d objects", MaxBatchDeleteKeys)
+	}
+
+	cleanKeys := make([]string, 0, len(rawKeys))
+	seen := make(map[string]bool, len(rawKeys))
+	for _, rk := range rawKeys {
+		ck, err := ValidateTenantObjectKey(tenantSlug, rk, false)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[ck] {
+			seen[ck] = true
+			cleanKeys = append(cleanKeys, ck)
+		}
+	}
+
+	if s.localStore {
+		return cleanKeys, nil
+	}
+
+	identifiers := make([]*s3.ObjectIdentifier, 0, len(cleanKeys))
+	for _, ck := range cleanKeys {
+		identifiers = append(identifiers, &s3.ObjectIdentifier{Key: aws.String(ck)})
+	}
+
+	_, err := s.s3Client.DeleteObjectsWithContext(ctx, &s3.DeleteObjectsInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Delete: &s3.Delete{
+			Objects: identifiers,
+			Quiet:   aws.Bool(true),
+		},
+	})
+	if err != nil {
+		logger.Error(ctx, "Failed to batch delete tenant objects", zap.String("tenant", tenantSlug), zap.Error(err))
+		return nil, err
+	}
+	return cleanKeys, nil
+}

@@ -20,6 +20,7 @@ import {
   TeamPageWrapper,
   IntegrationsPageWrapper,
   UsagePageWrapper,
+  FileManagerPageWrapper,
   BillingPageWrapper,
   OrgSettingsPageWrapper,
   GisPageWrapper,
@@ -108,6 +109,9 @@ const WebhooksPage = lazyWithRetry(() =>
 );
 const UsagePage = lazyWithRetry(() =>
   import("./pages/org/UsagePage").then((m) => ({ default: m.UsagePage }))
+);
+const FileManagerPage = lazyWithRetry(() =>
+  import("./pages/org/FileManagerPage").then((m) => ({ default: m.FileManagerPage }))
 );
 const LicenseOverviewPage = lazyWithRetry(() =>
   import("./pages/org/billing/LicenseOverviewPage").then((m) => ({ default: m.LicenseOverviewPage }))
@@ -753,6 +757,18 @@ const usageRoute = createRoute({
         <UsagePage />
       </Lazy>
     </UsagePageWrapper>
+  ),
+});
+
+const usageFilesRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/usage/files",
+  component: () => (
+    <FileManagerPageWrapper>
+      <Lazy>
+        <FileManagerPage />
+      </Lazy>
+    </FileManagerPageWrapper>
   ),
 });
 
@@ -1485,6 +1501,7 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   developerApiKeysRoute,
   developerWebhooksRoute,
   usageRoute,
+  usageFilesRoute,
   billingRoute,
   billingLicenseRoute,
   billingQuotasRoute,

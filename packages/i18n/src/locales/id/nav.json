@@ -318,5 +318,9 @@
   "net_tr069_acs": "TR-069 / GenieACS CPE",
   "net_wholesale_fiber": "Sewa Dark Fiber & Sub-Duct",
   "bss_sec_intelligence": "Intelijen Eksekutif",
-  "bss_executive_analytics": "Analitik Eksekutif ISP"
+  "bss_executive_analytics": "Analitik Eksekutif ISP",
+  "usage_sec_overview": "Penggunaan & Kuota",
+  "usage_overview": "Kuota & Kapasitas",
+  "usage_sec_vault": "Vault Penyimpanan Objek",
+  "usage_file_manager": "Manajer File (S3)"
 }
