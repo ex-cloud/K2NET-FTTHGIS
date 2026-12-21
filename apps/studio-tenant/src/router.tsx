@@ -760,9 +760,9 @@ const usageRoute = createRoute({
   ),
 });
 
-const usageFilesRoute = createRoute({
+const filesRoute = createRoute({
   getParentRoute: () => orgAuthenticatedRoute,
-  path: "/usage/files",
+  path: "/files",
   component: () => (
     <FileManagerPageWrapper>
       <Lazy>
@@ -770,6 +770,12 @@ const usageFilesRoute = createRoute({
       </Lazy>
     </FileManagerPageWrapper>
   ),
+});
+
+const usageFilesLegacyRedirectRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/usage/files",
+  component: () => <Navigate to="/files" />,
 });
 
 const billingRoute = createRoute({
@@ -1501,7 +1507,8 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   developerApiKeysRoute,
   developerWebhooksRoute,
   usageRoute,
-  usageFilesRoute,
+  filesRoute,
+  usageFilesLegacyRedirectRoute,
   billingRoute,
   billingLicenseRoute,
   billingQuotasRoute,

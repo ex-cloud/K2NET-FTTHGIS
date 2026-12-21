@@ -160,13 +160,16 @@ export const ORG_NAV_ITEMS: NavItem[] = [
     href: "/usage",
     icon: Activity,
     shortcut: "G then U",
-    hasSecondarySidebar: true,
-    requiredPermission: [
-      "billing.view",
-      "billing.manage",
-      "organizations.view",
-      "storage.files.view",
-    ],
+    requiredPermission: ["billing.view", "billing.manage", "organizations.view"],
+  },
+  {
+    id: "files",
+    title: "File Manager",
+    translationKey: "nav.usage_file_manager",
+    href: "/files",
+    icon: FolderOpen,
+    shortcut: "G then F",
+    requiredPermission: ["storage.files.view", "storage.files.upload", "storage.files.delete"],
   },
   {
     id: "billing",
@@ -216,46 +219,6 @@ export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
   subscribers: TENANT_BSS_SIDEBAR_CONFIG,
   network: TENANT_NETWORK_SIDEBAR_CONFIG,
   warehouse: TENANT_WAREHOUSE_SIDEBAR_CONFIG,
-  usage: {
-    headerTitle: "Usage & Vault",
-    translationKey: "nav.tenant_usage",
-    headerSubtitle: "Monitor tenant quotas & manage MinIO S3 vault files",
-    icon: Activity,
-    sections: [
-      {
-        title: "Usage & Quotas",
-        translationKey: "nav.usage_sec_overview",
-        items: [
-          {
-            id: "usage-overview",
-            title: "Quota & Capacity",
-            translationKey: "nav.usage_overview",
-            href: "/usage",
-            icon: Activity,
-            description: "Real-time tenant resource telemetry",
-            shortcut: "S then U",
-            requiredPermission: ["billing.view", "billing.manage", "organizations.view"],
-          },
-        ],
-      },
-      {
-        title: "Object Storage Vault",
-        translationKey: "nav.usage_sec_vault",
-        items: [
-          {
-            id: "usage-file-manager",
-            title: "File Manager (S3)",
-            translationKey: "nav.usage_file_manager",
-            href: "/usage/files",
-            icon: FolderOpen,
-            description: "Documents, CAD photo pins & orphan cleanup",
-            shortcut: "S then F",
-            requiredPermission: ["storage.files.view", "storage.files.upload", "storage.files.delete"],
-          },
-        ],
-      },
-    ],
-  },
   billing: {
     headerTitle: "Plan & License",
     translationKey: "nav.tenant_billing",
