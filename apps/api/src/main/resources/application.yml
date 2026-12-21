@@ -4,6 +4,9 @@ server:
   max-http-request-header-size: 65536
   tomcat:
     max-http-request-header-size: 65536
+    threads:
+      max: 60
+      min-spare: 10
   compression:
     enabled: true
     mime-types: text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,application/json,application/x-protobuf

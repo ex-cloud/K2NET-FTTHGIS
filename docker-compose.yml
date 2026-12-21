@@ -344,7 +344,7 @@ services:
     restart: no
     environment:
       - SPRING_PROFILES_ACTIVE=prod
-      - JAVA_TOOL_OPTIONS=-Xms192m -Xmx384m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
+      - JAVA_TOOL_OPTIONS=-Xms256m -Xmx512m -Xss512k -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=128m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${DB_NAME}
       - SPRING_DATASOURCE_USERNAME=${DB_USER}
       - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD}
@@ -400,7 +400,7 @@ services:
       resources:
         limits:
           cpus: '1.5'
-          memory: 768M
+          memory: 1280M
 
   # Frontend Portal Tenant ISP (Vite + React SPA — Nginx Alpine <20MB RAM)
   frontend-tenant:

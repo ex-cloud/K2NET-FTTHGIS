@@ -79,10 +79,12 @@ export function ProjectOverviewPage() {
   });
 
   const { data: oltsData } = useQuery<{ totalElements?: number }>({
-    queryKey: ["network-olts-count"],
+    queryKey: ["network-olts-count", projectId],
     queryFn: async () => {
-      return apiClient<{ totalElements?: number }>("/api/v1/network/olts?size=1");
+      const qs = projectId ? `?size=1&projectId=${encodeURIComponent(projectId)}` : "?size=1";
+      return apiClient<{ totalElements?: number }>(`/api/v1/network/olts${qs}`);
     },
+    enabled: Boolean(projectId),
     refetchInterval: 15000,
   });
 

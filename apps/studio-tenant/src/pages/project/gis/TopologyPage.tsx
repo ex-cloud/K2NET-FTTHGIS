@@ -30,10 +30,13 @@ import {
 } from "@k2net/map";
 import { useMapStore } from "../../../store/map-store";
 import { loadMapViewport, saveMapViewport } from "../../../components/gis/cad/cad-viewport";
+import { refreshMvtSourceTiles } from "../../../components/gis/cad/cad-map-layers";
 import { buildTopologyPopup } from "../../../components/gis/topology-popup";
-import { getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
+import { apiClient, getApiAuthToken, getImpersonationSessionId } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
+import { usePermissions } from "../../../hooks/use-permissions";
 import { useTranslation } from "@k2net/i18n";
+import { toast } from "sonner";
 
 function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
   if (!map.getSource("martin-mvt")) {
@@ -91,7 +94,13 @@ function attachTopologyZonesAndLayers(map: maplibregl.Map, projectId: string) {
 export function TopologyPage() {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
+  const { canAccess } = usePermissions();
   const isDark = resolvedTheme === "dark";
+  const canManage = canAccess("network.manage");
+  const canManageRef = React.useRef(canManage);
+  canManageRef.current = canManage;
+  const deleteLabelRef = React.useRef(t("common.delete"));
+  deleteLabelRef.current = t("common.delete");
 
   const params = useParams({ strict: false }) as { projectId?: string };
   const projectId = params?.projectId || "";
@@ -197,7 +206,26 @@ export function TopologyPage() {
       if (!rendered || rendered.length === 0) return;
 
       if (popupRef.current) popupRef.current.remove();
-      const { element: popupEl, cleanup } = buildTopologyPopup(rendered);
+      const deleteLabel = deleteLabelRef.current;
+      const { element: popupEl, cleanup } = buildTopologyPopup(rendered, {
+        deleteLabel,
+        onDeleteAnnotation: canManageRef.current
+          ? (annId, annCode) => {
+              if (!window.confirm(`${deleteLabel} ${annCode}?`)) return;
+              void apiClient<void>(`/api/v1/network/cad/annotations/${encodeURIComponent(annId)}`, {
+                method: "DELETE",
+              })
+                .then(() => {
+                  if (popupRef.current) popupRef.current.remove();
+                  refreshMvtSourceTiles(mapInstance.current, projectId);
+                  toast.success(`${annCode} removed.`);
+                })
+                .catch((err: unknown) => {
+                  toast.error(err instanceof Error ? err.message : String(err));
+                });
+            }
+          : undefined,
+      });
 
       const popup = new maplibregl.Popup({
         closeButton: true,

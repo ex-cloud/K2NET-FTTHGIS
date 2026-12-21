@@ -193,12 +193,24 @@ async function parseApiErrorMessage(response: Response): Promise<string> {
   try {
     const parsed = JSON.parse(errorBody) as { message?: string; error?: string };
     if (parsed && typeof parsed === "object") {
-      return parsed.message || parsed.error || errorBody;
+      return parsed.message || parsed.error || `HTTP ${response.status} ${response.statusText}`;
     }
   } catch {
-    // Not JSON, use raw text
+    // Not JSON
   }
-  return errorBody;
+  const trimmed = errorBody.trim();
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (
+    contentType.includes("text/html") ||
+    /^<!doctype\s+html/i.test(trimmed) ||
+    /^<html[\s>]/i.test(trimmed)
+  ) {
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      return `HTTP ${response.status} — Server temporarily unavailable. Please retry in a moment.`;
+    }
+    return `HTTP ${response.status} ${response.statusText || "Unexpected server error"}`;
+  }
+  return trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed || `HTTP ${response.status}`;
 }
 
 export async function apiClient<T = unknown>(endpoint: string, options: FetchOptions = {}): Promise<T> {

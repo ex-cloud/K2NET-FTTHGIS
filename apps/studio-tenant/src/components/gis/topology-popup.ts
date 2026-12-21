@@ -76,11 +76,13 @@ function renderAnnotationCard(
   props: Record<string, unknown>,
   code: string,
   signal: AbortSignal,
-  blobUrls: string[]
+  blobUrls: string[],
+  onDeleteAnnotation?: (id: string, code: string) => void
 ) {
   const title = props.title ? String(props.title) : "";
   const body = props.body ? String(props.body) : "";
   const photoKey = props.photo_object_key ? String(props.photo_object_key) : "";
+  const annotationId = props.id ? String(props.id) : "";
   if (title && title !== code) {
     const titleEl = document.createElement("div");
     titleEl.className = "text-[11px] font-medium text-foreground";
@@ -95,6 +97,21 @@ function renderAnnotationCard(
   }
   if (photoKey) {
     appendAnnotationPhoto(card, photoKey, title || code, signal, blobUrls);
+  }
+  if (onDeleteAnnotation && annotationId) {
+    const actions = document.createElement("div");
+    actions.className = "pt-1.5 mt-1.5 border-t border-border/60 flex justify-end";
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className =
+      "h-6 px-2 text-[11px] font-medium rounded-md border border-destructive/40 text-destructive hover:bg-destructive/10 transition-colors cursor-pointer";
+    delBtn.textContent = "Delete Pin";
+    delBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      onDeleteAnnotation(annotationId, code);
+    });
+    actions.appendChild(delBtn);
+    card.appendChild(actions);
   }
 }
 
@@ -124,7 +141,11 @@ function renderAssetCard(card: HTMLDivElement, props: Record<string, unknown>) {
 }
 
 export function buildTopologyPopup(
-  rendered: maplibregl.MapGeoJSONFeature[]
+  rendered: maplibregl.MapGeoJSONFeature[],
+  options?: {
+    onDeleteAnnotation?: (id: string, code: string) => void;
+    deleteLabel?: string;
+  }
 ): { element: HTMLDivElement; cleanup: () => void } {
   const controller = new AbortController();
   const blobUrls: string[] = [];
@@ -159,7 +180,11 @@ export function buildTopologyPopup(
     card.appendChild(header);
 
     if (isAnnotation) {
-      renderAnnotationCard(card, props, code, controller.signal, blobUrls);
+      renderAnnotationCard(card, props, code, controller.signal, blobUrls, options?.onDeleteAnnotation);
+      if (options?.deleteLabel) {
+        const lastBtn = card.querySelector("button");
+        if (lastBtn) lastBtn.textContent = options.deleteLabel;
+      }
     } else {
       renderAssetCard(card, props);
     }
