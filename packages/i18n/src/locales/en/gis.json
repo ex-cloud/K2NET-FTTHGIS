@@ -569,5 +569,7 @@
   "ai_planner_toast_generated": "AI FTTH topology computed successfully.",
   "ai_planner_toast_opened_cad": "AI design loaded into CAD Studio Draft ({{code}}).",
   "ai_planner_toast_deleted": "AI simulation run deleted.",
+  "ai_planner_delete_title": "Delete AI Simulation Run",
+  "ai_planner_delete_desc": "Are you sure you want to delete simulation {{code}} ({{name}})? Any CAD Draft Workspace already created from this run will remain intact.",
   "ai_planner_empty_runs": "No AI Auto-Planner simulations yet. Click AI Auto-Planner to generate your first FTTH layout."
 }

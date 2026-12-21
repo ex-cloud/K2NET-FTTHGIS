@@ -554,6 +554,7 @@ export function CadWorkspacesPage() {
               })
             }
             onDeleteRun={aiDesigner.deleteRun}
+            isDeletingRun={aiDesigner.isDeleting}
             onLaunchWizard={aiDesigner.launchNewWizard}
           />
         )}

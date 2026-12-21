@@ -121,9 +121,11 @@ export function useAiFtthDesigner(projectId: string, enabled: boolean) {
     selectedRunDetail,
     isRunning: runMutation.isPending,
     isOpeningCad: openCadMutation.isPending,
+    isDeleting: deleteMutation.isPending,
     runSimulation: (payload: RunAiPlanRequest) => runMutation.mutate(payload),
     openInCadDraft: (runId: string) => openCadMutation.mutate(runId),
-    deleteRun: (runId: string) => deleteMutation.mutate(runId),
+    deleteRun: (runId: string, onSuccess?: () => void) =>
+      deleteMutation.mutate(runId, { onSuccess }),
     inspectRun,
     launchNewWizard,
   };

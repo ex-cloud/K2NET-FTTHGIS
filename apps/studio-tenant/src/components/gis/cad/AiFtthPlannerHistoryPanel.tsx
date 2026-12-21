@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, Eye, Lock, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ExternalLink, Eye, Loader2, Lock, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
   ActionTooltip,
   Badge,
@@ -8,6 +8,12 @@ import {
   Card,
   DataTable,
   DataTableColumnHeader,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   type ColumnDef,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
@@ -62,6 +68,7 @@ export function AiFtthPlannerHistoryPanel({
   onOpenCadDraft,
   onOpenLinkedWorkspace,
   onDeleteRun,
+  isDeletingRun = false,
   onLaunchWizard,
 }: {
   context?: DesignerContextResponse;
@@ -71,10 +78,12 @@ export function AiFtthPlannerHistoryPanel({
   onInspectRun: (runId: string) => void;
   onOpenCadDraft: (runId: string) => void;
   onOpenLinkedWorkspace: (workspaceId: string) => void;
-  onDeleteRun: (runId: string) => void;
+  onDeleteRun: (runId: string, onSuccess?: () => void) => void;
+  isDeletingRun?: boolean;
   onLaunchWizard: () => void;
 }) {
   const { t } = useTranslation();
+  const [deleteTarget, setDeleteTarget] = React.useState<AiDesignRunSummary | null>(null);
 
   const columns = React.useMemo<ColumnDef<AiDesignRunSummary>[]>(
     () => [
@@ -215,7 +224,7 @@ export function AiFtthPlannerHistoryPanel({
                   type="button"
                   size="xs"
                   variant="ghost"
-                  onClick={() => onDeleteRun(row.original.id)}
+                  onClick={() => setDeleteTarget(row.original)}
                   aria-label={t("gis.ai_planner_btn_delete")}
                   className="text-destructive hover:text-destructive"
                 >
@@ -227,7 +236,7 @@ export function AiFtthPlannerHistoryPanel({
         ),
       },
     ],
-    [canManage, onDeleteRun, onInspectRun, onOpenCadDraft, onOpenLinkedWorkspace, t]
+    [canManage, onInspectRun, onOpenCadDraft, onOpenLinkedWorkspace, t]
   );
 
   if (context && !context.entitled) {
@@ -255,23 +264,67 @@ export function AiFtthPlannerHistoryPanel({
   }
 
   return (
-    <DataTable
-      columns={columns}
-      data={runs}
-      isLoading={isLoading}
-      density="compact"
-      emptyState={{
-        icon: <Sparkles className="size-5 text-muted-foreground/60" />,
-        title: t("gis.ai_planner_tab_runs"),
-        description: t("gis.ai_planner_empty_runs"),
-        action: canManage ? (
-          <Button type="button" size="sm" onClick={onLaunchWizard} className="gap-1.5">
-            <Sparkles className="size-3.5" />
-            {t("gis.ai_planner_btn_launch")}
-          </Button>
-        ) : undefined,
-      }}
-      containerClassName="border-0 rounded-none shadow-none bg-transparent"
-    />
+    <>
+      <DataTable
+        columns={columns}
+        data={runs}
+        isLoading={isLoading}
+        density="compact"
+        emptyState={{
+          icon: <Sparkles className="size-5 text-muted-foreground/60" />,
+          title: t("gis.ai_planner_tab_runs"),
+          description: t("gis.ai_planner_empty_runs"),
+          action: canManage ? (
+            <Button type="button" size="sm" onClick={onLaunchWizard} className="gap-1.5">
+              <Sparkles className="size-3.5" />
+              {t("gis.ai_planner_btn_launch")}
+            </Button>
+          ) : undefined,
+        }}
+        containerClassName="border-0 rounded-none shadow-none bg-transparent"
+      />
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && !isDeletingRun && setDeleteTarget(null)}>
+        <DialogContent className="sm:max-w-md border-border bg-card">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+              <AlertTriangle className="size-4 text-destructive" />
+              {t("gis.ai_planner_delete_title")}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {t("gis.ai_planner_delete_desc", {
+                code: deleteTarget?.runCode || "",
+                name: deleteTarget?.name || "",
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 pt-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isDeletingRun}
+              onClick={() => setDeleteTarget(null)}
+              className="h-7 px-2.5 text-xs font-medium"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={!deleteTarget || isDeletingRun}
+              onClick={() =>
+                deleteTarget &&
+                onDeleteRun(deleteTarget.id, () => setDeleteTarget(null))
+              }
+              className="h-7 px-2.5 text-xs font-medium gap-1.5"
+            >
+              {isDeletingRun && <Loader2 className="size-3.5 animate-spin" />}
+              {t("common.delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

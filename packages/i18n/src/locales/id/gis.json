@@ -569,5 +569,7 @@
   "ai_planner_toast_generated": "Topologi AI FTTH berhasil dihitung.",
   "ai_planner_toast_opened_cad": "Desain AI dimuat ke CAD Studio Draft ({{code}}).",
   "ai_planner_toast_deleted": "Riwayat simulasi AI dihapus.",
+  "ai_planner_delete_title": "Hapus Riwayat Simulasi AI",
+  "ai_planner_delete_desc": "Apakah Anda yakin ingin menghapus simulasi {{code}} ({{name}})? Workspace CAD Draft yang sudah dibuat dari simulasi ini tidak akan ikut terhapus.",
   "ai_planner_empty_runs": "Belum ada simulasi AI Auto-Planner. Klik AI Auto-Planner untuk membuat tata letak FTTH pertama Anda."
 }
