@@ -179,12 +179,15 @@ public class JointClosureService {
 
     private JointClosureDto toDto(JointClosure jc) {
         long spliceCount = spliceRepository.countByJointClosureId(jc.getId());
+        String poleCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> jc.getPole() != null ? jc.getPole().getCode() : null);
+        UUID poleId = poleCode != null ? jc.getPole().getId() : null;
         return JointClosureDto.builder()
                 .id(jc.getId())
                 .organizationId(jc.getOrganizationIdValue())
                 .projectId(jc.getProjectIdValue())
-                .poleId(jc.getPole() != null ? jc.getPole().getId() : null)
-                .poleCode(jc.getPole() != null ? jc.getPole().getCode() : null)
+                .poleId(poleId)
+                .poleCode(poleCode)
                 .code(jc.getCode())
                 .name(jc.getName())
                 .closureType(jc.getClosureType())

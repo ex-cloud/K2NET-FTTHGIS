@@ -108,8 +108,10 @@ public class FiberCoreService {
     private FiberCoreDto toDto(FiberCore core) {
         FiberCoreDto dto = new FiberCoreDto();
         dto.setId(core.getId());
-        dto.setCableId(core.getCable().getId());
-        dto.setCableCode(core.getCable().getCode());
+        String cableCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> core.getCable() != null ? core.getCable().getCode() : null);
+        dto.setCableId(cableCode != null ? core.getCable().getId() : null);
+        dto.setCableCode(cableCode);
         dto.setCoreNumber(core.getCoreNumber());
         dto.setStatus(core.getStatus());
         dto.setColor(core.getColor());

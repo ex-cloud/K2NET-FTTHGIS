@@ -237,11 +237,15 @@ public class FiberSpliceService {
         dto.setLossDb(splice.getLossDb());
         dto.setNotes(splice.getNotes());
 
-        // Display names
+        // Display names (guard soft-deleted parent cables)
+        String fromCableCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> splice.getFromCore().getCable() != null ? splice.getFromCore().getCable().getCode() : null);
+        String toCableCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> splice.getToCore().getCable() != null ? splice.getToCore().getCable().getCode() : null);
         dto.setFromCoreName("Core #" + splice.getFromCore().getCoreNumber()
-                + " (" + splice.getFromCore().getColor() + ") - " + splice.getFromCore().getCable().getCode());
+                + " (" + splice.getFromCore().getColor() + ") - " + (fromCableCode != null ? fromCableCode : "Deleted Cable"));
         dto.setToCoreName("Core #" + splice.getToCore().getCoreNumber()
-                + " (" + splice.getToCore().getColor() + ") - " + splice.getToCore().getCable().getCode());
+                + " (" + splice.getToCore().getColor() + ") - " + (toCableCode != null ? toCableCode : "Deleted Cable"));
 
         // Port names
         if (splice.getFromPortId() != null) {

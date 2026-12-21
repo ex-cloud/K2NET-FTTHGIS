@@ -230,13 +230,19 @@ public class ODCService {
         dto.setHealthStatus(odc.getHealthStatus());
         dto.setGeom(odc.getGeom());
         if (odc.getOlt() != null) {
-            dto.setOltId(odc.getOlt().getId());
-            dto.setOltName(odc.getOlt().getName());
-            dto.setOltCode(odc.getOlt().getCode());
+            String oltCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> odc.getOlt().getCode());
+            if (oltCode != null) {
+                dto.setOltId(odc.getOlt().getId());
+                dto.setOltName(com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> odc.getOlt().getName()));
+                dto.setOltCode(oltCode);
+            }
         }
         if (odc.getPonPort() != null) {
-            dto.setPonPortId(odc.getPonPort().getId());
-            dto.setPonPortIndex(odc.getPonPort().getPortIndex());
+            String portIdx = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> odc.getPonPort().getPortIndex());
+            if (portIdx != null) {
+                dto.setPonPortId(odc.getPonPort().getId());
+                dto.setPonPortIndex(portIdx);
+            }
         }
         dto.setLastNote(odc.getLastNote());
         dto.setAddress(odc.getAddress());

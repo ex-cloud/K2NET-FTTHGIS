@@ -176,7 +176,10 @@ public class OtdrFaultService {
             return toDto(trace);
         }
 
-        String cableCode = trace.getCable() != null ? trace.getCable().getCode() : "CABLE";
+        final FiberCable traceCable = trace.getCable();
+        String cableCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> traceCable != null ? traceCable.getCode() : null);
+        if (cableCode == null) cableCode = "CABLE";
         String landmark = trace.getNearestPoleCode() != null
                 ? "near Pole " + trace.getNearestPoleCode()
                 : (trace.getNearestClosureCode() != null ? "near Closure " + trace.getNearestClosureCode() : "along route");
@@ -226,12 +229,16 @@ public class OtdrFaultService {
     }
 
     private OtdrFaultTraceDto toDto(OtdrFaultTrace t) {
+        String cableCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> t.getCable() != null ? t.getCable().getCode() : null);
+        UUID cableId = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> t.getCable() != null ? t.getCable().getId() : null);
         return OtdrFaultTraceDto.builder()
                 .id(t.getId())
                 .organizationId(t.getOrganizationIdValue())
                 .projectId(t.getProjectIdValue())
-                .cableId(t.getCable() != null ? t.getCable().getId() : null)
-                .cableCode(t.getCable() != null ? t.getCable().getCode() : null)
+                .cableId(cableId)
+                .cableCode(cableCode)
                 .sourceNodeId(t.getSourceNodeId())
                 .traceFilename(t.getTraceFilename())
                 .sorFormatVersion(t.getSorFormatVersion())

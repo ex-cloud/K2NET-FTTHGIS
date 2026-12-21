@@ -27,6 +27,7 @@ import org.locationtech.jts.geom.PrecisionModel;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -231,5 +232,14 @@ class AiFtthDesignerServiceTest {
         assertThat(resp.plannedCablesCount()).isEqualTo(1);
         assertThat(run.getWorkspaceId()).isEqualTo(resp.workspaceId());
         assertThat(run.getStatus()).isEqualTo("HANDED_OFF_TO_CAD");
+    }
+
+    @Test
+    void httpClient_forcesHttp11ForUvicornGatewayCompatibility() {
+        AiFtthDesignerService svc = buildService(Map.of());
+        java.net.http.HttpClient client = (java.net.http.HttpClient)
+                ReflectionTestUtils.getField(svc, "httpClient");
+        assertThat(client).isNotNull();
+        assertThat(client.version()).isEqualTo(java.net.http.HttpClient.Version.HTTP_1_1);
     }
 }

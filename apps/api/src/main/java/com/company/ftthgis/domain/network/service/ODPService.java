@@ -211,9 +211,12 @@ public class ODPService {
         dto.setHealthStatus(odp.getHealthStatus());
         dto.setGeom(odp.getGeom());
         if (odp.getOdc() != null) {
-            dto.setOdcId(odp.getOdc().getId());
-            dto.setOdcName(odp.getOdc().getName());
-            dto.setOdcCode(odp.getOdc().getCode());
+            String odcCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> odp.getOdc().getCode());
+            if (odcCode != null) {
+                dto.setOdcId(odp.getOdc().getId());
+                dto.setOdcName(com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> odp.getOdc().getName()));
+                dto.setOdcCode(odcCode);
+            }
         }
         dto.setLastNote(odp.getLastNote());
         dto.setAddress(odp.getAddress());

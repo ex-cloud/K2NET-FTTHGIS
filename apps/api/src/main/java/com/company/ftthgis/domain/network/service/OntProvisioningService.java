@@ -375,19 +375,32 @@ public class OntProvisioningService {
     }
 
     private OntProvisioningJobDto toDto(OntProvisioningJob j) {
+        String oltName = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> j.getOlt() != null ? j.getOlt().getName() : null);
+        String oltVendor = oltName != null
+                ? com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> j.getOlt().getVendor()) : null;
+        String oltIp = oltName != null
+                ? com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> j.getOlt().getIpAddress()) : null;
+        String contractNumber = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> j.getSubscription() != null ? j.getSubscription().getContractNumber() : null);
+        String customerCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> j.getCustomer() != null ? j.getCustomer().getCode() : null);
+        String customerName = customerCode != null
+                ? com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> j.getCustomer().getName()) : null;
+
         return OntProvisioningJobDto.builder()
                 .id(j.getId())
                 .projectId(j.getProject() != null ? j.getProject().getId() : null)
-                .oltId(j.getOlt() != null ? j.getOlt().getId() : null)
-                .oltName(j.getOlt() != null ? j.getOlt().getName() : null)
-                .oltVendor(j.getOlt() != null ? j.getOlt().getVendor() : null)
-                .oltIpAddress(j.getOlt() != null ? j.getOlt().getIpAddress() : null)
+                .oltId(oltName != null ? j.getOlt().getId() : null)
+                .oltName(oltName)
+                .oltVendor(oltVendor)
+                .oltIpAddress(oltIp)
                 .ponPortId(j.getPonPort() != null ? j.getPonPort().getId() : null)
-                .subscriptionId(j.getSubscription() != null ? j.getSubscription().getId() : null)
-                .contractNumber(j.getSubscription() != null ? j.getSubscription().getContractNumber() : null)
-                .customerId(j.getCustomer() != null ? j.getCustomer().getId() : null)
-                .customerCode(j.getCustomer() != null ? j.getCustomer().getCode() : null)
-                .customerName(j.getCustomer() != null ? j.getCustomer().getName() : null)
+                .subscriptionId(contractNumber != null ? j.getSubscription().getId() : null)
+                .contractNumber(contractNumber)
+                .customerId(customerCode != null ? j.getCustomer().getId() : null)
+                .customerCode(customerCode)
+                .customerName(customerName)
                 .ontSerial(j.getOntSerial())
                 .ponPortLabel(j.getPonPortLabel())
                 .ontIndex(j.getOntIndex())

@@ -271,8 +271,11 @@ public class CustomerService {
         dto.setHealthStatus(customer.getHealthStatus());
         dto.setGeom(customer.getGeom());
         if (customer.getOdp() != null) {
-            dto.setOdpId(customer.getOdp().getId());
-            dto.setOdpCode(customer.getOdp().getCode());
+            String odpCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> customer.getOdp().getCode());
+            if (odpCode != null) {
+                dto.setOdpId(customer.getOdp().getId());
+                dto.setOdpCode(odpCode);
+            }
         }
         dto.setSplitterPortNumber(customer.getSplitterPortNumber());
         dto.setLastNote(customer.getLastNote());

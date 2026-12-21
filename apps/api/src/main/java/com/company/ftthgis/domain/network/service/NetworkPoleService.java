@@ -375,12 +375,15 @@ public class NetworkPoleService {
 
     private UtilityPolePermitDto toPermitDto(UtilityPolePermit p) {
         long daysUntil = p.getExpiryDate() != null ? ChronoUnit.DAYS.between(LocalDate.now(), p.getExpiryDate()) : 0L;
+        String poleCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> p.getPole() != null ? p.getPole().getCode() : null);
+        UUID poleId = poleCode != null ? p.getPole().getId() : null;
         return UtilityPolePermitDto.builder()
                 .id(p.getId())
                 .organizationId(p.getOrganizationIdValue())
                 .projectId(p.getProjectIdValue())
-                .poleId(p.getPole() != null ? p.getPole().getId() : null)
-                .poleCode(p.getPole() != null ? p.getPole().getCode() : null)
+                .poleId(poleId)
+                .poleCode(poleCode)
                 .permitNumber(p.getPermitNumber())
                 .utilityProvider(p.getUtilityProvider())
                 .poleCount(p.getPoleCount())

@@ -491,8 +491,11 @@ public class NetworkAssetService {
                     attrs.put("Total Ports", o.getTotalPort());
                     attrs.put("Used Ports", o.getUsedPort());
                     if (o.getOdc() != null) {
-                        attrs.put("Parent ODC", o.getOdc().getCode());
-                        attrs.put("odcId", o.getOdc().getId());
+                        String odcCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> o.getOdc().getCode());
+                        if (odcCode != null) {
+                            attrs.put("Parent ODC", odcCode);
+                            attrs.put("odcId", o.getOdc().getId());
+                        }
                     }
                     if (o.getLastNote() != null) attrs.put("Last Note", o.getLastNote());
                     dto.setAttributes(attrs);
@@ -529,8 +532,11 @@ public class NetworkAssetService {
                     Map<String, Object> attrs = new HashMap<>();
                     attrs.put("Address", o.getAddress());
                     if (o.getOdp() != null) {
-                        attrs.put("Connected ODP", o.getOdp().getCode());
-                        attrs.put("odpId", o.getOdp().getId());
+                        String odpCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(() -> o.getOdp().getCode());
+                        if (odpCode != null) {
+                            attrs.put("Connected ODP", odpCode);
+                            attrs.put("odpId", o.getOdp().getId());
+                        }
                     }
                     if (o.getLastNote() != null) attrs.put("Last Note", o.getLastNote());
                     dto.setAttributes(attrs);

@@ -190,12 +190,16 @@ public class OltHardwareHierarchyService {
                 port.getActiveOntCount() != null ? port.getActiveOntCount() : 0,
                 liveCustomerCount
         );
+        String oltCode = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> port.getOlt() != null ? port.getOlt().getCode() : null);
+        Integer slotNumber = com.company.ftthgis.domain.common.JpaProxyUtils.safeGet(
+                () -> port.getCard() != null ? port.getCard().getSlotNumber() : null);
         return OltPonPortDto.builder()
                 .id(port.getId())
-                .oltId(port.getOlt() != null ? port.getOlt().getId() : null)
-                .oltCode(port.getOlt() != null ? port.getOlt().getCode() : null)
-                .cardId(port.getCard() != null ? port.getCard().getId() : null)
-                .slotNumber(port.getCard() != null ? port.getCard().getSlotNumber() : null)
+                .oltId(oltCode != null ? port.getOlt().getId() : null)
+                .oltCode(oltCode)
+                .cardId(slotNumber != null ? port.getCard().getId() : null)
+                .slotNumber(slotNumber)
                 .projectId(port.getProject() != null ? port.getProject().getId() : null)
                 .portIndex(port.getPortIndex())
                 .portNumber(port.getPortNumber())
