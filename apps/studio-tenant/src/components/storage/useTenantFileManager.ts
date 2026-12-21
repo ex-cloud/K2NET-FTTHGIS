@@ -80,10 +80,15 @@ export function useTenantFileManager(filters: {
     staleTime: 15_000,
   });
 
+  const orgSlug = typeof window !== "undefined" ? extractTenantSlug() : "";
+
   const projectsQuery = useQuery({
-    queryKey: ["tenant-file-manager-projects"],
+    queryKey: ["tenant-file-manager-projects", orgSlug],
+    enabled: Boolean(orgSlug),
     queryFn: async () => {
-      const raw = await apiClient<ProjectOption[] | { content?: ProjectOption[] }>("/api/v1/projects");
+      const raw = await apiClient<ProjectOption[] | { content?: ProjectOption[] }>(
+        `/api/v1/organizations/${encodeURIComponent(orgSlug)}/projects`
+      );
       if (Array.isArray(raw)) return raw;
       return Array.isArray(raw?.content) ? raw.content : [];
     },
