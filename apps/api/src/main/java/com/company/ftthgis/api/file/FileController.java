@@ -107,7 +107,10 @@ public class FileController {
             return ResponseEntity.ok(Map.of("totalBytes", 0, "effectiveMaxStorageGb", 2, "usedPercentage", 0.0));
         }
 
-        String effectiveSlug = org.getSlug() != null ? org.getSlug() : "default";
+        if (org.getSlug() == null || org.getSlug().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Organization slug is required to calculate storage usage."));
+        }
+        String effectiveSlug = org.getSlug().trim();
         long currentBytes = fileStorageService.getTenantStorageUsageBytes(effectiveSlug);
         int maxGb = projectQuotaService.getEffectiveMaxStorageGb(org);
         long maxBytes = (long) maxGb * 1024L * 1024L * 1024L;

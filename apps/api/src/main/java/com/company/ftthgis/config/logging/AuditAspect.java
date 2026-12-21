@@ -93,13 +93,13 @@ public class AuditAspect {
             result = pjp.proceed();
         } catch (Throwable ex) {
             // Emit a FAILED audit event on exception — non-blocking
-            emitAuditEvent(pjp, auditRequired, "FAILED", null);
+            emitAuditEvent(pjp, auditRequired, "FAILED", null, ex);
             AuditContext.clear();
             throw ex;
         }
 
         // Emit success audit event — non-blocking
-        emitAuditEvent(pjp, auditRequired, "SUCCESS", result);
+        emitAuditEvent(pjp, auditRequired, "SUCCESS", result, null);
         AuditContext.clear();
         return result;
     }
@@ -109,7 +109,7 @@ public class AuditAspect {
     // ─────────────────────────────────────────────────────────────────────────
 
     private void emitAuditEvent(ProceedingJoinPoint pjp, AuditRequired ann,
-                                 String status, Object returnValue) {
+                                 String status, Object returnValue, Throwable failure) {
         try {
             MethodSignature sig = (MethodSignature) pjp.getSignature();
             Method method = sig.getMethod();
@@ -328,6 +328,10 @@ public class AuditAspect {
             }
             metadata.put("severity", "FAILED".equals(status) ? "ERROR" : ann.severity());
             metadata.put("status", status);
+            if ("FAILED".equals(status) && failure != null && failure.getMessage() != null && !failure.getMessage().isBlank()) {
+                String msg = failure.getMessage().trim();
+                metadata.put("errorMessage", msg.length() > 300 ? msg.substring(0, 300) : msg);
+            }
 
             // Extract HTTP Method, Request URI, User-Agent, Host, TraceID, Client IP, and Cloudflare Edge Headers from active Spring Web Context
             String effectiveMethod = null;
@@ -500,10 +504,14 @@ public class AuditAspect {
                 }
             }
 
+            String effectiveAction = ("FAILED".equals(status) && !ann.action().endsWith("_FAILED"))
+                    ? ann.action() + "_FAILED"
+                    : ann.action();
+
             // Fire-and-forget — AuditLoggingService#logEvent already has try/catch internally
             auditLoggingService.logEvent(
                     tenantSlug,
-                    ann.action(),
+                    effectiveAction,
                     ann.resourceType(),
                     resourceId,
                     oldValue,

@@ -51,9 +51,13 @@ function getStatusColor(statusNum?: number) {
 }
 
 function getStatusCodeText(event: TenantAuditEvent): number {
+  const metaStatus = typeof event.metadata?.httpStatus === "number" ? event.metadata.httpStatus : null;
+  if (metaStatus && metaStatus >= 100 && metaStatus <= 599) return metaStatus;
+  const outcome = String(event.metadata?.status || "").toUpperCase();
   const s = (event.severity || "INFO").toUpperCase();
-  if (s === "CRITICAL" || s === "ERROR") return 500;
-  if (s === "WARN") return 400;
+  if (outcome === "FAILED" || event.action.toUpperCase().endsWith("_FAILED") || s === "CRITICAL" || s === "ERROR") {
+    return 500;
+  }
   if (event.action.includes("CREATE") || event.action.includes("REGISTER") || event.action.includes("ADD")) return 201;
   return 200;
 }
