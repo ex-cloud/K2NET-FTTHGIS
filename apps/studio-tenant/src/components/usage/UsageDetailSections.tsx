@@ -74,7 +74,7 @@ function StorageDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
   );
 
   return (
-    <section id="section-storage" className="grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
+    <section id="section-storage" className="scroll-mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
       <div className="lg:col-span-4 space-y-4">
         <div className="space-y-1.5">
           <h3 className="text-sm font-semibold text-foreground">{t("billing.usage_sec_storage_title")}</h3>
@@ -142,7 +142,14 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
         ),
         cell: ({ row }) => (
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-foreground">{row.original.projectName}</span>
+            <Link
+              to="/project/$projectId/overview"
+              params={{ projectId: row.original.projectId }}
+              className="group inline-flex items-center gap-1 text-xs font-medium text-foreground hover:text-primary hover:underline transition-colors"
+            >
+              <span>{row.original.projectName}</span>
+              <ArrowUpRight className="size-3 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary transition-opacity" />
+            </Link>
             <Badge variant="outline" className="text-[10px] font-mono">{row.original.status}</Badge>
           </div>
         ),
@@ -192,7 +199,7 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
   );
 
   return (
-    <section id="section-network" className="grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
+    <section id="section-network" className="scroll-mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
       <div className="lg:col-span-4 space-y-4">
         <div className="space-y-1.5">
           <h3 className="text-sm font-semibold text-foreground">{t("billing.usage_sec_network_title")}</h3>
@@ -244,7 +251,7 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
   const hasAnyEvents = telemetry.totalEventsInPeriod > 0;
 
   return (
-    <section id="section-activity" className="grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
+    <section id="section-activity" className="scroll-mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
       <div className="lg:col-span-4 space-y-4">
         <div className="space-y-1.5">
           <h3 className="text-sm font-semibold text-foreground">{t("billing.usage_sec_activity_title")}</h3>
@@ -277,29 +284,32 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
             <div className="h-52 w-full rounded-md border border-border/60 bg-card p-3">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
-                    cursor={{ fill: "hsl(var(--muted) / 0.35)" }}
+                    cursor={{ fill: "var(--accent)", fillOpacity: 0.45 }}
                     contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      borderColor: "hsl(var(--border))",
+                      backgroundColor: "var(--card)",
+                      borderColor: "var(--border)",
                       borderRadius: "6px",
                       fontSize: "11px",
+                      color: "var(--foreground)",
                     }}
+                    labelStyle={{ color: "var(--foreground)", fontWeight: 600 }}
+                    itemStyle={{ color: "var(--primary)" }}
                   />
-                  <Bar dataKey="events" fill="hsl(var(--foreground))" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="events" fill="var(--primary)" radius={[3, 3, 0, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -318,7 +328,7 @@ function FeaturesDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
   const { t } = useTranslation();
 
   return (
-    <section id="section-features" className="grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
+    <section id="section-features" className="scroll-mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
       <div className="lg:col-span-4 space-y-1.5">
         <h3 className="text-sm font-semibold text-foreground">{t("billing.usage_sec_features_title")}</h3>
         <p className="text-xs text-muted-foreground leading-relaxed">{t("billing.usage_sec_features_desc")}</p>

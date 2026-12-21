@@ -41,6 +41,7 @@ export function UsagePage() {
       );
     },
     staleTime: 20_000,
+    placeholderData: (previousData) => previousData,
   });
 
   const projectsQuery = useQuery({
@@ -97,7 +98,7 @@ export function UsagePage() {
         </div>
 
         {/* Sticky Filter & Billing Cycle Bar (Supabase Pattern) */}
-        <div className="sticky top-0 z-10 -mx-2 px-2 py-2.5 bg-background/95 backdrop-blur border-y border-border/60 flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky -top-6 z-20 -mx-6 px-6 py-2.5 bg-background border-y border-border/60 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Select value={period} onValueChange={setPeriod}>
               <SelectTrigger className="h-7 w-44 text-xs">

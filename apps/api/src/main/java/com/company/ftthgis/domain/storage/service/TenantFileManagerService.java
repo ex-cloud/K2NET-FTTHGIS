@@ -652,6 +652,7 @@ public class TenantFileManagerService {
         }
 
         Map<String, String> activeRefs = loadActiveDbReferences(org.getId());
+        Map<String, ProjectRef> activeProjects = loadActiveProjectOwnership(org.getId());
         List<VaultFileItemResponse> result = new ArrayList<>(liveObjects.size());
 
         for (GatewayObjectRecord obj : liveObjects) {
@@ -661,6 +662,13 @@ public class TenantFileManagerService {
             String contentType = meta != null && StringUtils.hasText(meta.getContentType()) ? meta.getContentType() : obj.contentType();
             UUID projectId = meta != null ? JpaProxyUtils.safeGet(() -> meta.getProject() != null ? meta.getProject().getId() : null) : null;
             String projectName = projectId != null ? JpaProxyUtils.safeGet(() -> meta.getProject().getName()) : null;
+            if (projectId == null) {
+                ProjectRef inherited = findProjectForKey(obj.key(), activeProjects);
+                if (inherited != null) {
+                    projectId = inherited.projectId();
+                    projectName = inherited.projectName();
+                }
+            }
             String refLabel = findReferenceForKey(obj.key(), activeRefs);
             boolean inUse = refLabel != null;
             boolean isOrphan = !inUse && isOrphanCandidateFolder(folder) && meta == null;
@@ -743,6 +751,70 @@ public class TenantFileManagerService {
         }
         return refs;
     }
+
+    Map<String, ProjectRef> loadActiveProjectOwnership(UUID orgId) {
+        Map<String, ProjectRef> map = new HashMap<>();
+        if (jdbcTemplate == null) {
+            return map;
+        }
+        try {
+            jdbcTemplate.query(
+                    """
+                    SELECT ca.photo_object_key, p.id AS project_id, p.name AS project_name
+                    FROM cad_annotations ca
+                    JOIN projects p ON p.id = ca.project_id
+                    WHERE ca.organization_id = ? AND ca.deleted_at IS NULL AND ca.photo_object_key IS NOT NULL
+                    """,
+                    rs -> {
+                        String key = rs.getString("photo_object_key");
+                        UUID pid = (UUID) rs.getObject("project_id");
+                        String pname = rs.getString("project_name");
+                        if (StringUtils.hasText(key) && pid != null) {
+                            map.put(key.trim(), new ProjectRef(pid, pname));
+                        }
+                    },
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading cad_annotations project ownership: {}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.query(
+                    """
+                    SELECT up.document_url, p.id AS project_id, p.name AS project_name
+                    FROM utility_pole_permits up
+                    JOIN projects p ON p.id = up.project_id
+                    WHERE up.organization_id = ? AND up.document_url IS NOT NULL
+                    """,
+                    rs -> {
+                        String url = rs.getString("document_url");
+                        UUID pid = (UUID) rs.getObject("project_id");
+                        String pname = rs.getString("project_name");
+                        if (StringUtils.hasText(url) && pid != null) {
+                            map.put(url.trim(), new ProjectRef(pid, pname));
+                        }
+                    },
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading utility_pole_permits project ownership: {}", e.getMessage());
+        }
+        return map;
+    }
+
+    private static ProjectRef findProjectForKey(String key, Map<String, ProjectRef> activeProjects) {
+        if (activeProjects == null || activeProjects.isEmpty()) return null;
+        if (activeProjects.containsKey(key)) return activeProjects.get(key);
+        for (Map.Entry<String, ProjectRef> entry : activeProjects.entrySet()) {
+            String refVal = entry.getKey();
+            if (refVal.contains(key) || key.endsWith("/" + refVal)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    record ProjectRef(UUID projectId, String projectName) {}
 
     private static String findReferenceForKey(String key, Map<String, String> activeRefs) {
         if (activeRefs == null || activeRefs.isEmpty()) return null;
