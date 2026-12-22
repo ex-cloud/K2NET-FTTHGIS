@@ -27,6 +27,7 @@ import {
 } from "../../components/storage/FileExplorerHeader";
 import { FileGridView } from "../../components/storage/FileGridView";
 import { FileInspectorDrawer } from "../../components/storage/FileInspectorDrawer";
+import { useCanvasFileDrop } from "../../components/storage/useCanvasFileDrop";
 
 const CATEGORY_TO_FOLDER: Record<string, string> = {
   LEGAL: "documents/legal",
@@ -91,7 +92,6 @@ export function FileManagerPage() {
 
   const [selectedKeys, setSelectedKeys] = React.useState<Set<string>>(new Set());
   const [inspectedKey, setInspectedKey] = React.useState<string | null>(null);
-  const [dragActive, setDragActive] = React.useState(false);
   const [droppedFile, setDroppedFile] = React.useState<File | null>(null);
 
   const [uploadOpen, setUploadOpen] = React.useState(false);
@@ -254,33 +254,39 @@ export function FileManagerPage() {
   const targetUploadFolder =
     quickView === "folder" && activeFolder ? activeFolder : "documents/technical";
 
-  const handleSelectQuickView = React.useCallback((view: Exclude<VaultQuickView, "folder">) => {
-    setQuickView(view);
-    setActiveFolder("");
-    setSelectedKeys(new Set());
-  }, []);
-
-  const handleSelectFolder = React.useCallback((folder: string) => {
-    setQuickView("folder");
-    setActiveFolder(folder);
-    setSelectedKeys(new Set());
-  }, []);
-
-  const handleOpenUpload = React.useCallback(() => {
-    setDroppedFile(null);
-    setUploadOpen(true);
-  }, []);
-
-  const handleCanvasDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragActive(false);
-    if (!canUpload) return;
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
+  const { dragActive, clearDragOverlay, dragHandlers } = useCanvasFileDrop({
+    enabled: canUpload,
+    onFileDropped: (file) => {
       setDroppedFile(file);
       setUploadOpen(true);
-    }
-  };
+    },
+  });
+
+  const handleSelectQuickView = React.useCallback(
+    (view: Exclude<VaultQuickView, "folder">) => {
+      clearDragOverlay();
+      setQuickView(view);
+      setActiveFolder("");
+      setSelectedKeys(new Set());
+    },
+    [clearDragOverlay]
+  );
+
+  const handleSelectFolder = React.useCallback(
+    (folder: string) => {
+      clearDragOverlay();
+      setQuickView("folder");
+      setActiveFolder(folder);
+      setSelectedKeys(new Set());
+    },
+    [clearDragOverlay]
+  );
+
+  const handleOpenUpload = React.useCallback(() => {
+    clearDragOverlay();
+    setDroppedFile(null);
+    setUploadOpen(true);
+  }, [clearDragOverlay]);
 
   const emptyUploadAction = canUpload ? (
     <Button type="button" size="sm" onClick={handleOpenUpload} className="gap-1.5">
@@ -304,23 +310,20 @@ export function FileManagerPage() {
 
         <section
           className="relative flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-background"
-          onDragOver={(e) => {
-            if (!canUpload) return;
-            e.preventDefault();
-            if (!dragActive) setDragActive(true);
-          }}
-          onDragLeave={(e) => {
-            if (e.currentTarget === e.target) setDragActive(false);
-          }}
-          onDrop={handleCanvasDrop}
+          {...dragHandlers}
         >
           {dragActive && canUpload && (
-            <div className="absolute inset-3 z-30 rounded-lg border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs flex flex-col items-center justify-center gap-2 pointer-events-none text-center p-6">
-              <Upload className="size-8 text-primary" />
-              <div className="text-sm font-semibold text-foreground">
+            <div
+              onClick={clearDragOverlay}
+              className="absolute inset-3 z-30 rounded-lg border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs flex flex-col items-center justify-center gap-2 text-center p-6 cursor-pointer"
+            >
+              <Upload className="size-8 text-primary pointer-events-none" />
+              <div className="text-sm font-semibold text-foreground pointer-events-none">
                 {t("workspace.fm_drop_overlay_title", { folder: targetUploadFolder })}
               </div>
-              <div className="text-xs text-muted-foreground">{t("workspace.fm_drop_overlay_hint")}</div>
+              <div className="text-xs text-muted-foreground pointer-events-none">
+                {t("workspace.fm_drop_overlay_hint")}
+              </div>
             </div>
           )}
 

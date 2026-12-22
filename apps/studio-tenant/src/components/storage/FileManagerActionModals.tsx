@@ -74,7 +74,7 @@ export function CreateFolderModal({
           <div className="space-y-1.5">
             <Label className="text-xs">{t("workspace.fm_folder_parent_label")}</Label>
             <Select value={parentFolder} onValueChange={setParentFolder}>
-              <SelectTrigger className="h-8 text-xs font-mono">
+              <SelectTrigger className="h-8 w-full min-w-0 text-xs font-mono">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -162,7 +162,7 @@ export function MoveFileModal({
         <div className="space-y-1.5 py-1">
           <Label className="text-xs">{t("workspace.fm_move_target_label")}</Label>
           <Select value={targetFolder} onValueChange={setTargetFolder}>
-            <SelectTrigger className="h-8 text-xs font-mono">
+            <SelectTrigger className="h-8 w-full min-w-0 text-xs font-mono">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

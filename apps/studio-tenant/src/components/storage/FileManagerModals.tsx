@@ -156,10 +156,10 @@ export function FileUploadModal({
           </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label className="text-xs">{t("workspace.fm_upload_field_folder")}</Label>
               <Select value={folder} onValueChange={setFolder}>
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -172,10 +172,10 @@ export function FileUploadModal({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label className="text-xs">{t("workspace.fm_upload_field_project")}</Label>
               <Select value={projectId} onValueChange={setProjectId}>
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -300,10 +300,10 @@ export function FileEditMetadataModal({
             <Label className="text-xs">{t("workspace.fm_upload_field_name")}</Label>
             <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="h-8 text-xs" />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 min-w-0">
             <Label className="text-xs">{t("workspace.fm_upload_field_project")}</Label>
             <Select value={projectId} onValueChange={setProjectId}>
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger className="h-8 w-full min-w-0 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
