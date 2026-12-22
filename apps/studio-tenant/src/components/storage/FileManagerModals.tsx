@@ -39,12 +39,18 @@ export function FileUploadModal({
   open,
   onOpenChange,
   projects,
+  availableFolders = [],
+  defaultFolder,
+  initialFile = null,
   isUploading,
   onSubmit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: ProjectOption[];
+  availableFolders?: string[];
+  defaultFolder?: string;
+  initialFile?: File | null;
   isUploading: boolean;
   onSubmit: (payload: {
     file: File;
@@ -58,14 +64,38 @@ export function FileUploadModal({
   const { t } = useTranslation();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
-  const [folder, setFolder] = React.useState("documents/technical");
+  const [folder, setFolder] = React.useState(defaultFolder || "documents/technical");
   const [projectId, setProjectId] = React.useState("none");
   const [displayName, setDisplayName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [tags, setTags] = React.useState("");
 
+  const folderOptions = React.useMemo(() => {
+    const canonicalMap = new Map(CANONICAL_UPLOAD_FOLDERS.map((c) => [c.value, t(c.labelKey)]));
+    const list: Array<{ value: string; label: string }> = CANONICAL_UPLOAD_FOLDERS.map((c) => ({
+      value: c.value,
+      label: t(c.labelKey),
+    }));
+    for (const extra of availableFolders) {
+      if (extra && !canonicalMap.has(extra)) {
+        canonicalMap.set(extra, extra);
+        list.push({ value: extra, label: extra });
+      }
+    }
+    if (defaultFolder && defaultFolder !== "all" && !canonicalMap.has(defaultFolder)) {
+      list.push({ value: defaultFolder, label: defaultFolder });
+    }
+    return list;
+  }, [availableFolders, defaultFolder, t]);
+
   React.useEffect(() => {
-    if (!open) {
+    if (open) {
+      setFolder(defaultFolder && defaultFolder !== "all" ? defaultFolder : "documents/technical");
+      if (initialFile) {
+        setSelectedFile(initialFile);
+        setDisplayName(initialFile.name);
+      }
+    } else {
       setSelectedFile(null);
       setFolder("documents/technical");
       setProjectId("none");
@@ -73,7 +103,7 @@ export function FileUploadModal({
       setDescription("");
       setTags("");
     }
-  }, [open]);
+  }, [defaultFolder, initialFile, open]);
 
   const handleChooseFile = (file: File | null) => {
     setSelectedFile(file);
@@ -133,9 +163,9 @@ export function FileUploadModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CANONICAL_UPLOAD_FOLDERS.map((opt) => (
+                  {folderOptions.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                      {t(opt.labelKey)}
+                      {opt.label}
                     </SelectItem>
                   ))}
                 </SelectContent>

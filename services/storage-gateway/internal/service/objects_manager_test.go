@@ -84,3 +84,35 @@ func TestBatchDeleteTenantObjects_RejectsOversizedAndCrossTenant(t *testing.T) {
 		t.Fatalf("expected deduplicated 2 deleted keys, got %d", len(deleted))
 	}
 }
+
+func TestValidateTenantRelativeFolder_AndMoveObjectGuards(t *testing.T) {
+	valid, err := ValidateTenantRelativeFolder("documents/legal/pks-2026")
+	if err != nil || valid != "documents/legal/pks-2026" {
+		t.Fatalf("expected valid custom subfolder, got %q err=%v", valid, err)
+	}
+
+	for _, bad := range []string{
+		"",
+		"../etc/passwd",
+		"documents/legal/bad space",
+		"documents/a/b/c/d/e/f/g",
+		"db-backups/hack",
+	} {
+		if got, err := ValidateTenantRelativeFolder(bad); err == nil {
+			t.Fatalf("expected folder %q to be rejected, got %q", bad, got)
+		}
+	}
+
+	svc := &StorageService{localStore: true}
+	dstKey, dstFolder, err := svc.MoveTenantObject(context.Background(), "ops", "tenants/ops/documents/legal/pks.pdf", "documents/compliance/2026")
+	if err != nil {
+		t.Fatalf("expected valid move to succeed, got: %v", err)
+	}
+	if dstKey != "tenants/ops/documents/compliance/2026/pks.pdf" || dstFolder != "documents/compliance/2026" {
+		t.Fatalf("unexpected move result: key=%q folder=%q", dstKey, dstFolder)
+	}
+
+	if _, _, err := svc.MoveTenantObject(context.Background(), "ops", "tenants/victim/documents/legal/pks.pdf", "documents/legal"); err == nil {
+		t.Fatal("expected cross-tenant move to fail")
+	}
+}

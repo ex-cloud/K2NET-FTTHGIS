@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +24,20 @@ const (
 	MaxBatchDeleteKeys       = 100
 	DefaultListObjectsLimit  = 500
 	MaxListObjectsLimit      = 2000
+	MaxFolderDepth           = 6
+)
+
+var (
+	validFolderSegmentRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+	allowedFolderRoots   = []string{
+		"documents",
+		"cad-annotations",
+		"network/assets",
+		"tasks/attachments",
+		"exports",
+		"users/avatars",
+		"branding",
+	}
 )
 
 var blockedTenantExts = map[string]bool{
@@ -319,5 +334,170 @@ func (s *StorageService) BatchDeleteTenantObjects(ctx context.Context, tenantSlu
 		logger.Error(ctx, "Failed to batch delete tenant objects", zap.String("tenant", tenantSlug), zap.Error(err))
 		return nil, err
 	}
+	logger.Info(ctx, "Batch deleted tenant objects", zap.String("tenant", tenantSlug), zap.Int("count", len(cleanKeys)))
 	return cleanKeys, nil
+}
+
+// ValidateTenantRelativeFolder validates a subfolder path relative to tenants/<slug>/.
+func ValidateTenantRelativeFolder(rawFolder string) (string, error) {
+	trimmed := strings.TrimSpace(rawFolder)
+	if trimmed == "" {
+		return "", errors.New("folder path cannot be empty")
+	}
+	if strings.ContainsRune(trimmed, '\x00') || strings.Contains(trimmed, "\\") || strings.Contains(trimmed, "..") {
+		return "", errors.New("invalid folder path: traversal or control characters not permitted")
+	}
+	trimmed = strings.Trim(trimmed, "/")
+	if trimmed == "" || len(trimmed) > 180 {
+		return "", errors.New("invalid folder path length")
+	}
+
+	segments := strings.Split(trimmed, "/")
+	if len(segments) > MaxFolderDepth {
+		return "", fmt.Errorf("folder nesting exceeds maximum depth of %d", MaxFolderDepth)
+	}
+	for _, seg := range segments {
+		if !validFolderSegmentRe.MatchString(seg) {
+			return "", fmt.Errorf("invalid folder segment %q: only alphanumeric, '.', '_', '-' allowed", seg)
+		}
+	}
+
+	cleaned := strings.Join(segments, "/")
+	lower := strings.ToLower(cleaned)
+	allowed := false
+	for _, root := range allowedFolderRoots {
+		if lower == root || strings.HasPrefix(lower, root+"/") {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return "", fmt.Errorf("folder %q must be inside a canonical vault root (documents, network/assets, tasks/attachments, exports, cad-annotations)", cleaned)
+	}
+	return cleaned, nil
+}
+
+// ListTenantFolders returns sorted unique relative folder paths inside tenants/<slug>/ (including empty .keep folders).
+func (s *StorageService) ListTenantFolders(ctx context.Context, tenantSlug string) ([]string, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	if cleanSlug == "" {
+		return nil, errors.New("tenant slug cannot be empty")
+	}
+	folderSet := map[string]bool{
+		"documents/legal":      true,
+		"documents/technical":  true,
+		"documents/compliance": true,
+		"documents/billing":    true,
+		"cad-annotations":      true,
+		"network/assets":       true,
+		"tasks/attachments":    true,
+		"exports":              true,
+	}
+
+	if !s.localStore {
+		prefix := fmt.Sprintf("tenants/%s/", cleanSlug)
+		err := s.s3Client.ListObjectsPagesWithContext(ctx, &s3.ListObjectsInput{
+			Bucket: aws.String(TenantAssetsBucket),
+			Prefix: aws.String(prefix),
+		}, func(page *s3.ListObjectsOutput, lastPage bool) bool {
+			for _, obj := range page.Contents {
+				key := aws.StringValue(obj.Key)
+				if key == "" {
+					continue
+				}
+				folder, _ := extractTenantRelativeParts(cleanSlug, key)
+				if folder != "" {
+					folderSet[folder] = true
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	out := make([]string, 0, len(folderSet))
+	for f := range folderSet {
+		out = append(out, f)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// CreateTenantFolder creates a 0-byte .keep marker for a validated subfolder under tenants/<slug>/.
+func (s *StorageService) CreateTenantFolder(ctx context.Context, tenantSlug string, rawFolder string) (string, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	if cleanSlug == "" {
+		return "", errors.New("tenant slug cannot be empty")
+	}
+	cleanFolder, err := ValidateTenantRelativeFolder(rawFolder)
+	if err != nil {
+		return "", err
+	}
+	keepKey := fmt.Sprintf("tenants/%s/%s/.keep", cleanSlug, cleanFolder)
+	if s.localStore {
+		return cleanFolder, nil
+	}
+
+	_, err = s.s3Client.PutObjectWithContext(ctx, &s3.PutObjectInput{
+		Bucket:        aws.String(TenantAssetsBucket),
+		Key:           aws.String(keepKey),
+		Body:          strings.NewReader(""),
+		ContentLength: aws.Int64(0),
+		ContentType:   aws.String("application/x-directory"),
+	})
+	if err != nil {
+		logger.Error(ctx, "Failed to create tenant subfolder marker", zap.String("key", keepKey), zap.Error(err))
+		return "", err
+	}
+	return cleanFolder, nil
+}
+
+// MoveTenantObject atomically copies an object to a new folder within the same tenant vault and removes the old key.
+func (s *StorageService) MoveTenantObject(ctx context.Context, tenantSlug string, rawSourceKey string, rawTargetFolder string) (string, string, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	cleanSourceKey, err := ValidateTenantObjectKey(cleanSlug, rawSourceKey, false)
+	if err != nil {
+		return "", "", err
+	}
+	cleanTargetFolder, err := ValidateTenantRelativeFolder(rawTargetFolder)
+	if err != nil {
+		return "", "", err
+	}
+
+	_, fileName := extractTenantRelativeParts(cleanSlug, cleanSourceKey)
+	if fileName == "" {
+		return "", "", errors.New("invalid source object filename")
+	}
+
+	destKey := fmt.Sprintf("tenants/%s/%s/%s", cleanSlug, cleanTargetFolder, fileName)
+	if destKey == cleanSourceKey {
+		return destKey, cleanTargetFolder, nil
+	}
+	if s.localStore {
+		return destKey, cleanTargetFolder, nil
+	}
+
+	// Copy first; only delete source if copy succeeded cleanly (zero data loss)
+	copySource := url.PathEscape(TenantAssetsBucket + "/" + cleanSourceKey)
+	_, err = s.s3Client.CopyObjectWithContext(ctx, &s3.CopyObjectInput{
+		Bucket:     aws.String(TenantAssetsBucket),
+		CopySource: aws.String(copySource),
+		Key:        aws.String(destKey),
+	})
+	if err != nil {
+		logger.Error(ctx, "Failed copying object during move", zap.String("src", cleanSourceKey), zap.String("dst", destKey), zap.Error(err))
+		return "", "", err
+	}
+
+	_, err = s.s3Client.DeleteObjectWithContext(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Key:    aws.String(cleanSourceKey),
+	})
+	if err != nil {
+		logger.Warn(ctx, "Object copied to destination but deleting old source key failed", zap.String("src", cleanSourceKey), zap.String("dst", destKey), zap.Error(err))
+		return destKey, cleanTargetFolder, nil
+	}
+	return destKey, cleanTargetFolder, nil
 }

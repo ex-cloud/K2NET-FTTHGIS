@@ -101,6 +101,17 @@ class TenantFileManagerServiceTest {
             void batchDeleteFromGateway(String slug, List<String> cleanKeys) {
                 deletedCapture.addAll(cleanKeys);
             }
+
+            @Override
+            String createFolderInGateway(String slug, String folder) {
+                return folder;
+            }
+
+            @Override
+            String moveSingleInGateway(String slug, String sourceKey, String targetFolder) {
+                String name = sourceKey.substring(sourceKey.lastIndexOf('/') + 1);
+                return "tenants/" + slug + "/" + targetFolder + "/" + name;
+            }
         };
     }
 
@@ -213,5 +224,29 @@ class TenantFileManagerServiceTest {
         assertThat(resp.sha256Checksum()).hasSize(64);
         assertThat(resp.tags()).containsExactly("legal", "pks");
         verify(projectQuotaService).assertCanUploadBytes(org, pdfBytes.length, 1024L);
+    }
+
+    @Test
+    void createFolderAndMoveObjects_enforceCanonicalRootsAndBlockInUseMove() {
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(metadataRepository.findByOrganizationIdAndObjectKey(eq(orgId), any())).thenReturn(Optional.empty());
+
+        String inUseKey = "tenants/ops/cad-annotations/pin1.webp";
+        String docKey = "tenants/ops/documents/legal/pks.pdf";
+        TenantFileManagerService svc = buildStubService(List.of(), Map.of(inUseKey, "Survey Pin NOTE-9578"), new ArrayList<>());
+
+        CreateFolderResponse folderResp = svc.createFolder(new CreateFolderRequest("documents/legal", "PKS 2026"));
+        assertThat(folderResp.folder()).isEqualTo("documents/legal/PKS-2026");
+        assertThat(folderResp.category()).isEqualTo("LEGAL");
+
+        // Single move of In-Use file must be blocked with 409 CONFLICT
+        assertThatThrownBy(() -> svc.moveObjects(new MoveFilesRequest(List.of(inUseKey), "documents/technical")))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+
+        // Valid move of regular document succeeds
+        MoveFilesResponse moveResp = svc.moveObjects(new MoveFilesRequest(List.of(docKey), "documents/legal/PKS-2026"));
+        assertThat(moveResp.movedCount()).isEqualTo(1);
+        assertThat(moveResp.newKeys()).containsExactly("tenants/ops/documents/legal/PKS-2026/pks.pdf");
     }
 }

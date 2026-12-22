@@ -6,6 +6,7 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
+  FolderInput,
   Pencil,
   Trash2,
 } from "lucide-react";
@@ -77,10 +78,13 @@ export function buildFileManagerColumns({
   canDelete,
   allVisibleSelected,
   selectedKeys,
+  inspectedKey,
   onToggleSelectAll,
   onToggleSelectKey,
+  onInspect,
   onPreview,
   onDownload,
+  onMove,
   onEdit,
   onDelete,
 }: {
@@ -89,34 +93,38 @@ export function buildFileManagerColumns({
   canDelete: boolean;
   allVisibleSelected: boolean;
   selectedKeys: Set<string>;
+  inspectedKey?: string | null;
   onToggleSelectAll: (checked: boolean) => void;
   onToggleSelectKey: (key: string, checked: boolean) => void;
+  onInspect: (item: VaultFileItemResponse) => void;
   onPreview: (item: VaultFileItemResponse) => void;
   onDownload: (item: VaultFileItemResponse) => void;
+  onMove: (item: VaultFileItemResponse) => void;
   onEdit: (item: VaultFileItemResponse) => void;
   onDelete: (item: VaultFileItemResponse) => void;
 }): ColumnDef<VaultFileItemResponse>[] {
-  const selectCol: ColumnDef<VaultFileItemResponse>[] = canDelete
-    ? [
-        {
-          id: "select",
-          header: () => (
-            <Checkbox
-              checked={allVisibleSelected}
-              onCheckedChange={(v) => onToggleSelectAll(Boolean(v))}
-              aria-label={t("workspace.fm_select_all")}
-            />
-          ),
-          cell: ({ row }) => (
-            <Checkbox
-              checked={selectedKeys.has(row.original.key)}
-              onCheckedChange={(v) => onToggleSelectKey(row.original.key, Boolean(v))}
-              aria-label={row.original.displayName}
-            />
-          ),
-        },
-      ]
-    : [];
+  const selectCol: ColumnDef<VaultFileItemResponse>[] =
+    canUpload || canDelete
+      ? [
+          {
+            id: "select",
+            header: () => (
+              <Checkbox
+                checked={allVisibleSelected}
+                onCheckedChange={(v) => onToggleSelectAll(Boolean(v))}
+                aria-label={t("workspace.fm_select_all")}
+              />
+            ),
+            cell: ({ row }) => (
+              <Checkbox
+                checked={selectedKeys.has(row.original.key)}
+                onCheckedChange={(v) => onToggleSelectKey(row.original.key, Boolean(v))}
+                aria-label={row.original.displayName}
+              />
+            ),
+          },
+        ]
+      : [];
 
   return [
     ...selectCol,
@@ -127,13 +135,22 @@ export function buildFileManagerColumns({
       ),
       cell: ({ row }) => {
         const item = row.original;
+        const isInspected = inspectedKey === item.key;
         return (
           <div className="flex items-start gap-2.5 max-w-[300px]">
             <div className="mt-0.5">
               <FileTypeIcon contentType={item.contentType} fileName={item.fileName} />
             </div>
             <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-medium text-foreground truncate">{item.displayName}</div>
+              <button
+                type="button"
+                onClick={() => onInspect(item)}
+                className={`text-left text-xs font-medium truncate block max-w-full cursor-pointer transition-colors ${
+                  isInspected ? "text-primary underline underline-offset-2" : "text-foreground hover:text-primary"
+                }`}
+              >
+                {item.displayName}
+              </button>
               {item.description && (
                 <div className="text-[11px] text-muted-foreground truncate">{item.description}</div>
               )}
@@ -237,6 +254,20 @@ export function buildFileManagerColumns({
                 <Download className="size-3" />
               </Button>
             </ActionTooltip>
+            {canUpload && (
+              <ActionTooltip label={t("workspace.fm_btn_move")} enableGlobalShortcut={false}>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={item.inUse}
+                  onClick={() => onMove(item)}
+                  aria-label={t("workspace.fm_btn_move")}
+                >
+                  <FolderInput className="size-3" />
+                </Button>
+              </ActionTooltip>
+            )}
             {canUpload && (
               <ActionTooltip label={t("workspace.fm_btn_edit")} enableGlobalShortcut={false}>
                 <Button

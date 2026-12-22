@@ -417,6 +417,7 @@ public class TenantUsageTelemetryService {
                     JOIN platform_packages pp ON pp.id = tps.package_id
                     WHERE tps.organization_id = ?
                       AND tps.status = 'ACTIVE'
+                      AND pp.category = 'CAPACITY_BOOSTER'
                       AND (tps.expires_at IS NULL OR tps.expires_at > NOW())
                       AND pp.quota_delta_json IS NOT NULL
                       AND pp.quota_delta_json::text NOT IN ('{}', 'null', '')

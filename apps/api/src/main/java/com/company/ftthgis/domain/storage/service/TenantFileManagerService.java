@@ -508,6 +508,102 @@ public class TenantFileManagerService {
     }
 
     // -------------------------------------------------------------------------
+    // Folder Hierarchy & Move Between Folders (Fase 3.4)
+    // -------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public VaultFolderListResponse listFolders() {
+        Organization org = requireCurrentOrg();
+        String slug = requireTenantSlug(org);
+        List<String> folders = fetchFoldersFromGateway(slug);
+        return new VaultFolderListResponse(slug, folders);
+    }
+
+    @AuditRequired(
+            action = "FILE_FOLDER_CREATED",
+            resourceType = "TENANT_FILE_FOLDER",
+            scope = "ORGANIZATION",
+            category = "STORAGE_VAULT"
+    )
+    public CreateFolderResponse createFolder(CreateFolderRequest req) {
+        Organization org = requireCurrentOrg();
+        String slug = requireTenantSlug(org);
+
+        if (req == null || !StringUtils.hasText(req.folderName())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Folder name is required.");
+        }
+        String parent = StringUtils.hasText(req.parentFolder())
+                ? resolveCanonicalFolder(req.parentFolder())
+                : "documents";
+
+        String sanitizedSeg = req.folderName().trim()
+                .replaceAll("\\s+", "-")
+                .replaceAll("[^a-zA-Z0-9._-]+", "")
+                .replaceAll("^[._-]+|[._-]+$", "");
+        if (sanitizedSeg.isEmpty() || sanitizedSeg.length() > 64) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Folder name must use alphanumeric characters (1–64 chars).");
+        }
+
+        String fullRelative = resolveCanonicalFolder(parent + "/" + sanitizedSeg);
+        String created = createFolderInGateway(slug, fullRelative);
+        AuditContext.setResource(created, created);
+        return new CreateFolderResponse(created, categorizeFolder(created));
+    }
+
+    @AuditRequired(
+            action = "FILE_MOVED",
+            resourceType = "TENANT_FILE",
+            scope = "ORGANIZATION",
+            category = "STORAGE_VAULT"
+    )
+    public MoveFilesResponse moveObjects(MoveFilesRequest req) {
+        Organization org = requireCurrentOrg();
+        String slug = requireTenantSlug(org);
+
+        if (req == null || req.keys() == null || req.keys().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one file key is required.");
+        }
+        if (req.keys().size() > MAX_BULK_DELETE_COUNT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Maximum " + MAX_BULK_DELETE_COUNT + " files per move operation.");
+        }
+
+        String targetFolder = resolveCanonicalFolder(req.targetFolder());
+        Map<String, String> activeRefs = loadActiveDbReferences(org.getId());
+
+        List<String> newKeys = new ArrayList<>();
+        List<String> skippedInUse = new ArrayList<>();
+
+        for (String rawKey : new LinkedHashSet<>(req.keys())) {
+            String cleanKey = validateTenantObjectKey(slug, rawKey, false);
+            String refLabel = findReferenceForKey(cleanKey, activeRefs);
+            if (refLabel != null) {
+                if (req.keys().size() == 1) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Cannot move file because it is actively referenced by " + refLabel + "."
+                    );
+                }
+                skippedInUse.add(cleanKey);
+                continue;
+            }
+
+            String movedKey = moveSingleInGateway(slug, cleanKey, targetFolder);
+            String validatedMovedKey = validateTenantObjectKey(slug, movedKey, false);
+            newKeys.add(validatedMovedKey);
+
+            metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
+                    .ifPresent(meta -> {
+                        meta.setObjectKey(validatedMovedKey);
+                        meta.setFolder(targetFolder);
+                        metadataRepository.save(meta);
+                    });
+        }
+
+        AuditContext.setResource(targetFolder + " (" + newKeys.size() + " files)", targetFolder);
+        return new MoveFilesResponse(newKeys.size(), newKeys, skippedInUse, targetFolder);
+    }
+
+    // -------------------------------------------------------------------------
     // Security Validators (Package-private for Unit Testing)
     // -------------------------------------------------------------------------
 
@@ -976,6 +1072,75 @@ public class TenantFileManagerService {
         }
     }
 
+    List<String> fetchFoldersFromGateway(String slug) {
+        try {
+            HttpHeaders headers = buildGatewayHeaders(slug);
+            URI uri = UriComponentsBuilder.fromUriString(gatewayBaseUrl() + "/api/v1/folders")
+                    .queryParam("slug", slug)
+                    .build(true)
+                    .toUri();
+            ResponseEntity<Map> resp = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+            if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
+                return new ArrayList<>(CANONICAL_FOLDERS).stream().sorted().toList();
+            }
+            Object raw = resp.getBody().get("folders");
+            if (raw instanceof List<?> list) {
+                return list.stream().map(TenantFileManagerService::asString).filter(StringUtils::hasText).sorted().toList();
+            }
+            return new ArrayList<>(CANONICAL_FOLDERS).stream().sorted().toList();
+        } catch (Exception e) {
+            log.debug("Non-fatal: falling back to canonical folder list for '{}': {}", slug, e.getMessage());
+            return new ArrayList<>(CANONICAL_FOLDERS).stream().sorted().toList();
+        }
+    }
+
+    String createFolderInGateway(String slug, String folder) {
+        try {
+            HttpHeaders headers = buildGatewayHeaders(slug);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<Map> resp = restTemplate.postForEntity(
+                    gatewayBaseUrl() + "/api/v1/folders",
+                    new HttpEntity<>(Map.of("slug", slug, "folder", folder), headers),
+                    Map.class
+            );
+            if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway rejected folder creation.");
+            }
+            String created = asString(resp.getBody().get("folder"));
+            return StringUtils.hasText(created) ? created : folder;
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Create folder failed at storage-gateway for '{}': {}", slug, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway folder creation failed.");
+        }
+    }
+
+    String moveSingleInGateway(String slug, String sourceKey, String targetFolder) {
+        try {
+            HttpHeaders headers = buildGatewayHeaders(slug);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<Map> resp = restTemplate.postForEntity(
+                    gatewayBaseUrl() + "/api/v1/objects/move",
+                    new HttpEntity<>(Map.of("slug", slug, "source_key", sourceKey, "target_folder", targetFolder), headers),
+                    Map.class
+            );
+            if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway move failed.");
+            }
+            String newKey = asString(resp.getBody().get("new_key"));
+            if (!StringUtils.hasText(newKey)) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway returned empty destination key.");
+            }
+            return newKey;
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Move object failed at storage-gateway for '{}': {}", sourceKey, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway move failed.");
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -1015,13 +1180,31 @@ public class TenantFileManagerService {
             return "documents/technical";
         }
         String cleaned = rawFolder.trim().replace("\\", "/").replaceAll("^/+|/+$", "");
-        if (cleaned.contains("..")) {
+        if (cleaned.contains("..") || cleaned.contains("//") || cleaned.indexOf('\0') >= 0 || cleaned.length() > 180) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid folder path.");
         }
-        if (CANONICAL_FOLDERS.contains(cleaned)) {
+        if (CANONICAL_FOLDERS.contains(cleaned) || "documents".equals(cleaned)) {
             return cleaned;
         }
-        return "documents/technical";
+        String[] parts = cleaned.split("/");
+        if (parts.length > 6) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Folder nesting exceeds maximum depth of 6.");
+        }
+        for (String seg : parts) {
+            if (!seg.matches("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid folder segment: " + seg);
+            }
+        }
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        boolean validRoot = lower.startsWith("documents/")
+                || lower.startsWith("network/assets/")
+                || lower.startsWith("tasks/attachments/")
+                || lower.startsWith("exports/")
+                || lower.startsWith("cad-annotations/");
+        if (!validRoot) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Folder must be inside a canonical tenant vault root.");
+        }
+        return cleaned;
     }
 
     static String categorizeFolder(String folder) {

@@ -79,6 +79,33 @@ public final class TenantFileManagerDtos {
             List<String> skippedInUseKeys
     ) {}
 
+    public record CreateFolderRequest(
+            String parentFolder,
+            String folderName
+    ) {}
+
+    public record CreateFolderResponse(
+            String folder,
+            String category
+    ) {}
+
+    public record VaultFolderListResponse(
+            String tenantSlug,
+            List<String> folders
+    ) {}
+
+    public record MoveFilesRequest(
+            List<String> keys,
+            String targetFolder
+    ) {}
+
+    public record MoveFilesResponse(
+            int movedCount,
+            List<String> newKeys,
+            List<String> skippedInUseKeys,
+            String targetFolder
+    ) {}
+
     public record FileBinaryPayload(
             byte[] bytes,
             String contentType,

@@ -378,6 +378,138 @@ func main() {
 			})
 		})
 
+		// List unique relative folders inside tenants/<slug>/ (including empty custom .keep folders)
+		api.GET("/folders", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			folders, err := storageService.ListTenantFolders(c.Request.Context(), slug)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"tenant_slug": slug,
+				"folders":     folders,
+			})
+		})
+
+		// Create a custom subfolder (.keep marker) inside tenants/<slug>/
+		api.POST("/folders", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			var req struct {
+				Slug   string `json:"slug"`
+				Folder string `json:"folder"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload: folder is required"})
+				return
+			}
+			if slug == "" {
+				slug = strings.TrimSpace(req.Slug)
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			createdFolder, err := storageService.CreateTenantFolder(c.Request.Context(), slug, req.Folder)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_FOLDER_CREATED", "FILE_FOLDER", createdFolder,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"bucket": service.TenantAssetsBucket, "folder": createdFolder},
+			)
+
+			c.JSON(http.StatusCreated, gin.H{
+				"status": "Success",
+				"folder": createdFolder,
+			})
+		})
+
+		// Move a single object between folders within the same tenant vault (Copy + Delete)
+		api.POST("/objects/move", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			var req struct {
+				Slug         string `json:"slug"`
+				SourceKey    string `json:"source_key"`
+				TargetFolder string `json:"target_folder"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload: source_key and target_folder are required"})
+				return
+			}
+			if slug == "" {
+				slug = strings.TrimSpace(req.Slug)
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			destKey, destFolder, err := storageService.MoveTenantObject(c.Request.Context(), slug, req.SourceKey, req.TargetFolder)
+			if err != nil {
+				status := http.StatusBadRequest
+				if strings.Contains(strings.ToLower(err.Error()), "access denied") {
+					status = http.StatusForbidden
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_MOVED", "FILE", destKey,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"source_key": req.SourceKey, "dest_key": destKey, "target_folder": destFolder},
+			)
+
+			c.JSON(http.StatusOK, gin.H{
+				"status":        "Success",
+				"source_key":    req.SourceKey,
+				"new_key":       destKey,
+				"target_folder": destFolder,
+			})
+		})
+
 		api.GET("/presigned-url", func(c *gin.Context) {
 			bucket := c.Query("bucket")
 			rawKey := c.Query("key")

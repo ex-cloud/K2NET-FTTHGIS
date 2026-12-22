@@ -132,6 +132,24 @@ public class TenantFileManagerController {
         return ResponseEntity.ok(fileManagerService.bulkDeleteObjects(request));
     }
 
+    @GetMapping("/folders")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.view')")
+    public ResponseEntity<VaultFolderListResponse> listFolders() {
+        return ResponseEntity.ok(fileManagerService.listFolders());
+    }
+
+    @PostMapping("/folders")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.upload')")
+    public ResponseEntity<CreateFolderResponse> createFolder(@RequestBody CreateFolderRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(fileManagerService.createFolder(request));
+    }
+
+    @PostMapping("/objects/move")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.upload')")
+    public ResponseEntity<MoveFilesResponse> moveObjects(@RequestBody MoveFilesRequest request) {
+        return ResponseEntity.ok(fileManagerService.moveObjects(request));
+    }
+
     private static MediaType parseMediaTypeSafe(String raw) {
         if (!StringUtils.hasText(raw)) {
             return MediaType.APPLICATION_OCTET_STREAM;

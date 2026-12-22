@@ -47,6 +47,7 @@ export async function fetchAuthenticatedFileBlob(
 }
 
 export function useTenantFileManager(filters: {
+  folder?: string;
   category: string;
   projectId: string;
   search: string;
@@ -58,6 +59,7 @@ export function useTenantFileManager(filters: {
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-summary"] });
     void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-objects"] });
+    void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-folders"] });
     void queryClient.invalidateQueries({ queryKey: ["tenant-subscription"] });
   };
 
@@ -67,10 +69,20 @@ export function useTenantFileManager(filters: {
     staleTime: 20_000,
   });
 
+  const foldersQuery = useQuery({
+    queryKey: ["tenant-file-manager-folders"],
+    queryFn: async () => {
+      const res = await apiClient<{ folders?: string[] }>("/api/v1/files/folders");
+      return Array.isArray(res?.folders) ? res.folders : [];
+    },
+    staleTime: 30_000,
+  });
+
   const objectsQuery = useQuery({
     queryKey: ["tenant-file-manager-objects", filters],
     queryFn: () => {
       const params: Record<string, string | boolean> = {};
+      if (filters.folder && filters.folder !== "all") params.folder = filters.folder;
       if (filters.category && filters.category !== "all") params.category = filters.category;
       if (filters.projectId && filters.projectId !== "all") params.projectId = filters.projectId;
       if (filters.search.trim()) params.search = filters.search.trim();
@@ -78,6 +90,7 @@ export function useTenantFileManager(filters: {
       return apiClient<VaultObjectListResponse>("/api/v1/files/objects", { params });
     },
     staleTime: 15_000,
+    placeholderData: (prev) => prev,
   });
 
   const orgSlug = typeof window !== "undefined" ? extractTenantSlug() : "";
@@ -164,6 +177,35 @@ export function useTenantFileManager(filters: {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const createFolderMutation = useMutation({
+    mutationFn: (payload: { parentFolder: string; folderName: string }) =>
+      apiClient<{ folder: string; category: string }>("/api/v1/files/folders", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      toast.success(t("workspace.fm_toast_folder_created", { folder: res.folder }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const moveObjectsMutation = useMutation({
+    mutationFn: (payload: { keys: string[]; targetFolder: string }) =>
+      apiClient<{ movedCount: number; newKeys: string[]; skippedInUseKeys: string[]; targetFolder: string }>(
+        "/api/v1/files/objects/move",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      ),
+    onSuccess: (res) => {
+      toast.success(t("workspace.fm_toast_moved", { count: res.movedCount, folder: res.targetFolder }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   const downloadFile = async (item: VaultFileItemResponse) => {
     try {
       const { blob } = await fetchAuthenticatedFileBlob("/api/v1/files/download", item.key);
@@ -183,17 +225,22 @@ export function useTenantFileManager(filters: {
   return {
     summary: summaryQuery.data,
     isLoadingSummary: summaryQuery.isLoading,
+    folders: foldersQuery.data ?? [],
     objects: objectsQuery.data?.items ?? [],
     isLoadingObjects: objectsQuery.isLoading,
+    isFetchingObjects: objectsQuery.isFetching,
     projects: projectsQuery.data ?? [],
     refetchAll: () => {
       void summaryQuery.refetch();
+      void foldersQuery.refetch();
       void objectsQuery.refetch();
     },
     uploadMutation,
     updateMetadataMutation,
     deleteSingleMutation,
     bulkDeleteMutation,
+    createFolderMutation,
+    moveObjectsMutation,
     downloadFile,
   };
 }
