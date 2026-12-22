@@ -413,6 +413,97 @@ public class TenantFileManagerService {
     @Transactional(readOnly = true)
     public FileBinaryPayload fetchObjectBinary(String rawKey) {
         Organization org = requireCurrentOrg();
+        return fetchObjectBinaryForOrganization(org, rawKey);
+    }
+
+    /**
+     * Reusable cross-module storage upload for an explicit target Organization
+     * (used by B2B Compliance & KYC sync from both Tenant Plane and Control Plane).
+     */
+    public VaultFileItemResponse uploadObjectForOrganization(
+            Organization org,
+            MultipartFile file,
+            String folder,
+            String displayName,
+            String description,
+            List<String> tags,
+            boolean enforceQuota
+    ) {
+        String slug = requireTenantSlug(org);
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded file must not be empty.");
+        }
+        String originalName = sanitizeOriginalFilename(file.getOriginalFilename());
+        String ext = extractExtension(originalName);
+
+        byte[] rawBytes;
+        try {
+            rawBytes = file.getBytes();
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unable to read uploaded file stream.");
+        }
+
+        validateUploadedFileSecurity(originalName, ext, file.getContentType(), rawBytes);
+        if (enforceQuota) {
+            long currentUsedBytes = fileStorageService.getTenantStorageUsageBytes(slug);
+            projectQuotaService.assertCanUploadBytes(org, rawBytes.length, currentUsedBytes);
+        }
+
+        String safeFolder = resolveCanonicalFolder(folder);
+        String gatewayFolder = "tenants/" + slug + "/" + safeFolder;
+        String sha256 = computeSha256Hex(rawBytes);
+
+        GatewayUploadResult uploaded = forwardUploadToGateway(slug, gatewayFolder, originalName, rawBytes);
+        String storedKey = validateTenantObjectKey(slug, uploaded.key(), false);
+
+        String effectiveDisplayName = StringUtils.hasText(displayName) ? displayName.trim() : originalName;
+        if (effectiveDisplayName.length() > 255) {
+            effectiveDisplayName = effectiveDisplayName.substring(0, 255);
+        }
+
+        List<String> cleanTags = sanitizeTags(tags);
+        String effectiveContentType = resolveSafeContentType(ext, uploaded.key(), file.getContentType());
+
+        TenantFileMetadata meta = metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), storedKey)
+                .orElseGet(() -> TenantFileMetadata.builder()
+                        .organization(org)
+                        .objectKey(storedKey)
+                        .bucket(TENANT_ASSETS_BUCKET)
+                        .build());
+        meta.setFolder(safeFolder);
+        meta.setDisplayName(effectiveDisplayName);
+        meta.setDescription(StringUtils.hasText(description) ? description.trim() : null);
+        meta.setTagsJson(writeTagsSafe(cleanTags));
+        meta.setContentType(effectiveContentType);
+        meta.setSizeBytes(uploaded.sizeBytes() > 0 ? uploaded.sizeBytes() : (long) rawBytes.length);
+        meta.setSha256Checksum(sha256);
+
+        TenantFileMetadata saved = metadataRepository.save(meta);
+        return new VaultFileItemResponse(
+                saved.getId(),
+                saved.getObjectKey(),
+                extractFileName(saved.getObjectKey()),
+                saved.getDisplayName(),
+                saved.getFolder(),
+                categorizeFolder(saved.getFolder()),
+                saved.getContentType(),
+                saved.getSizeBytes(),
+                saved.getSha256Checksum(),
+                saved.getDescription(),
+                cleanTags,
+                null,
+                null,
+                true,
+                "B2B Compliance",
+                false,
+                isPreviewable(saved.getContentType(), saved.getObjectKey()),
+                saved.getCreatedBy(),
+                saved.getUpdatedAt() != null ? saved.getUpdatedAt() : Instant.now()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public FileBinaryPayload fetchObjectBinaryForOrganization(Organization org, String rawKey) {
         String slug = requireTenantSlug(org);
         String cleanKey = validateTenantObjectKey(slug, rawKey, false);
 
@@ -423,6 +514,21 @@ public class TenantFileManagerService {
                 .orElse(payload.fileName());
 
         return new FileBinaryPayload(payload.bytes(), payload.contentType(), sanitizeDownloadFileName(preferredName, payload.fileName()));
+    }
+
+    public void deleteObjectQuietlyForOrganization(Organization org, String rawKey) {
+        if (org == null || !StringUtils.hasText(rawKey)) {
+            return;
+        }
+        try {
+            String slug = requireTenantSlug(org);
+            String cleanKey = validateTenantObjectKey(slug, rawKey, false);
+            deleteSingleFromGateway(slug, cleanKey);
+            metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
+                    .ifPresent(metadataRepository::delete);
+        } catch (Exception e) {
+            log.warn("Best-effort S3 rollback cleanup failed for key '{}': {}", rawKey, e.getMessage());
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -844,6 +950,38 @@ public class TenantFileManagerService {
             );
         } catch (Exception e) {
             log.debug("Non-fatal: failed reading tenant_branding references: {}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.query(
+                    "SELECT doc_code, object_key FROM tenant_compliance_documents WHERE organization_id = ? AND deleted_at IS NULL AND object_key IS NOT NULL",
+                    rs -> {
+                        String code = rs.getString("doc_code");
+                        String key = rs.getString("object_key");
+                        if (StringUtils.hasText(key)) {
+                            refs.put(key.trim(), "B2B Compliance · " + (code != null ? code : "KYC"));
+                        }
+                    },
+                    orgId
+            );
+            jdbcTemplate.query(
+                    """
+                    SELECT d.doc_code, v.version_number, v.object_key
+                    FROM tenant_compliance_document_versions v
+                    JOIN tenant_compliance_documents d ON d.id = v.document_id
+                    WHERE v.organization_id = ? AND d.deleted_at IS NULL AND v.object_key IS NOT NULL
+                    """,
+                    rs -> {
+                        String code = rs.getString("doc_code");
+                        int ver = rs.getInt("version_number");
+                        String key = rs.getString("object_key");
+                        if (StringUtils.hasText(key)) {
+                            refs.putIfAbsent(key.trim(), "B2B Compliance · " + (code != null ? code : "KYC") + " v" + ver);
+                        }
+                    },
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading tenant_compliance_documents references: {}", e.getMessage());
         }
         return refs;
     }

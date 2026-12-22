@@ -183,14 +183,21 @@ public class PermissionSeeder implements CommandLineRunner {
             // integration (tenant) — developer open API and webhooks
             new PermissionData("feature.integration.open_api", "Developer REST API & Webhooks Access", "integration", SCOPE_TENANT),
 
+            // compliance (tenant) — B2B legal & KYC compliance checklist (ADR-0040 / V115)
+            new PermissionData("org.compliance.view",   "View Organization B2B Compliance & Legal Checklist", "compliance", SCOPE_TENANT),
+            new PermissionData("org.compliance.upload", "Upload & Revise Organization KYC Compliance Files",  "compliance", SCOPE_TENANT),
+
             // ================= SYSTEM SCOPE PERMISSIONS =================
             // system — platform-level administration
-            new PermissionData("system.organizations.view",            "View Organizations Directory",       "system", SCOPE_SYSTEM),
-            new PermissionData("system.organizations.create",          "Create Tenant Organization",         "system", SCOPE_SYSTEM),
-            new PermissionData("system.organizations.update",          "Update Tenant Organization Profile", "system", SCOPE_SYSTEM),
-            new PermissionData("system.organizations.delete",          "Delete Tenant Organization",         "system", SCOPE_SYSTEM),
-            new PermissionData("system.organizations.manage",          "Manage Organization Subscriptions",  "system", SCOPE_SYSTEM),
-            new PermissionData("system.organizations.webhooks.manage", "Manage Organization Webhooks & Keys","system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.view",              "View Organizations Directory",                       "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.create",            "Create Tenant Organization",                         "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.update",            "Update Tenant Organization Profile",                 "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.delete",            "Delete Tenant Organization",                         "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.manage",            "Manage Organization Subscriptions",                  "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.webhooks.manage",   "Manage Organization Webhooks & Keys",                "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.compliance.view",   "View Tenant B2B Compliance & KYC Documents",         "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.compliance.manage", "Request & Publish B2B Compliance & KYC Documents",   "system", SCOPE_SYSTEM),
+            new PermissionData("system.organizations.compliance.verify", "Verify or Request Revision on Tenant KYC Documents", "system", SCOPE_SYSTEM),
             new PermissionData("orgs.view",                            "View Organizations (Legacy Alias)",  "system", SCOPE_SYSTEM),
             new PermissionData("orgs.manage",                          "Manage Organizations (Legacy Alias)","system", SCOPE_SYSTEM),
             new PermissionData("system.gateway.manage",       "Manage Gateway Config",        "system", SCOPE_SYSTEM),
@@ -317,13 +324,14 @@ public class PermissionSeeder implements CommandLineRunner {
             "system.packages.", "system.tenants.create", "system.tenants.approve", "system.tenants.suspend",
             "system.contracts.view", "system.contracts.upload", "system.quotas.manage",
             "system.organizations.view", "system.organizations.create", "system.organizations.update", "orgs.view",
+            "system.organizations.compliance.",
             "system.billing.manage");
         syncSystemRole("system_support", allPermissionsInDb,
             "support.", "platform.issues.view", "licensing.read",
             "system.support.impersonate", "system.observability.view",
-            "system.organizations.view", "orgs.view"); // system.security.manage revoked for least privilege
+            "system.organizations.view", "system.organizations.compliance.view", "orgs.view"); // system.security.manage revoked for least privilege
         syncSystemRole("system_auditor", allPermissionsInDb,
-            "system.audit.view", "system.observability.view", "system.organizations.view", "orgs.view",
+            "system.audit.view", "system.observability.view", "system.organizations.view", "system.organizations.compliance.view", "orgs.view",
             "billing.read", "licensing.read", "catalog.plans.read", "catalog.policies.read");
 
         // 4. Sync 4 Core Locked Tenant Template Roles (Strictly locked to TENANT scope! — ADR-0017)
@@ -337,7 +345,7 @@ public class PermissionSeeder implements CommandLineRunner {
             "inventory.view", "inventory.edit", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
             "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage", "wholesale.view", "wholesale.manage",
-            "storage.files.view", "storage.files.upload", "storage.files.delete");
+            "storage.files.view", "storage.files.upload", "storage.files.delete", "org.compliance.view");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "radius.view", "olt.provision", "olt.reboot", "outage.view",

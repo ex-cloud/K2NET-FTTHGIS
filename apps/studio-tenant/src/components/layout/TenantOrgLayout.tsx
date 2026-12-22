@@ -30,6 +30,7 @@ import { TenantMobileFloatingDock } from "../system/TenantMobileFloatingDock";
 import { TrialPausedBanner } from "../system/TrialPausedBanner";
 import { BreakGlassSessionGuard } from "../system/BreakGlassSessionGuard";
 import { TenantLicenseAlertBanner } from "../licenses/TenantLicenseAlertBanner";
+import { TenantComplianceAlertBanner } from "../compliance/TenantComplianceAlertBanner";
 
 function TenantOrgLayoutContent() {
   const { t } = useTranslation();
@@ -160,6 +161,7 @@ function TenantOrgLayoutContent() {
       <BreakGlassSessionGuard />
       <TrialPausedBanner />
       <TenantLicenseAlertBanner />
+      <TenantComplianceAlertBanner />
 
       {/* ── 3. Main Workspace Area (Primary Sidebar + Secondary Sidebar + Content) ─ */}
       <div className="flex flex-1 overflow-hidden relative">

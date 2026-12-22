@@ -322,5 +322,6 @@
   "usage_sec_overview": "Penggunaan & Kuota",
   "usage_overview": "Kuota & Kapasitas",
   "usage_sec_vault": "Vault Penyimpanan Objek",
-  "usage_file_manager": "Manajer File"
+  "usage_file_manager": "Manajer File",
+  "settings_compliance": "Legal & Kepatuhan B2B"
 }

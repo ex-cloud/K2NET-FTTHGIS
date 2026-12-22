@@ -1,0 +1,22 @@
+import { type ReactNode } from "react";
+import { useTranslation } from "@k2net/i18n";
+import { PermissionGuard } from "../../hooks/use-permissions";
+import { TenantAccessDenied } from "./TenantAccessDenied";
+
+export function CompliancePageWrapper({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <PermissionGuard
+      permission={["org.compliance.view", "org.compliance.upload"]}
+      fallback={
+        <TenantAccessDenied
+          title={t("security.access_denied")}
+          description={t("security.access_denied_settings")}
+          requiredPermission="org.compliance.view"
+        />
+      }
+    >
+      {children}
+    </PermissionGuard>
+  );
+}

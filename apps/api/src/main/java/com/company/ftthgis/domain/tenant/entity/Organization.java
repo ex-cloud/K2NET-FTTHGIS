@@ -133,6 +133,13 @@ public class Organization {
     @lombok.Builder.Default
     private Boolean isPlatformRoot = false;
 
+    @Column(name = "kyc_status", nullable = false, length = 32)
+    @lombok.Builder.Default
+    private String kycStatus = "UNVERIFIED";
+
+    @Column(name = "kyc_verified_at")
+    private java.time.Instant kycVerifiedAt;
+
     public boolean isPlatformRootOrg() {
         return Boolean.TRUE.equals(isPlatformRoot) || "ops".equalsIgnoreCase(slug);
     }

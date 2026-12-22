@@ -322,5 +322,6 @@
   "usage_sec_overview": "Usage & Quotas",
   "usage_overview": "Quota & Capacity",
   "usage_sec_vault": "Object Storage Vault",
-  "usage_file_manager": "File Manager"
+  "usage_file_manager": "File Manager",
+  "settings_compliance": "Legal & B2B Compliance"
 }

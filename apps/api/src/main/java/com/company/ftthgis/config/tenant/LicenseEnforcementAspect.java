@@ -113,6 +113,7 @@ public class LicenseEnforcementAspect {
                 || uri.contains("/api/v1/public/pay")
                 || uri.contains("/api/v1/webhooks/customer-billing")
                 || uri.contains("/api/v1/tenant/license")
+                || uri.contains("/api/v1/compliance-documents")
                 || uri.contains("/api/v1/auth")
                 || uri.contains("/api/v1/radius/auth")
                 || uri.contains("/api/v1/radius/accounting"))) {

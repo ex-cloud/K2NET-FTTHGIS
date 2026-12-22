@@ -21,6 +21,7 @@ import {
   IntegrationsPageWrapper,
   UsagePageWrapper,
   FileManagerPageWrapper,
+  CompliancePageWrapper,
   BillingPageWrapper,
   OrgSettingsPageWrapper,
   GisPageWrapper,
@@ -112,6 +113,9 @@ const UsagePage = lazyWithRetry(() =>
 );
 const FileManagerPage = lazyWithRetry(() =>
   import("./pages/org/FileManagerPage").then((m) => ({ default: m.FileManagerPage }))
+);
+const ComplianceDocumentsPage = lazyWithRetry(() =>
+  import("./pages/org/ComplianceDocumentsPage").then((m) => ({ default: m.ComplianceDocumentsPage }))
 );
 const LicenseOverviewPage = lazyWithRetry(() =>
   import("./pages/org/billing/LicenseOverviewPage").then((m) => ({ default: m.LicenseOverviewPage }))
@@ -856,6 +860,18 @@ const settingsGeneralRoute = createRoute({
   ),
 });
 
+const settingsComplianceRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/settings/compliance",
+  component: () => (
+    <CompliancePageWrapper>
+      <Lazy>
+        <ComplianceDocumentsPage />
+      </Lazy>
+    </CompliancePageWrapper>
+  ),
+});
+
 const settingsBrandingRoute = createRoute({
   getParentRoute: () => orgAuthenticatedRoute,
   path: "/settings/branding",
@@ -1517,6 +1533,7 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   billingMarketplaceRoute,
   orgAuditLogsRoute,
   settingsGeneralRoute,
+  settingsComplianceRoute,
   settingsBrandingRoute,
   settingsSecurityRoute,
   settingsSsoRoute,
