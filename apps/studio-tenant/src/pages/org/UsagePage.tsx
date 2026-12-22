@@ -97,8 +97,8 @@ export function UsagePage() {
           </h1>
         </div>
 
-        {/* Sticky Filter & Billing Cycle Bar (Supabase Pattern) */}
-        <div className="sticky -top-6 z-20 -mx-6 px-6 py-2.5 bg-background border-y border-border/60 flex flex-wrap items-center justify-between gap-3">
+        {/* Sticky Filter & Billing Cycle Bar (Supabase Pattern — flush 0px top edge) */}
+        <div className="sticky -top-8 z-20 -mx-6 md:-mx-12 xl:-mx-16 px-6 md:px-12 xl:px-16 pt-3 pb-2.5 bg-background border-y border-border/60 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Select value={period} onValueChange={setPeriod}>
               <SelectTrigger className="h-7 w-44 text-xs">

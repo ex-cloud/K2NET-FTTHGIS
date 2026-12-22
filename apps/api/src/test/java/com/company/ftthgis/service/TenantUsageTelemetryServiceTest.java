@@ -127,7 +127,7 @@ class TenantUsageTelemetryServiceTest {
         assertThat(resp.periodKey()).isEqualTo("last_7d");
         assertThat(resp.totalStorageBytes()).isEqualTo(512L * 1024L * 1024L);
         assertThat(resp.metrics()).hasSize(10);
-        assertThat(resp.gatedFeatures()).anyMatch(f -> f.key().equals("enterprise_sso") && !f.included());
-        assertThat(resp.gatedFeatures()).anyMatch(f -> f.key().equals("qgis_desktop_sync") && f.included());
+        assertThat(resp.gatedFeatures()).anyMatch(f -> f.key().equals("enterprise_sso") && !f.included() && "/settings/sso".equals(f.actionRoute()));
+        assertThat(resp.gatedFeatures()).anyMatch(f -> f.key().equals("qgis_desktop_sync") && f.included() && "/developer/api-keys".equals(f.actionRoute()));
     }
 }

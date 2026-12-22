@@ -34,12 +34,25 @@ public final class TenantUsageTelemetryDtos {
             int activeUsers
     ) {}
 
+    public record RoleSeatSummary(
+            String roleName,
+            int count
+    ) {}
+
+    public record ActiveBoosterItem(
+            String packageCode,
+            String packageName,
+            String quotaDeltaJson,
+            Instant expiresAt
+    ) {}
+
     public record GatedFeatureStatus(
             String key,
             String packageCode,
             String requiredTier,
             boolean included,
-            String upgradeRoute
+            String upgradeRoute,
+            String actionRoute
     ) {}
 
     public record UsageMetricCard(
@@ -73,6 +86,11 @@ public final class TenantUsageTelemetryDtos {
             int inUseVaultFiles,
             int orphanVaultFiles,
             long orphanVaultBytes,
+            int usedSubscribers,
+            int effectiveMaxSubscribers,
+            int boosterSubscribers,
+            int usedMembers,
+            int effectiveMaxMembers,
             long totalEventsInPeriod,
             int uniqueActorsInPeriod,
             int apiRateLimitRpm,
@@ -81,6 +99,8 @@ public final class TenantUsageTelemetryDtos {
             List<StorageFolderItem> storageFolders,
             List<ProjectUsageRow> projectBreakdowns,
             List<DailyActivityPoint> dailyActivity,
+            List<RoleSeatSummary> teamRoleBreakdown,
+            List<ActiveBoosterItem> activeBoosters,
             List<GatedFeatureStatus> gatedFeatures
     ) {}
 }

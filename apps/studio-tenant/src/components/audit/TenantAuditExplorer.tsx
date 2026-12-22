@@ -233,9 +233,18 @@ export function TenantAuditExplorer({
   defaultSidebarCollapsed = false,
 }: TenantAuditExplorerProps) {
   const { t } = useTranslation();
+  const initialTimeRange = React.useMemo(() => {
+    if (typeof window === "undefined") return "24h";
+    const dateParam = new URLSearchParams(window.location.search).get("date")?.trim();
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      return `custom:${dateParam}T00:00:00.000Z_${dateParam}T23:59:59.999Z`;
+    }
+    return "24h";
+  }, []);
+
   const [autoRefreshMs, setAutoRefreshMs] = React.useState<number>(30000);
   const [selectedEvent, setSelectedEvent] = React.useState<TenantAuditEvent | null>(null);
-  const [timeRange, setTimeRange] = React.useState<string>("24h");
+  const [timeRange, setTimeRange] = React.useState<string>(initialTimeRange);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState<boolean>(defaultSidebarCollapsed);
   const [showHistogram, setShowHistogram] = React.useState<boolean>(true);
   const [columnVisibility, setColumnVisibility] = React.useState<Record<string, boolean>>(DEFAULT_COLUMN_VISIBILITY);

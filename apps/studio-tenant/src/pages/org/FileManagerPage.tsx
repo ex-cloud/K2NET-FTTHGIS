@@ -130,10 +130,19 @@ export function FileManagerPage() {
   const canUpload = canAccess("storage.files.upload");
   const canDelete = canAccess("storage.files.delete");
 
+  const initialParams = React.useMemo(() => {
+    if (typeof window === "undefined") return { category: "all", orphanOnly: false };
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      category: sp.get("category") || "all",
+      orphanOnly: sp.get("orphanOnly") === "true",
+    };
+  }, []);
+
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [categoryFilter, setCategoryFilter] = React.useState("all");
+  const [categoryFilter, setCategoryFilter] = React.useState(initialParams.category);
   const [projectFilter, setProjectFilter] = React.useState("all");
-  const [orphanOnly, setOrphanOnly] = React.useState(false);
+  const [orphanOnly, setOrphanOnly] = React.useState(initialParams.orphanOnly);
   const [compactView, setCompactView] = React.useState(false);
 
   const [selectedKeys, setSelectedKeys] = React.useState<Set<string>>(new Set());

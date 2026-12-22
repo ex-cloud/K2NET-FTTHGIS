@@ -24,12 +24,25 @@ export interface DailyActivityPoint {
   activeUsers: number;
 }
 
+export interface RoleSeatSummary {
+  roleName: string;
+  count: number;
+}
+
+export interface ActiveBoosterItem {
+  packageCode: string;
+  packageName: string;
+  quotaDeltaJson: string;
+  expiresAt: string | null;
+}
+
 export interface GatedFeatureStatus {
   key: string;
   packageCode: string;
   requiredTier: string;
   included: boolean;
   upgradeRoute: string;
+  actionRoute: string;
 }
 
 export interface UsageMetricCard {
@@ -63,6 +76,11 @@ export interface TenantUsageTelemetryResponse {
   inUseVaultFiles: number;
   orphanVaultFiles: number;
   orphanVaultBytes: number;
+  usedSubscribers: number;
+  effectiveMaxSubscribers: number;
+  boosterSubscribers: number;
+  usedMembers: number;
+  effectiveMaxMembers: number;
   totalEventsInPeriod: number;
   uniqueActorsInPeriod: number;
   apiRateLimitRpm: number;
@@ -71,6 +89,8 @@ export interface TenantUsageTelemetryResponse {
   storageFolders: StorageFolderItem[];
   projectBreakdowns: ProjectUsageRow[];
   dailyActivity: DailyActivityPoint[];
+  teamRoleBreakdown: RoleSeatSummary[];
+  activeBoosters: ActiveBoosterItem[];
   gatedFeatures: GatedFeatureStatus[];
 }
 
@@ -82,7 +102,7 @@ export const USAGE_PERIOD_OPTIONS = [
   { value: "this_month", labelKey: "billing.usage_period_this_month" },
 ] as const;
 
-export function formatShortDate(iso: string | undefined): string {
+export function formatShortDate(iso: string | undefined | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";

@@ -141,22 +141,32 @@ public class TenantUsageTelemetryService {
 
         boolean anyExceeded = metrics.stream().anyMatch(m -> !"api_events".equals(m.key()) && m.limit() > 0 && m.used() > m.limit());
 
-        // 6. Plan-gated & marketplace feature flags (real entitlement checks)
+        // 6. Plan-gated & marketplace feature flags (real entitlement checks + accurate operational action routes)
         boolean ssoIncluded = isRoot || "ENTERPRISE".equals(planTier)
                 || (plan != null && plan.isHasSso())
                 || (activeSub != null && activeSub.isFeatureSsoEnabled());
 
+        String aiActionRoute = selectedProject != null
+                ? "/project/" + selectedProject.getId() + "/infrastructure/canvas"
+                : "/projects";
+        String qgisActionRoute = selectedProject != null
+                ? "/project/" + selectedProject.getId() + "/settings/qgis-sync"
+                : "/developer/api-keys";
+
         List<GatedFeatureStatus> gatedFeatures = List.of(
-                new GatedFeatureStatus("enterprise_sso", "ENTERPRISE_PLAN", "ENTERPRISE", ssoIncluded, "/billing/plans"),
+                new GatedFeatureStatus("enterprise_sso", "ENTERPRISE_PLAN", "ENTERPRISE", ssoIncluded, "/billing/plans", "/settings/sso"),
                 new GatedFeatureStatus("siem_exporter", "PKG_SIEM_AUDIT", "PRO",
-                        isRoot || hasFeatureSafe(org.getId(), "feature.security.siem_exporter"), "/billing/marketplace"),
+                        isRoot || hasFeatureSafe(org.getId(), "feature.security.siem_exporter"), "/billing/marketplace", "/settings/security"),
                 new GatedFeatureStatus("ai_ftth_designer", "PKG_AI_FTTH_DESIGNER", "PRO",
-                        isRoot || hasFeatureSafe(org.getId(), "feature.gis.ai_route_planner"), "/billing/marketplace"),
+                        isRoot || hasFeatureSafe(org.getId(), "feature.gis.ai_route_planner"), "/billing/marketplace", aiActionRoute),
                 new GatedFeatureStatus("dark_fiber_leasing", "PKG_WHOLESALE_LEASED", "ENTERPRISE",
-                        isRoot || hasFeatureSafe(org.getId(), "feature.commercial.dark_fiber"), "/billing/marketplace"),
+                        isRoot || hasFeatureSafe(org.getId(), "feature.commercial.dark_fiber"), "/billing/marketplace", "/network/wholesale-fiber"),
                 new GatedFeatureStatus("qgis_desktop_sync", "PKG_QGIS_DESKTOP_SYNC", "STARTER",
-                        isRoot || hasFeatureSafe(org.getId(), "feature.gis.qgis_sync"), "/billing/marketplace")
+                        isRoot || hasFeatureSafe(org.getId(), "feature.gis.qgis_sync"), "/billing/marketplace", qgisActionRoute)
         );
+
+        List<RoleSeatSummary> roleBreakdown = loadTeamRoleBreakdown(org.getId());
+        List<ActiveBoosterItem> activeBoosters = loadActiveBoosters(org.getId());
 
         return new TenantUsageTelemetryResponse(
                 slug,
@@ -178,6 +188,11 @@ public class TenantUsageTelemetryService {
                 inUseVaultFiles,
                 orphanVaultFiles,
                 orphanVaultBytes,
+                usedCustomers,
+                maxCustomers,
+                boosterCustomers,
+                usedMembers,
+                maxMembers,
                 activity.totalEvents(),
                 activity.uniqueActors(),
                 apiRateLimitRpm,
@@ -186,6 +201,8 @@ public class TenantUsageTelemetryService {
                 storageFolders,
                 scopedRows,
                 activity.points(),
+                roleBreakdown,
+                activeBoosters,
                 gatedFeatures
         );
     }
@@ -367,6 +384,58 @@ public class TenantUsageTelemetryService {
             return val != null ? val : 0;
         } catch (Exception e) {
             return 0;
+        }
+    }
+
+    List<RoleSeatSummary> loadTeamRoleBreakdown(UUID orgId) {
+        if (jdbcTemplate == null) return List.of();
+        try {
+            return jdbcTemplate.query(
+                    """
+                    SELECT LOWER(COALESCE(role_name, 'viewer')) AS role_name, COUNT(*) AS cnt
+                    FROM organization_members
+                    WHERE organization_id = ?
+                    GROUP BY LOWER(COALESCE(role_name, 'viewer'))
+                    ORDER BY cnt DESC, role_name ASC
+                    """,
+                    (rs, idx) -> new RoleSeatSummary(rs.getString("role_name"), rs.getInt("cnt")),
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading team role breakdown for org {}: {}", orgId, e.getMessage());
+            return List.of();
+        }
+    }
+
+    List<ActiveBoosterItem> loadActiveBoosters(UUID orgId) {
+        if (jdbcTemplate == null) return List.of();
+        try {
+            return jdbcTemplate.query(
+                    """
+                    SELECT pp.code, pp.name, pp.quota_delta_json, tps.expires_at
+                    FROM tenant_package_subscriptions tps
+                    JOIN platform_packages pp ON pp.id = tps.package_id
+                    WHERE tps.organization_id = ?
+                      AND tps.status = 'ACTIVE'
+                      AND (tps.expires_at IS NULL OR tps.expires_at > NOW())
+                      AND pp.quota_delta_json IS NOT NULL
+                      AND pp.quota_delta_json::text NOT IN ('{}', 'null', '')
+                    ORDER BY tps.activated_at DESC
+                    """,
+                    (rs, idx) -> {
+                        Timestamp exp = rs.getTimestamp("expires_at");
+                        return new ActiveBoosterItem(
+                                rs.getString("code"),
+                                rs.getString("name"),
+                                rs.getString("quota_delta_json"),
+                                exp != null ? exp.toInstant() : null
+                        );
+                    },
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading active boosters for org {}: {}", orgId, e.getMessage());
+            return List.of();
         }
     }
 

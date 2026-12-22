@@ -1,6 +1,6 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, CheckCircle2, Lock } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowUpRight } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  ActionTooltip,
   Badge,
   Button,
   Card,
@@ -22,13 +23,16 @@ import { useTranslation, type TranslationKey } from "@k2net/i18n";
 import { formatBytes, getCategoryLabelKey } from "../storage/file-manager-types";
 import {
   formatShortAxisDay,
-  getFeatureMetaKeys,
   type ProjectUsageRow,
   type StorageFolderItem,
   type TenantUsageTelemetryResponse,
 } from "./usage-telemetry-types";
+import {
+  BoostersAndFeaturesSection,
+  SubscribersTeamDetailSection,
+} from "./UsageSecondarySections";
 
-function KeyValueRow({ label, value }: { label: string; value: string }) {
+function KeyValueRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between py-1.5 border-b border-border/40 text-xs">
       <span className="text-muted-foreground">{label}</span>
@@ -39,6 +43,8 @@ function KeyValueRow({ label, value }: { label: string; value: string }) {
 
 function StorageDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryResponse }) {
   const { t, formatNumber } = useTranslation();
+  const navigate = useNavigate();
+
   const folderColumns = React.useMemo<ColumnDef<StorageFolderItem>[]>(
     () => [
       {
@@ -47,12 +53,24 @@ function StorageDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
           <DataTableColumnHeader column={column} title={t("billing.usage_col_folder")} />
         ),
         cell: ({ row }) => (
-          <div className="space-y-0.5">
-            <div className="text-xs font-medium text-foreground">
-              {t(getCategoryLabelKey(row.original.category) as TranslationKey)}
-            </div>
-            <div className="text-[10px] font-mono text-muted-foreground">{row.original.folder}</div>
-          </div>
+          <ActionTooltip label={t("billing.usage_tooltip_open_folder")} enableGlobalShortcut={false}>
+            <button
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: "/files",
+                  search: { category: row.original.category } as never,
+                })
+              }
+              className="group text-left space-y-0.5 cursor-pointer"
+            >
+              <div className="inline-flex items-center gap-1 text-xs font-medium text-foreground group-hover:text-primary group-hover:underline">
+                <span>{t(getCategoryLabelKey(row.original.category) as TranslationKey)}</span>
+                <ArrowUpRight className="size-3 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary" />
+              </div>
+              <div className="text-[10px] font-mono text-muted-foreground">{row.original.folder}</div>
+            </button>
+          </ActionTooltip>
         ),
       },
       {
@@ -70,7 +88,7 @@ function StorageDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
         cell: ({ row }) => <span className="font-mono text-xs">{formatBytes(row.original.totalBytes)}</span>,
       },
     ],
-    [formatNumber, t]
+    [formatNumber, navigate, t]
   );
 
   return (
@@ -107,7 +125,29 @@ function StorageDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
           />
           <KeyValueRow
             label={t("billing.usage_row_orphans")}
-            value={`${formatNumber(telemetry.orphanVaultFiles)} (${formatBytes(telemetry.orphanVaultBytes)})`}
+            value={
+              telemetry.orphanVaultFiles > 0 ? (
+                <ActionTooltip label={t("billing.usage_tooltip_open_orphans")} enableGlobalShortcut={false}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigate({
+                        to: "/files",
+                        search: { orphanOnly: "true" } as never,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-destructive hover:underline cursor-pointer"
+                  >
+                    <span>
+                      {formatNumber(telemetry.orphanVaultFiles)} ({formatBytes(telemetry.orphanVaultBytes)})
+                    </span>
+                    <ArrowUpRight className="size-3" />
+                  </button>
+                </ActionTooltip>
+              ) : (
+                `${formatNumber(telemetry.orphanVaultFiles)} (${formatBytes(telemetry.orphanVaultBytes)})`
+              )
+            }
           />
         </div>
 
@@ -160,9 +200,15 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
           <DataTableColumnHeader column={column} title={t("billing.usage_col_pops_olts")} />
         ),
         cell: ({ row }) => (
-          <span className="font-mono text-xs">
-            {formatNumber(row.original.pops)} / {formatNumber(row.original.olts)}
-          </span>
+          <ActionTooltip label={t("billing.usage_tooltip_open_olt")} enableGlobalShortcut={false}>
+            <Link
+              to="/project/$projectId/core/olt"
+              params={{ projectId: row.original.projectId }}
+              className="font-mono text-xs text-foreground hover:text-primary hover:underline"
+            >
+              {formatNumber(row.original.pops)} / {formatNumber(row.original.olts)}
+            </Link>
+          </ActionTooltip>
         ),
       },
       {
@@ -171,9 +217,15 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
           <DataTableColumnHeader column={column} title={t("billing.usage_col_odc_odp")} />
         ),
         cell: ({ row }) => (
-          <span className="font-mono text-xs">
-            {formatNumber(row.original.odcs)} / {formatNumber(row.original.odps)}
-          </span>
+          <ActionTooltip label={t("billing.usage_tooltip_open_odp")} enableGlobalShortcut={false}>
+            <Link
+              to="/project/$projectId/inventory/odp"
+              params={{ projectId: row.original.projectId }}
+              className="font-mono text-xs text-foreground hover:text-primary hover:underline"
+            >
+              {formatNumber(row.original.odcs)} / {formatNumber(row.original.odps)}
+            </Link>
+          </ActionTooltip>
         ),
       },
       {
@@ -182,9 +234,15 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
           <DataTableColumnHeader column={column} title={t("billing.usage_col_nas_subs")} />
         ),
         cell: ({ row }) => (
-          <span className="font-mono text-xs">
-            {formatNumber(row.original.radiusNas)} / {formatNumber(row.original.customers)}
-          </span>
+          <ActionTooltip label={t("billing.usage_tooltip_open_subs")} enableGlobalShortcut={false}>
+            <Link
+              to="/project/$projectId/subscribers"
+              params={{ projectId: row.original.projectId }}
+              className="font-mono text-xs text-foreground hover:text-primary hover:underline"
+            >
+              {formatNumber(row.original.radiusNas)} / {formatNumber(row.original.customers)}
+            </Link>
+          </ActionTooltip>
         ),
       },
       {
@@ -192,7 +250,17 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("billing.usage_col_cable")} />
         ),
-        cell: ({ row }) => <span className="font-mono text-xs">{row.original.cableKm.toFixed(2)} km</span>,
+        cell: ({ row }) => (
+          <ActionTooltip label={t("billing.usage_tooltip_open_cable")} enableGlobalShortcut={false}>
+            <Link
+              to="/project/$projectId/inventory/cable"
+              params={{ projectId: row.original.projectId }}
+              className="font-mono text-xs text-foreground hover:text-primary hover:underline"
+            >
+              {row.original.cableKm.toFixed(2)} km
+            </Link>
+          </ActionTooltip>
+        ),
       },
     ],
     [formatNumber, t]
@@ -240,6 +308,9 @@ function NetworkDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryRe
 
 function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryResponse }) {
   const { t, formatNumber } = useTranslation();
+  const navigate = useNavigate();
+  const [chartMode, setChartMode] = React.useState<"events" | "activeUsers">("events");
+
   const chartData = React.useMemo(
     () =>
       telemetry.dailyActivity.map((pt) => ({
@@ -249,6 +320,22 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
     [telemetry.dailyActivity]
   );
   const hasAnyEvents = telemetry.totalEventsInPeriod > 0;
+
+  const handleBarClick = (entry: { date?: string }) => {
+    if (!entry?.date) return;
+    if (telemetry.selectedProjectId) {
+      void navigate({
+        to: "/project/$projectId/audit-logs",
+        params: { projectId: telemetry.selectedProjectId },
+        search: { date: entry.date } as never,
+      });
+    } else {
+      void navigate({
+        to: "/audit-logs",
+        search: { date: entry.date } as never,
+      });
+    }
+  };
 
   return (
     <section id="section-activity" className="scroll-mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
@@ -269,7 +356,7 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
       </div>
 
       <div className="lg:col-span-8 space-y-5">
-        <div id="section-subscribers" className="space-y-0.5">
+        <div className="space-y-0.5">
           <KeyValueRow label={t("billing.usage_row_used")} value={formatNumber(telemetry.totalEventsInPeriod)} />
           <KeyValueRow label={t("billing.usage_row_unique_actors")} value={formatNumber(telemetry.uniqueActorsInPeriod)} />
           <KeyValueRow
@@ -279,7 +366,33 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs font-medium text-foreground">{t("billing.usage_sec_activity_daily_chart")}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-medium text-foreground">{t("billing.usage_sec_activity_daily_chart")}</div>
+              <div className="text-[11px] text-muted-foreground">{t("billing.usage_chart_click_hint")}</div>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 p-0.5">
+              <Button
+                type="button"
+                size="xs"
+                variant={chartMode === "events" ? "secondary" : "ghost"}
+                onClick={() => setChartMode("events")}
+                className="h-6 px-2 text-[11px] font-medium"
+              >
+                {t("billing.usage_chart_mode_events")}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={chartMode === "activeUsers" ? "secondary" : "ghost"}
+                onClick={() => setChartMode("activeUsers")}
+                className="h-6 px-2 text-[11px] font-medium"
+              >
+                {t("billing.usage_chart_mode_actors")}
+              </Button>
+            </div>
+          </div>
+
           {hasAnyEvents ? (
             <div className="h-52 w-full rounded-md border border-border/60 bg-card p-3">
               <ResponsiveContainer width="100%" height="100%">
@@ -309,7 +422,14 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
                     labelStyle={{ color: "var(--foreground)", fontWeight: 600 }}
                     itemStyle={{ color: "var(--primary)" }}
                   />
-                  <Bar dataKey="events" fill="var(--primary)" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                  <Bar
+                    dataKey={chartMode}
+                    fill="var(--primary)"
+                    radius={[3, 3, 0, 0]}
+                    maxBarSize={28}
+                    className="cursor-pointer"
+                    onClick={(barData) => handleBarClick((barData as { payload?: { date?: string } })?.payload ?? {})}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -324,69 +444,14 @@ function ActivityDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryR
   );
 }
 
-function FeaturesDetailSection({ telemetry }: { telemetry: TenantUsageTelemetryResponse }) {
-  const { t } = useTranslation();
-
-  return (
-    <section id="section-features" className="scroll-mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 border-t border-border/60">
-      <div className="lg:col-span-4 space-y-1.5">
-        <h3 className="text-sm font-semibold text-foreground">{t("billing.usage_sec_features_title")}</h3>
-        <p className="text-xs text-muted-foreground leading-relaxed">{t("billing.usage_sec_features_desc")}</p>
-      </div>
-
-      <div className="lg:col-span-8 space-y-3">
-        {telemetry.gatedFeatures.map((feat) => {
-          const meta = getFeatureMetaKeys(feat.key);
-          return (
-            <Card
-              key={feat.key}
-              className="p-4 border-border/60 bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  {feat.included ? (
-                    <CheckCircle2 className="size-3.5 text-primary shrink-0" />
-                  ) : (
-                    <Lock className="size-3.5 text-muted-foreground shrink-0" />
-                  )}
-                  <span className="text-xs font-medium text-foreground truncate">
-                    {t(meta.titleKey as TranslationKey)}
-                  </span>
-                  <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                    {feat.packageCode}
-                  </Badge>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {feat.included ? t(meta.descKey as TranslationKey) : t("billing.usage_not_included_desc")}
-                </p>
-              </div>
-
-              {feat.included ? (
-                <Badge variant="secondary" className="text-[10px] font-medium shrink-0">
-                  {t("billing.usage_feat_active_badge")}
-                </Badge>
-              ) : (
-                <Button asChild size="sm" variant="default" className="h-7 px-2.5 text-xs font-medium shrink-0">
-                  <Link to={feat.upgradeRoute as "/billing/plans" | "/billing/marketplace"}>
-                    {t("billing.usage_upgrade_plan_btn")}
-                  </Link>
-                </Button>
-              )}
-            </Card>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 export function UsageDetailSections({ telemetry }: { telemetry: TenantUsageTelemetryResponse }) {
   return (
     <div>
       <StorageDetailSection telemetry={telemetry} />
       <NetworkDetailSection telemetry={telemetry} />
+      <SubscribersTeamDetailSection telemetry={telemetry} />
       <ActivityDetailSection telemetry={telemetry} />
-      <FeaturesDetailSection telemetry={telemetry} />
+      <BoostersAndFeaturesSection telemetry={telemetry} />
     </div>
   );
 }
