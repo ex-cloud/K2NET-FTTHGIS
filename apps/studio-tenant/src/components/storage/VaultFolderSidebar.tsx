@@ -14,6 +14,7 @@ import { Button, Progress } from "@k2net/ui";
 import { useTranslation, type TranslationKey } from "@k2net/i18n";
 import {
   formatBytes,
+  type ProjectOption,
   type StorageVaultSummaryResponse,
 } from "./file-manager-types";
 
@@ -29,7 +30,7 @@ const CANONICAL_LABELS: Record<string, TranslationKey> = {
   "tasks/attachments": "workspace.fm_cat_tasks",
   exports: "workspace.fm_cat_exports",
   branding: "workspace.fm_cat_branding",
-  "users/avatars": "workspace.fm_cat_branding",
+  "users/avatars": "workspace.fm_cat_avatars",
 };
 
 function groupForFolder(folder: string): "docs" | "media" | "system" {
@@ -45,11 +46,16 @@ function groupForFolder(folder: string): "docs" | "media" | "system" {
   return "system";
 }
 
-function getFolderDisplayName(folder: string, t: (k: TranslationKey) => string): string {
+function getFolderDisplayName(
+  folder: string,
+  projectNameById: Map<string, string>,
+  t: (k: TranslationKey) => string
+): string {
   const mapped = CANONICAL_LABELS[folder];
   if (mapped) return t(mapped);
   const parts = folder.split("/");
-  return parts[parts.length - 1] || folder;
+  const last = parts[parts.length - 1] || folder;
+  return projectNameById.get(last.toLowerCase()) || last;
 }
 
 function getFolderIndentClass(folder: string): string {
@@ -62,6 +68,7 @@ function getFolderIndentClass(folder: string): string {
 export function VaultFolderSidebar({
   summary,
   folders,
+  projects,
   quickView,
   activeFolder,
   onSelectQuickView,
@@ -69,6 +76,7 @@ export function VaultFolderSidebar({
 }: {
   summary?: StorageVaultSummaryResponse;
   folders: string[];
+  projects: ProjectOption[];
   quickView: VaultQuickView;
   activeFolder: string;
   onSelectQuickView: (view: Exclude<VaultQuickView, "folder">) => void;
@@ -76,6 +84,14 @@ export function VaultFolderSidebar({
 }) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
+
+  const projectNameById = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) {
+      if (p.id && p.name) map.set(p.id.toLowerCase(), p.name);
+    }
+    return map;
+  }, [projects]);
 
   const countsByPrefix = React.useMemo(() => {
     const map = new Map<string, number>();
@@ -160,7 +176,7 @@ export function VaultFolderSidebar({
                   ) : (
                     <Folder className="size-3.5 shrink-0 opacity-70" />
                   )}
-                  <span className="truncate">{getFolderDisplayName(folder, t)}</span>
+                  <span className="truncate">{getFolderDisplayName(folder, projectNameById, t)}</span>
                 </span>
                 {count > 0 && (
                   <span className="font-mono text-[10px] text-muted-foreground shrink-0">{count}</span>

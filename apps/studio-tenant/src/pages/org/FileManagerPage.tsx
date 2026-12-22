@@ -295,6 +295,7 @@ export function FileManagerPage() {
         <VaultFolderSidebar
           summary={summary}
           folders={folders}
+          projects={projects}
           quickView={quickView}
           activeFolder={activeFolder}
           onSelectQuickView={handleSelectQuickView}

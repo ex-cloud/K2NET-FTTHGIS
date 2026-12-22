@@ -43,13 +43,19 @@ const SEGMENT_LABELS: Record<string, TranslationKey> = {
   "tasks/attachments": "workspace.fm_cat_tasks",
   exports: "workspace.fm_cat_exports",
   branding: "workspace.fm_cat_branding",
+  "users/avatars": "workspace.fm_cat_avatars",
 };
 
-function labelForPath(path: string, t: (k: TranslationKey) => string): string {
+function labelForPath(
+  path: string,
+  projectNameById: Map<string, string>,
+  t: (k: TranslationKey) => string
+): string {
   const mapped = SEGMENT_LABELS[path];
   if (mapped) return t(mapped);
   const parts = path.split("/");
-  return parts[parts.length - 1] || path;
+  const last = parts[parts.length - 1] || path;
+  return projectNameById.get(last.toLowerCase()) || last;
 }
 
 export function FileExplorerHeader({
@@ -113,16 +119,24 @@ export function FileExplorerHeader({
 }) {
   const { t } = useTranslation();
 
+  const projectNameById = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) {
+      if (p.id && p.name) map.set(p.id.toLowerCase(), p.name);
+    }
+    return map;
+  }, [projects]);
+
   const breadcrumbs = React.useMemo(() => {
     if (quickView !== "folder" || !activeFolder) return [];
     const parts = activeFolder.split("/").filter(Boolean);
     const items: Array<{ path: string; label: string }> = [];
     for (let i = 0; i < parts.length; i++) {
       const path = parts.slice(0, i + 1).join("/");
-      items.push({ path, label: labelForPath(path, t) });
+      items.push({ path, label: labelForPath(path, projectNameById, t) });
     }
     return items;
-  }, [activeFolder, quickView, t]);
+  }, [activeFolder, projectNameById, quickView, t]);
 
   const quickViewLabel =
     quickView === "recent"
@@ -313,7 +327,7 @@ export function FileExplorerHeader({
               className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent/70 px-2.5 py-1 text-xs transition-colors cursor-pointer"
             >
               <Folder className="size-3.5 text-muted-foreground shrink-0" />
-              <span className="font-medium text-foreground">{labelForPath(sub, t)}</span>
+              <span className="font-medium text-foreground">{labelForPath(sub, projectNameById, t)}</span>
               <span className="font-mono text-[10px] text-muted-foreground">
                 {folderCounts.get(sub) ?? 0}
               </span>
