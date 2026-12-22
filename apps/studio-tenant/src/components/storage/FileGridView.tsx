@@ -37,7 +37,7 @@ function GridFileThumb({ item }: { item: VaultFileItemResponse }) {
   }, [isImage, item.key]);
 
   if (url) {
-    return <img src={url} alt={item.displayName} className="w-full h-full object-cover" />;
+    return <img src={url} alt={item.displayName} className="w-full h-full object-contain p-1" />;
   }
 
   const lower = (item.fileName || "").toLowerCase();

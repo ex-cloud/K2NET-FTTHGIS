@@ -73,7 +73,7 @@ public class TenantPackageMarketplaceController {
      * Mengambil ikhtisar hak fitur aktif (Entitlements) dan booster kuota paket add-on tenant.
      */
     @GetMapping("/entitlements")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('billing.packages.view') or hasAuthority('billing.packages.view') or @tenantSecurity.hasEffectivePermission('billing.view') or hasAuthority('billing.view')")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('billing.packages.view') or hasAuthority('billing.packages.view') or @tenantSecurity.hasEffectivePermission('billing.view') or hasAuthority('billing.view') or @tenantSecurity.hasEffectivePermission('dashboard.view') or @tenantSecurity.hasEffectivePermission('projects.view')")
     public ResponseEntity<TenantEntitlementsResponseDto> getTenantEntitlements() {
         UUID orgId = resolveCurrentOrganizationId();
         if (orgId == null) {

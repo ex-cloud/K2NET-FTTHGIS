@@ -3,6 +3,7 @@ import { apiClient } from "../lib/api-client";
 import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { getCurrentOrgSlug } from "../lib/domain";
+import { usePermissions } from "./use-permissions";
 
 export interface LicenseEntitlements {
   maxProjects: number;
@@ -90,6 +91,8 @@ export interface ProrateEstimate {
 export function useTenantLicense() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { canAccess } = usePermissions();
+  const canViewBilling = canAccess("billing.view");
   const orgSlug = getCurrentOrgSlug() || "system";
   const slugParam = orgSlug && orgSlug !== "system" ? `?slug=${encodeURIComponent(orgSlug)}` : "";
 
@@ -114,6 +117,7 @@ export function useTenantLicense() {
 
   const billingInvoicesQuery = useQuery<BillingInvoiceItem[]>({
     queryKey: ["tenant-billing-invoices", orgSlug, slugParam],
+    enabled: canViewBilling,
     queryFn: async () => {
       try {
         const res = await apiClient<BillingInvoiceItem[]>(`/api/v1/tenant/license/invoices${slugParam}`);
@@ -176,6 +180,7 @@ export function useTenantLicense() {
 
   const billingContactsQuery = useQuery<BillingContacts>({
     queryKey: ["tenant-billing-contacts", orgSlug, slugParam],
+    enabled: canViewBilling,
     queryFn: async () => {
       try {
         const res = await apiClient<BillingContacts>(`/api/v1/tenant/license/contacts${slugParam}`);
