@@ -6,6 +6,7 @@ import {
   Clock,
   Folder,
   FolderOpen,
+  FolderTree,
   HardDrive,
   Link2,
   Trash2,
@@ -17,8 +18,9 @@ import {
   type ProjectOption,
   type StorageVaultSummaryResponse,
 } from "./file-manager-types";
+import { FolderContextMenu } from "./FileManagerContextMenus";
 
-export type VaultQuickView = "all" | "recent" | "in_use" | "orphans" | "folder";
+export type VaultQuickView = "all" | "folders" | "recent" | "in_use" | "orphans" | "folder";
 
 const CANONICAL_LABELS: Record<string, TranslationKey> = {
   "documents/legal": "workspace.fm_cat_legal",
@@ -71,16 +73,28 @@ export function VaultFolderSidebar({
   projects,
   quickView,
   activeFolder,
+  canUpload,
+  canDelete,
   onSelectQuickView,
   onSelectFolder,
+  onNewSubfolder,
+  onUploadHere,
+  onRenameFolder,
+  onDeleteFolder,
 }: {
   summary?: StorageVaultSummaryResponse;
   folders: string[];
   projects: ProjectOption[];
   quickView: VaultQuickView;
   activeFolder: string;
+  canUpload: boolean;
+  canDelete: boolean;
   onSelectQuickView: (view: Exclude<VaultQuickView, "folder">) => void;
   onSelectFolder: (folder: string) => void;
+  onNewSubfolder: (parentFolder: string) => void;
+  onUploadHere: (folder: string) => void;
+  onRenameFolder: (folder: string) => void;
+  onDeleteFolder: (folder: string) => void;
 }) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
@@ -160,28 +174,39 @@ export function VaultFolderSidebar({
             const isActive = quickView === "folder" && activeFolder === folder;
             const count = countsByPrefix.get(folder) ?? 0;
             return (
-              <button
+              <FolderContextMenu
                 key={folder}
-                type="button"
-                onClick={() => onSelectFolder(folder)}
-                className={`w-full flex items-center justify-between gap-2 pr-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${getFolderIndentClass(folder)} ${
-                  isActive
-                    ? "bg-accent text-foreground font-medium"
-                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                }`}
+                folder={folder}
+                canUpload={canUpload}
+                canDelete={canDelete}
+                onOpen={onSelectFolder}
+                onNewSubfolder={onNewSubfolder}
+                onUploadHere={onUploadHere}
+                onRename={onRenameFolder}
+                onDelete={onDeleteFolder}
               >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  {isActive ? (
-                    <FolderOpen className="size-3.5 text-primary shrink-0" />
-                  ) : (
-                    <Folder className="size-3.5 shrink-0 opacity-70" />
+                <button
+                  type="button"
+                  onClick={() => onSelectFolder(folder)}
+                  className={`w-full flex items-center justify-between gap-2 pr-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${getFolderIndentClass(folder)} ${
+                    isActive
+                      ? "bg-accent text-foreground font-medium"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    {isActive ? (
+                      <FolderOpen className="size-3.5 text-primary shrink-0" />
+                    ) : (
+                      <Folder className="size-3.5 shrink-0 opacity-70" />
+                    )}
+                    <span className="truncate">{getFolderDisplayName(folder, projectNameById, t)}</span>
+                  </span>
+                  {count > 0 && (
+                    <span className="font-mono text-[10px] text-muted-foreground shrink-0">{count}</span>
                   )}
-                  <span className="truncate">{getFolderDisplayName(folder, projectNameById, t)}</span>
-                </span>
-                {count > 0 && (
-                  <span className="font-mono text-[10px] text-muted-foreground shrink-0">{count}</span>
-                )}
-              </button>
+                </button>
+              </FolderContextMenu>
             );
           })}
       </div>
@@ -211,6 +236,24 @@ export function VaultFolderSidebar({
               <span className="truncate">{t("workspace.fm_cat_all")}</span>
             </span>
             <span className="font-mono text-[10px]">{summary?.totalFiles ?? 0}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectQuickView("folders")}
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition-colors ${
+              quickView === "folders"
+                ? "bg-accent text-foreground font-medium"
+                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+            }`}
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <FolderTree className="size-3.5 shrink-0" />
+              <span className="truncate">{t("workspace.fm_nav_all_folders")}</span>
+            </span>
+            <span className="font-mono text-[10px]">
+              {groupedFolders.docs.length + groupedFolders.media.length + groupedFolders.system.length}
+            </span>
           </button>
 
           <button

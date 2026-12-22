@@ -455,6 +455,98 @@ func main() {
 			})
 		})
 
+		// Rename a custom subfolder inside tenants/<slug>/ (copies objects & updates .keep)
+		api.POST("/folders/rename", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			var req struct {
+				Slug      string `json:"slug"`
+				OldFolder string `json:"old_folder"`
+				NewFolder string `json:"new_folder"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload: old_folder and new_folder are required"})
+				return
+			}
+			if slug == "" {
+				slug = strings.TrimSpace(req.Slug)
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			newFolder, migrations, err := storageService.RenameTenantFolder(c.Request.Context(), slug, req.OldFolder, req.NewFolder)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_FOLDER_RENAMED", "FILE_FOLDER", newFolder,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"old_folder": req.OldFolder, "new_folder": newFolder, "moved_files": len(migrations)},
+			)
+
+			c.JSON(http.StatusOK, gin.H{
+				"status":      "Success",
+				"old_folder":  req.OldFolder,
+				"new_folder":  newFolder,
+				"moved_files": len(migrations),
+				"migrations":  migrations,
+			})
+		})
+
+		// Delete a custom subfolder inside tenants/<slug>/
+		api.DELETE("/folders", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			folder := strings.TrimSpace(c.Query("folder"))
+			if slug == "" || folder == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug and folder query param are required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			deletedFiles, err := storageService.DeleteTenantFolder(c.Request.Context(), slug, folder)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_FOLDER_DELETED", "FILE_FOLDER", folder,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"folder": folder, "deleted_files": len(deletedFiles)},
+			)
+
+			c.JSON(http.StatusOK, gin.H{
+				"status":        "Success",
+				"folder":        folder,
+				"deleted_files": len(deletedFiles),
+				"deleted_keys":  deletedFiles,
+			})
+		})
+
 		// Move a single object between folders within the same tenant vault (Copy + Delete)
 		api.POST("/objects/move", func(c *gin.Context) {
 			slug := strings.TrimSpace(c.Query("slug"))

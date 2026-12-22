@@ -501,3 +501,174 @@ func (s *StorageService) MoveTenantObject(ctx context.Context, tenantSlug string
 	}
 	return destKey, cleanTargetFolder, nil
 }
+
+var protectedSystemFolders = map[string]bool{
+	"documents":            true,
+	"documents/legal":      true,
+	"documents/technical":  true,
+	"documents/compliance": true,
+	"documents/billing":    true,
+	"cad-annotations":      true,
+	"network/assets":       true,
+	"tasks/attachments":    true,
+	"exports":              true,
+	"branding":             true,
+	"users/avatars":        true,
+}
+
+// IsProtectedSystemFolder returns true if a relative vault folder is a canonical system root.
+func IsProtectedSystemFolder(rawFolder string) bool {
+	cleaned := strings.ToLower(strings.Trim(strings.TrimSpace(rawFolder), "/"))
+	return protectedSystemFolders[cleaned]
+}
+
+// FolderMigrationEntry maps an old S3 object key to its new key after folder rename.
+type FolderMigrationEntry struct {
+	OldKey string `json:"old_key"`
+	NewKey string `json:"new_key"`
+}
+
+// RenameTenantFolder renames a custom subfolder by copying all objects under oldFolder to newFolder and deleting old keys.
+func (s *StorageService) RenameTenantFolder(ctx context.Context, tenantSlug string, rawOldFolder string, rawNewFolder string) (string, []FolderMigrationEntry, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	if cleanSlug == "" {
+		return "", nil, errors.New("tenant slug cannot be empty")
+	}
+	oldFolder, err := ValidateTenantRelativeFolder(rawOldFolder)
+	if err != nil {
+		return "", nil, err
+	}
+	newFolder, err := ValidateTenantRelativeFolder(rawNewFolder)
+	if err != nil {
+		return "", nil, err
+	}
+	if IsProtectedSystemFolder(oldFolder) {
+		return "", nil, errors.New("protected system folder cannot be renamed")
+	}
+	if strings.EqualFold(oldFolder, newFolder) {
+		return newFolder, []FolderMigrationEntry{}, nil
+	}
+	if strings.HasPrefix(strings.ToLower(newFolder)+"/", strings.ToLower(oldFolder)+"/") {
+		return "", nil, errors.New("cannot move or rename a folder into itself")
+	}
+
+	if s.localStore {
+		return newFolder, []FolderMigrationEntry{}, nil
+	}
+
+	oldPrefix := fmt.Sprintf("tenants/%s/%s/", cleanSlug, oldFolder)
+	newPrefix := fmt.Sprintf("tenants/%s/%s/", cleanSlug, newFolder)
+
+	var keys []string
+	err = s.s3Client.ListObjectsPagesWithContext(ctx, &s3.ListObjectsInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Prefix: aws.String(oldPrefix),
+	}, func(page *s3.ListObjectsOutput, lastPage bool) bool {
+		for _, obj := range page.Contents {
+			if k := aws.StringValue(obj.Key); k != "" {
+				keys = append(keys, k)
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return "", nil, err
+	}
+
+	migrations := make([]FolderMigrationEntry, 0, len(keys))
+	toDelete := make([]*s3.ObjectIdentifier, 0, len(keys))
+	for _, oldKey := range keys {
+		suffix := strings.TrimPrefix(oldKey, oldPrefix)
+		destKey := newPrefix + suffix
+		copySource := url.PathEscape(fmt.Sprintf("%s/%s", TenantAssetsBucket, oldKey))
+		_, copyErr := s.s3Client.CopyObjectWithContext(ctx, &s3.CopyObjectInput{
+			Bucket:     aws.String(TenantAssetsBucket),
+			CopySource: aws.String(copySource),
+			Key:        aws.String(destKey),
+		})
+		if copyErr != nil {
+			logger.Error(ctx, "Failed copying object during folder rename", zap.String("old_key", oldKey), zap.String("dest_key", destKey), zap.Error(copyErr))
+			return "", nil, copyErr
+		}
+		if !strings.HasSuffix(oldKey, "/.keep") {
+			migrations = append(migrations, FolderMigrationEntry{OldKey: oldKey, NewKey: destKey})
+		}
+		toDelete = append(toDelete, &s3.ObjectIdentifier{Key: aws.String(oldKey)})
+	}
+
+	if _, err := s.CreateTenantFolder(ctx, cleanSlug, newFolder); err != nil {
+		return "", nil, err
+	}
+
+	for i := 0; i < len(toDelete); i += 1000 {
+		end := i + 1000
+		if end > len(toDelete) {
+			end = len(toDelete)
+		}
+		_, delErr := s.s3Client.DeleteObjectsWithContext(ctx, &s3.DeleteObjectsInput{
+			Bucket: aws.String(TenantAssetsBucket),
+			Delete: &s3.Delete{Objects: toDelete[i:end], Quiet: aws.Bool(true)},
+		})
+		if delErr != nil {
+			logger.Error(ctx, "Failed deleting old keys during folder rename", zap.Error(delErr))
+			return "", nil, delErr
+		}
+	}
+
+	return newFolder, migrations, nil
+}
+
+// DeleteTenantFolder removes a custom subfolder and all objects/markers inside it.
+func (s *StorageService) DeleteTenantFolder(ctx context.Context, tenantSlug string, rawFolder string) ([]string, error) {
+	cleanSlug := strings.ToLower(strings.TrimSpace(tenantSlug))
+	if cleanSlug == "" {
+		return nil, errors.New("tenant slug cannot be empty")
+	}
+	cleanFolder, err := ValidateTenantRelativeFolder(rawFolder)
+	if err != nil {
+		return nil, err
+	}
+	if IsProtectedSystemFolder(cleanFolder) {
+		return nil, errors.New("protected system folder cannot be deleted")
+	}
+	if s.localStore {
+		return []string{}, nil
+	}
+
+	prefix := fmt.Sprintf("tenants/%s/%s/", cleanSlug, cleanFolder)
+	var keys []*s3.ObjectIdentifier
+	var deletedFiles []string
+	err = s.s3Client.ListObjectsPagesWithContext(ctx, &s3.ListObjectsInput{
+		Bucket: aws.String(TenantAssetsBucket),
+		Prefix: aws.String(prefix),
+	}, func(page *s3.ListObjectsOutput, lastPage bool) bool {
+		for _, obj := range page.Contents {
+			if k := aws.StringValue(obj.Key); k != "" {
+				keys = append(keys, &s3.ObjectIdentifier{Key: aws.String(k)})
+				if !strings.HasSuffix(k, "/.keep") {
+					deletedFiles = append(deletedFiles, k)
+				}
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for i := 0; i < len(keys); i += 1000 {
+		end := i + 1000
+		if end > len(keys) {
+			end = len(keys)
+		}
+		_, delErr := s.s3Client.DeleteObjectsWithContext(ctx, &s3.DeleteObjectsInput{
+			Bucket: aws.String(TenantAssetsBucket),
+			Delete: &s3.Delete{Objects: keys[i:end], Quiet: aws.Bool(true)},
+		})
+		if delErr != nil {
+			logger.Error(ctx, "Failed deleting custom folder objects", zap.String("folder", cleanFolder), zap.Error(delErr))
+			return nil, delErr
+		}
+	}
+	return deletedFiles, nil
+}

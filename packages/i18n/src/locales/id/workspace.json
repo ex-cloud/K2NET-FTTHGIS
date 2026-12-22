@@ -431,6 +431,27 @@
   "kyc_card_mou_title": "Perjanjian Kerja Sama (MoU)",
   "kyc_card_bast_title": "Berita Acara Serah Terima (BAST)",
   "kyc_card_sla_title": "Jaminan SLA & Uptime",
-  "kyc_card_no_expiry": "Tanpa masa berlaku"
+  "kyc_card_no_expiry": "Tanpa masa berlaku",
+  "fm_nav_all_folders": "Semua Folder",
+  "fm_ctx_open_folder": "Buka Folder",
+  "fm_ctx_new_subfolder": "Buat Subfolder di Sini...",
+  "fm_ctx_upload_here": "Unggah File ke Sini...",
+  "fm_ctx_rename_folder": "Ubah Nama Folder",
+  "fm_ctx_delete_folder": "Hapus Folder",
+  "fm_ctx_system_protected": "Dilindungi Sistem",
+  "fm_ctx_inspect": "Lihat Detail Inspector",
+  "fm_ctx_copy_sha": "Salin Checksum SHA-256",
+  "fm_folder_rename_title": "Ubah Nama Folder Kustom",
+  "fm_folder_rename_desc": "Ubah nama {{folder}} dan migrasikan seluruh berkas di dalamnya secara aman. Folder yang berisi berkas aktif (In Use) otomatis dilindungi.",
+  "fm_folder_rename_label": "Nama Folder Baru",
+  "fm_folder_rename_btn": "Simpan Nama",
+  "fm_folder_delete_title": "Hapus Folder Kustom",
+  "fm_folder_delete_desc": "Hapus permanen folder kustom {{folder}} beserta berkas non-referensi di dalamnya?",
+  "fm_folder_delete_warn": "Folder yang masih menyimpan berkas aktif (In Use) otomatis dilindungi agar tautan DB tidak rusak.",
+  "fm_toast_folder_renamed": "Folder berhasil diubah menjadi {{folder}}.",
+  "fm_toast_folder_deleted": "Folder kustom {{folder}} berhasil dihapus.",
+  "fm_badge_system_folder": "Sistem",
+  "fm_badge_custom_folder": "Kustom",
+  "fm_all_folders_subtitle": "Jelajahi, kelola, ubah nama, atau klik kanan folder vault & subfolder kustom mana saja."
 }
 

@@ -657,6 +657,182 @@ public class TenantFileManagerService {
     }
 
     @AuditRequired(
+            action = "FILE_FOLDER_RENAMED",
+            resourceType = "TENANT_FOLDER",
+            scope = "ORGANIZATION",
+            category = "STORAGE_VAULT"
+    )
+    public RenameFolderResponse renameFolder(RenameFolderRequest req) {
+        Organization org = requireCurrentOrg();
+        String slug = requireTenantSlug(org);
+
+        if (req == null || !StringUtils.hasText(req.folder()) || !StringUtils.hasText(req.newName())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Folder path and new name are required.");
+        }
+        String oldFolder = resolveCanonicalFolder(req.folder());
+        if (isProtectedSystemFolder(oldFolder)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System vault root folders cannot be renamed.");
+        }
+
+        String sanitizedSeg = req.newName().trim()
+                .replaceAll("\\s+", "-")
+                .replaceAll("[^a-zA-Z0-9._-]+", "")
+                .replaceAll("^[._-]+|[._-]+$", "");
+        if (sanitizedSeg.isEmpty() || sanitizedSeg.length() > 64) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "New folder name must use alphanumeric characters (1–64 chars).");
+        }
+
+        int lastSlash = oldFolder.lastIndexOf('/');
+        String parentPath = lastSlash > 0 ? oldFolder.substring(0, lastSlash) : "documents";
+        String newFolder = resolveCanonicalFolder(parentPath + "/" + sanitizedSeg);
+
+        if (oldFolder.equalsIgnoreCase(newFolder)) {
+            return new RenameFolderResponse(oldFolder, newFolder, 0);
+        }
+
+        // Guard: block rename if any object inside this folder is actively referenced (In Use)
+        assertNoInUseObjectsUnderFolder(org, slug, oldFolder, "rename");
+
+        List<Map<String, String>> migrations = renameFolderInGateway(slug, oldFolder, newFolder);
+        for (Map<String, String> entry : migrations) {
+            String oldKey = entry.get("old_key");
+            String newKey = entry.get("new_key");
+            if (StringUtils.hasText(oldKey) && StringUtils.hasText(newKey)) {
+                String cleanOld = validateTenantObjectKey(slug, oldKey, false);
+                String cleanNew = validateTenantObjectKey(slug, newKey, false);
+                String updatedFolder = extractRelativeFolder(slug, cleanNew);
+                metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanOld)
+                        .ifPresent(meta -> {
+                            meta.setObjectKey(cleanNew);
+                            meta.setFolder(updatedFolder);
+                            metadataRepository.save(meta);
+                        });
+            }
+        }
+
+        AuditContext.setResource(oldFolder + " -> " + newFolder, newFolder);
+        return new RenameFolderResponse(oldFolder, newFolder, migrations.size());
+    }
+
+    @AuditRequired(
+            action = "FILE_FOLDER_DELETED",
+            resourceType = "TENANT_FOLDER",
+            scope = "ORGANIZATION",
+            category = "STORAGE_VAULT"
+    )
+    public DeleteFolderResponse deleteFolder(String rawFolder) {
+        Organization org = requireCurrentOrg();
+        String slug = requireTenantSlug(org);
+
+        if (!StringUtils.hasText(rawFolder)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Folder path is required.");
+        }
+        String cleanFolder = resolveCanonicalFolder(rawFolder);
+        if (isProtectedSystemFolder(cleanFolder)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System vault root folders cannot be deleted.");
+        }
+
+        // Guard: block deletion if any object inside this folder is actively referenced (In Use)
+        assertNoInUseObjectsUnderFolder(org, slug, cleanFolder, "delete");
+
+        List<String> deletedKeys = deleteFolderInGateway(slug, cleanFolder);
+        for (String dk : deletedKeys) {
+            if (StringUtils.hasText(dk)) {
+                String cleanKey = validateTenantObjectKey(slug, dk, false);
+                metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
+                        .ifPresent(metadataRepository::delete);
+            }
+        }
+
+        AuditContext.setResource(cleanFolder + " (" + deletedKeys.size() + " files)", cleanFolder);
+        return new DeleteFolderResponse(cleanFolder, deletedKeys.size());
+    }
+
+    private void assertNoInUseObjectsUnderFolder(Organization org, String slug, String folder, String action) {
+        Map<String, String> activeRefs = loadActiveDbReferences(org.getId());
+        if (activeRefs.isEmpty()) {
+            return;
+        }
+        String keyPrefix = "tenants/" + slug + "/" + folder + "/";
+        for (GatewayObjectRecord obj : fetchObjectsFromGateway(slug)) {
+            if (obj.key() != null && obj.key().startsWith(keyPrefix)) {
+                String ref = findReferenceForKey(obj.key(), activeRefs);
+                if (ref != null) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Cannot " + action + " folder because '" + obj.fileName() + "' inside it is actively referenced by " + ref + "."
+                    );
+                }
+            }
+        }
+    }
+
+    static boolean isProtectedSystemFolder(String folder) {
+        if (!StringUtils.hasText(folder)) return true;
+        String norm = folder.trim().replaceAll("^/+|/+$", "").toLowerCase(Locale.ROOT);
+        return "documents".equals(norm) || CANONICAL_FOLDERS.contains(norm);
+    }
+
+    List<Map<String, String>> renameFolderInGateway(String slug, String oldFolder, String newFolder) {
+        try {
+            HttpHeaders headers = buildGatewayHeaders(slug);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<Map> resp = restTemplate.postForEntity(
+                    gatewayBaseUrl() + "/api/v1/folders/rename",
+                    new HttpEntity<>(Map.of("slug", slug, "old_folder", oldFolder, "new_folder", newFolder), headers),
+                    Map.class
+            );
+            if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway rejected folder rename.");
+            }
+            Object raw = resp.getBody().get("migrations");
+            List<Map<String, String>> result = new ArrayList<>();
+            if (raw instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof Map<?, ?> m) {
+                        result.add(Map.of(
+                                "old_key", asString(m.get("old_key")),
+                                "new_key", asString(m.get("new_key"))
+                        ));
+                    }
+                }
+            }
+            return result;
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Rename folder failed at storage-gateway for '{}' -> '{}': {}", oldFolder, newFolder, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway folder rename failed.");
+        }
+    }
+
+    List<String> deleteFolderInGateway(String slug, String folder) {
+        try {
+            HttpHeaders headers = buildGatewayHeaders(slug);
+            URI uri = UriComponentsBuilder.fromUriString(gatewayBaseUrl() + "/api/v1/folders")
+                    .queryParam("slug", slug)
+                    .queryParam("folder", folder)
+                    .build()
+                    .encode()
+                    .toUri();
+            ResponseEntity<Map> resp = restTemplate.exchange(uri, HttpMethod.DELETE, new HttpEntity<>(headers), Map.class);
+            if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway rejected folder deletion.");
+            }
+            Object raw = resp.getBody().get("deleted_keys");
+            if (raw instanceof List<?> list) {
+                return list.stream().map(TenantFileManagerService::asString).filter(StringUtils::hasText).toList();
+            }
+            return List.of();
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Delete folder failed at storage-gateway for '{}': {}", folder, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Storage gateway folder deletion failed.");
+        }
+    }
+
+    @AuditRequired(
             action = "FILE_MOVED",
             resourceType = "TENANT_FILE",
             scope = "ORGANIZATION",

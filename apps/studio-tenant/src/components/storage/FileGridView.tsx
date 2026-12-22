@@ -10,6 +10,7 @@ import { Badge, Checkbox } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { formatBytes, type VaultFileItemResponse } from "./file-manager-types";
 import { fetchAuthenticatedFileBlob } from "./useTenantFileManager";
+import { FileContextMenu } from "./FileManagerContextMenus";
 
 function GridFileThumb({ item }: { item: VaultFileItemResponse }) {
   const [url, setUrl] = React.useState<string | null>(null);
@@ -59,18 +60,31 @@ export function FileGridView({
   items,
   selectedKeys,
   inspectedKey,
-  canSelect,
+  canUpload,
+  canDelete,
   onToggleSelect,
   onInspect,
+  onPreview,
+  onDownload,
+  onEdit,
+  onMove,
+  onDelete,
 }: {
   items: VaultFileItemResponse[];
   selectedKeys: Set<string>;
   inspectedKey: string | null;
-  canSelect: boolean;
+  canUpload: boolean;
+  canDelete: boolean;
   onToggleSelect: (key: string, checked: boolean) => void;
   onInspect: (item: VaultFileItemResponse) => void;
+  onPreview: (item: VaultFileItemResponse) => void;
+  onDownload: (item: VaultFileItemResponse) => void;
+  onEdit: (item: VaultFileItemResponse) => void;
+  onMove: (item: VaultFileItemResponse) => void;
+  onDelete: (item: VaultFileItemResponse) => void;
 }) {
   const { t } = useTranslation();
+  const canSelect = canUpload || canDelete;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 p-4">
@@ -78,15 +92,26 @@ export function FileGridView({
         const isInspected = inspectedKey === item.key;
         const isChecked = selectedKeys.has(item.key);
         return (
-          <div
+          <FileContextMenu
             key={item.key}
-            onClick={() => onInspect(item)}
-            className={`group rounded-lg border p-2.5 space-y-2.5 transition-colors cursor-pointer ${
-              isInspected
-                ? "border-primary bg-accent/50"
-                : "border-border bg-card hover:border-foreground/30"
-            }`}
+            item={item}
+            canUpload={canUpload}
+            canDelete={canDelete}
+            onInspect={onInspect}
+            onPreview={onPreview}
+            onDownload={onDownload}
+            onEdit={onEdit}
+            onMove={onMove}
+            onDelete={onDelete}
           >
+            <div
+              onClick={() => onInspect(item)}
+              className={`group rounded-lg border p-2.5 space-y-2.5 transition-colors cursor-pointer ${
+                isInspected
+                  ? "border-primary bg-accent/50"
+                  : "border-border bg-card hover:border-foreground/30"
+              }`}
+            >
             <div className="relative h-28 rounded-md border border-border/60 bg-background flex items-center justify-center overflow-hidden">
               <GridFileThumb item={item} />
               {canSelect && (
@@ -121,7 +146,8 @@ export function FileGridView({
                 <span className="shrink-0">{formatBytes(item.sizeBytes)}</span>
               </div>
             </div>
-          </div>
+            </div>
+          </FileContextMenu>
         );
       })}
     </div>

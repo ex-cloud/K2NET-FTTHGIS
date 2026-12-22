@@ -28,6 +28,7 @@ import {
   type VaultFileItemResponse,
 } from "./file-manager-types";
 import type { VaultQuickView } from "./VaultFolderSidebar";
+import { FolderContextMenu } from "./FileManagerContextMenus";
 
 export type FileTypeFilter = "all" | "pdf" | "image" | "gis" | "sheet" | "archive";
 export type ExplorerViewMode = "list" | "grid";
@@ -87,6 +88,10 @@ export function FileExplorerHeader({
   onClearSelection,
   onBulkMove,
   onBulkDelete,
+  onNewSubfolder,
+  onUploadHere,
+  onRenameFolder,
+  onDeleteFolder,
 }: {
   quickView: VaultQuickView;
   activeFolder: string;
@@ -116,6 +121,10 @@ export function FileExplorerHeader({
   onClearSelection: () => void;
   onBulkMove: () => void;
   onBulkDelete: () => void;
+  onNewSubfolder: (parentFolder: string) => void;
+  onUploadHere: (folder: string) => void;
+  onRenameFolder: (folder: string) => void;
+  onDeleteFolder: (folder: string) => void;
 }) {
   const { t } = useTranslation();
 
@@ -139,13 +148,15 @@ export function FileExplorerHeader({
   }, [activeFolder, projectNameById, quickView, t]);
 
   const quickViewLabel =
-    quickView === "recent"
-      ? t("workspace.fm_nav_recent")
-      : quickView === "in_use"
-        ? t("workspace.fm_nav_in_use")
-        : quickView === "orphans"
-          ? t("workspace.fm_nav_orphans")
-          : null;
+    quickView === "folders"
+      ? t("workspace.fm_nav_all_folders")
+      : quickView === "recent"
+        ? t("workspace.fm_nav_recent")
+        : quickView === "in_use"
+          ? t("workspace.fm_nav_in_use")
+          : quickView === "orphans"
+            ? t("workspace.fm_nav_orphans")
+            : null;
 
   const selectedBytes = React.useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.sizeBytes, 0),
@@ -316,22 +327,33 @@ export function FileExplorerHeader({
         </div>
       </div>
 
-      {/* Row 3: Compact Subfolder Strip */}
+      {/* Row 3: Compact Subfolder Strip (Right-click enabled!) */}
       {childFolders.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
           {childFolders.map((sub) => (
-            <button
+            <FolderContextMenu
               key={sub}
-              type="button"
-              onClick={() => onSelectFolder(sub)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent/70 px-2.5 py-1 text-xs transition-colors cursor-pointer"
+              folder={sub}
+              canUpload={canUpload}
+              canDelete={canDelete}
+              onOpen={onSelectFolder}
+              onNewSubfolder={onNewSubfolder}
+              onUploadHere={onUploadHere}
+              onRename={onRenameFolder}
+              onDelete={onDeleteFolder}
             >
-              <Folder className="size-3.5 text-muted-foreground shrink-0" />
-              <span className="font-medium text-foreground">{labelForPath(sub, projectNameById, t)}</span>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                {folderCounts.get(sub) ?? 0}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onSelectFolder(sub)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent/70 px-2.5 py-1 text-xs transition-colors cursor-pointer"
+              >
+                <Folder className="size-3.5 text-muted-foreground shrink-0" />
+                <span className="font-medium text-foreground">{labelForPath(sub, projectNameById, t)}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {folderCounts.get(sub) ?? 0}
+                </span>
+              </button>
+            </FolderContextMenu>
           ))}
         </div>
       )}

@@ -106,6 +106,22 @@ public final class TenantFileManagerDtos {
             String targetFolder
     ) {}
 
+    public record RenameFolderRequest(
+            String folder,
+            String newName
+    ) {}
+
+    public record RenameFolderResponse(
+            String oldFolder,
+            String newFolder,
+            int movedFiles
+    ) {}
+
+    public record DeleteFolderResponse(
+            String folder,
+            int deletedFiles
+    ) {}
+
     public record FileBinaryPayload(
             byte[] bytes,
             String contentType,

@@ -115,4 +115,25 @@ func TestValidateTenantRelativeFolder_AndMoveObjectGuards(t *testing.T) {
 	if _, _, err := svc.MoveTenantObject(context.Background(), "ops", "tenants/victim/documents/legal/pks.pdf", "documents/legal"); err == nil {
 		t.Fatal("expected cross-tenant move to fail")
 	}
+
+	// Protected system folders cannot be renamed or deleted
+	if !IsProtectedSystemFolder("documents/legal") {
+		t.Fatal("expected documents/legal to be protected")
+	}
+	if IsProtectedSystemFolder("documents/legal/pks-2026") {
+		t.Fatal("expected custom subfolder documents/legal/pks-2026 to NOT be protected")
+	}
+	if _, _, err := svc.RenameTenantFolder(context.Background(), "ops", "documents/legal", "documents/legal-2"); err == nil {
+		t.Fatal("expected error renaming protected system folder")
+	}
+	if _, err := svc.DeleteTenantFolder(context.Background(), "ops", "documents/legal"); err == nil {
+		t.Fatal("expected error deleting protected system folder")
+	}
+	newFolder, _, err := svc.RenameTenantFolder(context.Background(), "ops", "documents/legal/pks-2026", "documents/legal/pks-2026-final")
+	if err != nil || newFolder != "documents/legal/pks-2026-final" {
+		t.Fatalf("expected custom rename success, got folder=%q err=%v", newFolder, err)
+	}
+	if _, err := svc.DeleteTenantFolder(context.Background(), "ops", "documents/legal/pks-2026-final"); err != nil {
+		t.Fatalf("expected custom delete success, got err=%v", err)
+	}
 }

@@ -431,6 +431,27 @@
   "kyc_card_mou_title": "Partnership Agreement (MoU)",
   "kyc_card_bast_title": "Handover Certificate (BAST)",
   "kyc_card_sla_title": "SLA & Uptime Guarantee",
-  "kyc_card_no_expiry": "No expiry date"
+  "kyc_card_no_expiry": "No expiry date",
+  "fm_nav_all_folders": "All Folders",
+  "fm_ctx_open_folder": "Open Folder",
+  "fm_ctx_new_subfolder": "New Subfolder Here...",
+  "fm_ctx_upload_here": "Upload File Here...",
+  "fm_ctx_rename_folder": "Rename Folder",
+  "fm_ctx_delete_folder": "Delete Folder",
+  "fm_ctx_system_protected": "System Protected",
+  "fm_ctx_inspect": "Inspect Details",
+  "fm_ctx_copy_sha": "Copy SHA-256 Checksum",
+  "fm_folder_rename_title": "Rename Custom Folder",
+  "fm_folder_rename_desc": "Rename {{folder}} and safely migrate all files inside it. Folders containing active (In Use) files are automatically protected.",
+  "fm_folder_rename_label": "New Folder Name",
+  "fm_folder_rename_btn": "Rename Folder",
+  "fm_folder_delete_title": "Delete Custom Folder",
+  "fm_folder_delete_desc": "Permanently delete custom folder {{folder}} and any unreferenced files inside it?",
+  "fm_folder_delete_warn": "Folders containing active (In Use) files are automatically protected and cannot be deleted.",
+  "fm_toast_folder_renamed": "Folder renamed to {{folder}}.",
+  "fm_toast_folder_deleted": "Custom folder {{folder}} deleted.",
+  "fm_badge_system_folder": "System",
+  "fm_badge_custom_folder": "Custom",
+  "fm_all_folders_subtitle": "Browse, organize, rename, or right-click any vault folder or custom subfolder."
 }
 

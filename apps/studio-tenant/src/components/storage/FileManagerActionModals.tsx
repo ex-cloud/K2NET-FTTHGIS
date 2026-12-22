@@ -1,5 +1,5 @@
 import * as React from "react";
-import { FolderInput, FolderPlus, Loader2 } from "lucide-react";
+import { AlertTriangle, FolderInput, FolderPlus, Loader2, Pencil } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -188,6 +188,119 @@ export function MoveFileModal({
           >
             {isMoving && <Loader2 className="size-3.5 animate-spin" />}
             {t("workspace.fm_move_btn_confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RenameFolderModal({
+  folder,
+  isRenaming,
+  onClose,
+  onConfirm,
+}: {
+  folder: string | null;
+  isRenaming: boolean;
+  onClose: () => void;
+  onConfirm: (payload: { folder: string; newName: string }) => void;
+}) {
+  const { t } = useTranslation();
+  const [newName, setNewName] = React.useState("");
+
+  React.useEffect(() => {
+    if (folder) {
+      setNewName(folder.split("/").pop() || "");
+    }
+  }, [folder]);
+
+  return (
+    <Dialog open={Boolean(folder)} onOpenChange={(o) => !o && !isRenaming && onClose()}>
+      <DialogContent className="sm:max-w-md border-border bg-card">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+            <Pencil className="size-4 text-muted-foreground" />
+            {t("workspace.fm_folder_rename_title")}
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            {t("workspace.fm_folder_rename_desc", { folder: folder || "" })}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-1.5 py-1">
+          <Label className="text-xs">{t("workspace.fm_folder_rename_label")}</Label>
+          <Input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="h-8 text-xs font-mono"
+          />
+        </div>
+
+        <DialogFooter className="gap-2 pt-2">
+          <Button type="button" size="sm" variant="outline" disabled={isRenaming} onClick={onClose} className="h-7 px-2.5 text-xs font-medium">
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!folder || !newName.trim() || isRenaming}
+            onClick={() => folder && onConfirm({ folder, newName: newName.trim() })}
+            className="h-7 px-2.5 text-xs font-medium gap-1.5"
+          >
+            {isRenaming && <Loader2 className="size-3.5 animate-spin" />}
+            {t("workspace.fm_folder_rename_btn")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function DeleteFolderConfirmDialog({
+  folder,
+  isDeleting,
+  onClose,
+  onConfirm,
+}: {
+  folder: string | null;
+  isDeleting: boolean;
+  onClose: () => void;
+  onConfirm: (folder: string) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Dialog open={Boolean(folder)} onOpenChange={(o) => !o && !isDeleting && onClose()}>
+      <DialogContent className="sm:max-w-md border-border bg-card">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+            <AlertTriangle className="size-4 text-destructive" />
+            {t("workspace.fm_folder_delete_title")}
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            {t("workspace.fm_folder_delete_desc", { folder: folder || "" })}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="rounded-md border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+          {t("workspace.fm_folder_delete_warn")}
+        </div>
+
+        <DialogFooter className="gap-2 pt-2">
+          <Button type="button" size="sm" variant="outline" disabled={isDeleting} onClick={onClose} className="h-7 px-2.5 text-xs font-medium">
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            disabled={!folder || isDeleting}
+            onClick={() => folder && onConfirm(folder)}
+            className="h-7 px-2.5 text-xs font-medium gap-1.5"
+          >
+            {isDeleting && <Loader2 className="size-3.5 animate-spin" />}
+            {t("common.delete")}
           </Button>
         </DialogFooter>
       </DialogContent>

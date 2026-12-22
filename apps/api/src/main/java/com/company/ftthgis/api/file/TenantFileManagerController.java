@@ -144,6 +144,18 @@ public class TenantFileManagerController {
         return ResponseEntity.status(HttpStatus.CREATED).body(fileManagerService.createFolder(request));
     }
 
+    @PatchMapping("/folders/rename")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.upload')")
+    public ResponseEntity<RenameFolderResponse> renameFolder(@RequestBody RenameFolderRequest request) {
+        return ResponseEntity.ok(fileManagerService.renameFolder(request));
+    }
+
+    @DeleteMapping("/folders")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.delete')")
+    public ResponseEntity<DeleteFolderResponse> deleteFolder(@RequestParam("folder") String folder) {
+        return ResponseEntity.ok(fileManagerService.deleteFolder(folder));
+    }
+
     @PostMapping("/objects/move")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.upload')")
     public ResponseEntity<MoveFilesResponse> moveObjects(@RequestBody MoveFilesRequest request) {

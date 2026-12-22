@@ -46,6 +46,51 @@ export async function fetchAuthenticatedFileBlob(
   };
 }
 
+function useFolderMutations(invalidateAll: () => void) {
+  const { t } = useTranslation();
+
+  const createFolderMutation = useMutation({
+    mutationFn: (payload: { parentFolder: string; folderName: string }) =>
+      apiClient<{ folder: string; category: string }>("/api/v1/files/folders", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      toast.success(t("workspace.fm_toast_folder_created", { folder: res.folder }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const renameFolderMutation = useMutation({
+    mutationFn: (payload: { folder: string; newName: string }) =>
+      apiClient<{ oldFolder: string; newFolder: string; movedFiles: number }>("/api/v1/files/folders/rename", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      toast.success(t("workspace.fm_toast_folder_renamed", { folder: res.newFolder }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const deleteFolderMutation = useMutation({
+    mutationFn: (folder: string) =>
+      apiClient<{ folder: string; deletedFiles: number }>("/api/v1/files/folders", {
+        method: "DELETE",
+        params: { folder },
+      }),
+    onSuccess: (res) => {
+      toast.success(t("workspace.fm_toast_folder_deleted", { folder: res.folder }));
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  return { createFolderMutation, renameFolderMutation, deleteFolderMutation };
+}
+
 export function useTenantFileManager(filters: {
   folder?: string;
   category: string;
@@ -177,18 +222,8 @@ export function useTenantFileManager(filters: {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const createFolderMutation = useMutation({
-    mutationFn: (payload: { parentFolder: string; folderName: string }) =>
-      apiClient<{ folder: string; category: string }>("/api/v1/files/folders", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    onSuccess: (res) => {
-      toast.success(t("workspace.fm_toast_folder_created", { folder: res.folder }));
-      invalidateAll();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
+  const { createFolderMutation, renameFolderMutation, deleteFolderMutation } =
+    useFolderMutations(invalidateAll);
 
   const moveObjectsMutation = useMutation({
     mutationFn: (payload: { keys: string[]; targetFolder: string }) =>
@@ -240,6 +275,8 @@ export function useTenantFileManager(filters: {
     deleteSingleMutation,
     bulkDeleteMutation,
     createFolderMutation,
+    renameFolderMutation,
+    deleteFolderMutation,
     moveObjectsMutation,
     downloadFile,
   };
