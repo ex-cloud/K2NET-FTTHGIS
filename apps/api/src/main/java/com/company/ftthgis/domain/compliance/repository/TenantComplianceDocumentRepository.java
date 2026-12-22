@@ -13,7 +13,7 @@ import java.util.UUID;
 @Repository
 public interface TenantComplianceDocumentRepository extends JpaRepository<TenantComplianceDocument, UUID> {
 
-    List<TenantComplianceDocument> findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAsc(UUID organizationId);
+    List<TenantComplianceDocument> findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAscDocCodeAsc(UUID organizationId);
 
     Optional<TenantComplianceDocument> findByIdAndOrganizationIdAndDeletedAtIsNull(UUID id, UUID organizationId);
 

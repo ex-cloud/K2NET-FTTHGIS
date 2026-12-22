@@ -132,7 +132,7 @@ class TenantComplianceDocumentServiceTest {
         when(fileManagerService.uploadObjectForOrganization(eq(org), any(), eq("documents/compliance"), any(), any(), anyList(), eq(true)))
                 .thenReturn(uploaded);
         when(documentRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAsc(orgId))
+        when(documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAscDocCodeAsc(orgId))
                 .thenReturn(List.of(slot));
         when(versionRepository.findByDocumentIdOrderByVersionNumberDesc(docId)).thenReturn(List.of());
 
@@ -166,7 +166,7 @@ class TenantComplianceDocumentServiceTest {
         when(documentRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(docId, orgId))
                 .thenReturn(Optional.of(slot));
         when(documentRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAsc(orgId))
+        when(documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAscDocCodeAsc(orgId))
                 .thenReturn(List.of(slot));
         when(versionRepository.findByDocumentIdAndVersionNumber(docId, 1)).thenReturn(Optional.empty());
         when(versionRepository.findByDocumentIdOrderByVersionNumberDesc(docId)).thenReturn(List.of());
@@ -196,7 +196,8 @@ class TenantComplianceDocumentServiceTest {
 
         assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(req))).isEqualTo("UNVERIFIED");
         assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(pend))).isEqualTo("PENDING_REVIEW");
-        assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(ver, req))).isEqualTo("ACTION_REQUIRED");
+        assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(pend, req))).isEqualTo("PENDING_REVIEW");
+        assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(ver, req))).isEqualTo("UNVERIFIED");
         assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(ver, rev))).isEqualTo("ACTION_REQUIRED");
         assertThat(TenantComplianceDocumentService.computeKycStatus(List.of(ver))).isEqualTo("KYC_VERIFIED");
     }

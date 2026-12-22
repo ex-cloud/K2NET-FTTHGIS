@@ -137,7 +137,7 @@ public class TenantComplianceDocumentService {
 
     public void ensureStandardChecklistSeeded(Organization org) {
         List<TenantComplianceDocument> existing =
-                documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAsc(org.getId());
+                documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAscDocCodeAsc(org.getId());
         if (!existing.isEmpty()) {
             return;
         }
@@ -523,7 +523,7 @@ public class TenantComplianceDocumentService {
     private OrganizationComplianceSummaryDto loadAndComputeSummary(Organization org) {
         ensureStandardChecklistSeeded(org);
         List<TenantComplianceDocument> docs =
-                documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAsc(org.getId());
+                documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAscDocCodeAsc(org.getId());
 
         // Auto-transition expired verified documents cleanly
         LocalDate today = LocalDate.now();
@@ -602,7 +602,7 @@ public class TenantComplianceDocumentService {
 
     void recalculateAndPersistOrgKycStatus(Organization org) {
         List<TenantComplianceDocument> docs =
-                documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAsc(org.getId());
+                documentRepository.findByOrganizationIdAndDeletedAtIsNullOrderByIsMandatoryDescCreatedAtAscDocCodeAsc(org.getId());
         String nextStatus = computeKycStatus(docs);
         org.setKycStatus(nextStatus);
         if ("KYC_VERIFIED".equals(nextStatus)) {
@@ -622,22 +622,16 @@ public class TenantComplianceDocumentService {
         if (mandatory.isEmpty()) {
             return "KYC_VERIFIED";
         }
-        boolean allVerified = mandatory.stream().allMatch(d -> "VERIFIED".equalsIgnoreCase(d.getStatus()));
-        if (allVerified) {
+        if (mandatory.stream().allMatch(d -> "VERIFIED".equalsIgnoreCase(d.getStatus()))) {
             return "KYC_VERIFIED";
         }
-        boolean anyRevisionOrExpired = mandatory.stream()
-                .anyMatch(d -> "REVISION_REQUIRED".equalsIgnoreCase(d.getStatus()) || "EXPIRED".equalsIgnoreCase(d.getStatus()));
-        if (anyRevisionOrExpired) {
+        if (mandatory.stream().anyMatch(d ->
+                "REVISION_REQUIRED".equalsIgnoreCase(d.getStatus())
+                        || "EXPIRED".equalsIgnoreCase(d.getStatus()))) {
             return "ACTION_REQUIRED";
         }
-        boolean anyPending = mandatory.stream().anyMatch(d -> "PENDING_REVIEW".equalsIgnoreCase(d.getStatus()));
-        boolean anyRequired = mandatory.stream().anyMatch(d -> "REQUIRED".equalsIgnoreCase(d.getStatus()));
-        if (anyPending && !anyRequired) {
+        if (mandatory.stream().anyMatch(d -> "PENDING_REVIEW".equalsIgnoreCase(d.getStatus()))) {
             return "PENDING_REVIEW";
-        }
-        if (anyPending || mandatory.stream().anyMatch(d -> "VERIFIED".equalsIgnoreCase(d.getStatus()))) {
-            return "ACTION_REQUIRED";
         }
         return "UNVERIFIED";
     }

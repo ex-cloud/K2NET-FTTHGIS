@@ -58,20 +58,46 @@ function ComplianceKpiSection({
         value={t(kycStatusLabelKey(summary?.kycStatus))}
         description={t("workspace.kyc_kpi_mandatory_sub", { verified, total })}
         icon={<ShieldCheck className="size-4" />}
+        className="p-4"
+        sparkline={
+          <div className="pt-2 border-groove-t flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+            <span className="truncate">{t("workspace.kyc_kpi_mandatory")}</span>
+            <span className="font-semibold text-foreground tabular-nums">{pct}%</span>
+          </div>
+        }
       />
       <RichKpiCard
         title={t("workspace.kyc_kpi_pending")}
         value={String(pending)}
         description={t("workspace.kyc_kpi_pending_sub")}
         icon={<Clock className="size-4" />}
+        className="p-4"
+        sparkline={
+          <div className="pt-2 border-groove-t flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+            <span className="truncate">{t("workspace.kyc_doc_status_verified")}</span>
+            <span className="font-semibold text-foreground tabular-nums">
+              {verified}/{total}
+            </span>
+          </div>
+        }
       />
       <RichKpiCard
         title={t("workspace.kyc_kpi_action")}
         value={String(revision + expired)}
         description={t("workspace.kyc_kpi_action_sub", { revision, expired })}
         icon={<AlertTriangle className="size-4" />}
+        className="p-4"
+        sparkline={
+          <div className="pt-2 border-groove-t flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+            <span className="truncate">{t("workspace.kyc_doc_status_required")}</span>
+            <span className="font-semibold text-foreground tabular-nums">
+              {Math.max(0, total - verified - pending - (revision + expired))}
+            </span>
+          </div>
+        }
       />
       <DonutProgressCard
+        glowingEffect
         title={t("workspace.kyc_kpi_mandatory")}
         centerValue={`${pct}%`}
         centerLabel={`${verified}/${total}`}

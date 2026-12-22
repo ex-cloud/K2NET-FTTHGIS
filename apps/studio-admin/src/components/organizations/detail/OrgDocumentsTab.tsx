@@ -59,25 +59,27 @@ function ContractSummaryCard({
   const { t } = useTranslation();
   const isVerified = doc?.status === "VERIFIED";
   return (
-    <Card className="p-4 space-y-2.5 bg-card border-border">
-      <div className="flex items-center justify-between gap-2">
-        <div className="size-8 rounded-md bg-muted border border-border flex items-center justify-center text-foreground">
-          {isVerified ? <CheckCircle2 className="size-4 text-primary" /> : <FileCheck className="size-4 text-muted-foreground" />}
+    <Card className="p-4 justify-between gap-2.5 bg-card border-border h-full">
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 pb-2 border-groove-b">
+          <div className="size-7 rounded-md bg-muted border border-border flex items-center justify-center text-foreground">
+            {isVerified ? <CheckCircle2 className="size-3.5 text-primary" /> : <FileCheck className="size-3.5 text-muted-foreground" />}
+          </div>
+          <Badge
+            variant={isVerified ? "outline" : "secondary"}
+            className={`text-[10px] font-mono ${isVerified ? "border-primary/40 text-primary" : ""}`}
+          >
+            {doc?.status || "REQUIRED"}
+          </Badge>
         </div>
-        <Badge
-          variant={isVerified ? "outline" : "secondary"}
-          className={`text-[10px] font-mono ${isVerified ? "border-primary/40 text-primary" : ""}`}
-        >
-          {doc?.status || "REQUIRED"}
-        </Badge>
-      </div>
-      <div>
-        <div className="text-xs font-semibold text-foreground truncate">{title}</div>
-        <div className="text-[11px] font-mono text-muted-foreground truncate mt-0.5">
-          {doc?.fileName || t("workspace.kyc_no_file_yet")}
+        <div>
+          <div className="text-xs font-semibold text-foreground truncate">{title}</div>
+          <div className="text-[11px] font-mono text-muted-foreground truncate mt-0.5">
+            {doc?.fileName || t("workspace.kyc_no_file_yet")}
+          </div>
         </div>
       </div>
-      <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[11px]">
+      <div className="pt-2 border-groove-t flex items-center justify-between text-[11px]">
         <span className="font-mono text-muted-foreground">
           {doc?.expiryDate ? `Exp: ${doc.expiryDate}` : t("workspace.kyc_card_no_expiry")}
         </span>
@@ -252,7 +254,7 @@ export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
         <ContractSummaryCard title={t("workspace.kyc_card_bast_title")} doc={bastDoc} onPreview={setPreviewTarget} />
         <ContractSummaryCard title={t("workspace.kyc_card_sla_title")} doc={slaDoc} onPreview={setPreviewTarget} />
         <DonutProgressCard
-          glowingEffect={false}
+          glowingEffect
           title={t("workspace.kyc_kpi_mandatory")}
           centerValue={`${donut.pct}%`}
           centerLabel={`${donut.verified}/${donut.total}`}
