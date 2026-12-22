@@ -96,7 +96,6 @@ jobs:
             shared:
               - 'services/shared/**'
               - 'services/go.work'
-              - '.github/workflows/deploy-production.yml'
               - 'docker-compose.gateways.yml'
             map-gateway:
               - 'services/map-gateway/**'
@@ -278,6 +277,22 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      - name: Configure Google Maven Central Mirror (Anti-429)
+        run: |
+          mkdir -p ~/.m2
+          cat <<'EOF' > ~/.m2/settings.xml
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>GCS Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
       - name: Run CI Security Gate & Unit Tests
         working-directory: apps/api
         run: |
@@ -292,7 +307,7 @@ jobs:
             return 1
           }
           mvn_retry test -Dtest=ComprehensiveControllerSecurityCoverageTest -B
-          mvn_retry clean test -B -Dspring.profiles.active=test
+          mvn_retry test -B -Dspring.profiles.active=test
 
   validate-gateways:
     name: ✅ Validate Go Gateways & Python AI

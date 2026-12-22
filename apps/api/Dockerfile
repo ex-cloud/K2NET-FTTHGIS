@@ -1,6 +1,8 @@
 # ─── Stage 1: Builder (Compile & Package Fat JAR) ──────────────────────────────
 FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /app
+RUN mkdir -p /root/.m2 && \
+    printf '<settings><mirrors><mirror><id>google-maven-central</id><name>GCS Maven Central mirror</name><url>https://maven-central.storage-download.googleapis.com/maven2</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>\n' > /root/.m2/settings.xml
 COPY pom.xml ./
 RUN mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000 || \
     (sleep 5 && mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000) || \
