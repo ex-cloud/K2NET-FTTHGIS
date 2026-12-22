@@ -101,6 +101,7 @@ public class TenantFileManagerService {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final TenantFileTrashService trashService;
 
     @Value("${app.gateway.storage-url:http://ftth-storage-gateway:5004}")
     private String storageGatewayUrl;
@@ -141,7 +142,11 @@ public class TenantFileManagerService {
 
         int maxGb = projectQuotaService.getEffectiveMaxStorageGb(org);
         long maxBytes = (long) maxGb * 1024L * 1024L * 1024L;
-        double usedPct = maxBytes > 0 ? Math.min(100.0, ((double) totalBytes / (double) maxBytes) * 100.0) : 0.0;
+        TenantFileTrashService.TrashUsageSummary trashUsage = trashService != null
+                ? trashService.getTrashUsageSummary(org.getId())
+                : new TenantFileTrashService.TrashUsageSummary(0, 0L);
+        long combinedTotalBytes = totalBytes + trashUsage.totalBytes();
+        double usedPct = maxBytes > 0 ? Math.min(100.0, ((double) combinedTotalBytes / (double) maxBytes) * 100.0) : 0.0;
         int boosterGb = projectQuotaService.getActivePackageDelta(org.getId(), "deltaStorageGb");
 
         List<FolderUsageBreakdown> breakdown = byFolder.values().stream()
@@ -152,8 +157,8 @@ public class TenantFileManagerService {
         return new StorageVaultSummaryResponse(
                 slug,
                 TENANT_ASSETS_BUCKET,
-                totalBytes,
-                (double) totalBytes / (1024.0 * 1024.0),
+                combinedTotalBytes,
+                (double) combinedTotalBytes / (1024.0 * 1024.0),
                 maxGb,
                 maxBytes,
                 boosterGb,
@@ -162,6 +167,8 @@ public class TenantFileManagerService {
                 inUseCount,
                 orphanCount,
                 orphanBytes,
+                trashUsage.count(),
+                trashUsage.totalBytes(),
                 breakdown
         );
     }
@@ -548,6 +555,12 @@ public class TenantFileManagerService {
 
         Map<String, String> activeRefs = loadActiveDbReferences(org.getId());
         String refLabel = findReferenceForKey(cleanKey, activeRefs);
+        if (refLabel != null && refLabel.startsWith("B2B Compliance")) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "File is locked by " + refLabel + " for B2B legal non-repudiation and cannot be deleted from File Manager."
+            );
+        }
         if (refLabel != null && !force) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -555,9 +568,23 @@ public class TenantFileManagerService {
             );
         }
 
-        deleteSingleFromGateway(slug, cleanKey);
-        metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
-                .ifPresent(metadataRepository::delete);
+        if (trashService != null) {
+            Optional<TenantFileMetadata> metaOpt = metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey);
+            trashService.quarantineObjectToTrash(
+                    org,
+                    slug,
+                    cleanKey,
+                    metaOpt,
+                    null,
+                    null,
+                    "FILE",
+                    force ? "Forced move to Recycle Bin" : "Deleted from File Manager"
+            );
+        } else {
+            deleteSingleFromGateway(slug, cleanKey);
+            metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
+                    .ifPresent(metadataRepository::delete);
+        }
 
         AuditContext.setResource(extractFileName(cleanKey), cleanKey);
     }
@@ -594,7 +621,7 @@ public class TenantFileManagerService {
 
         for (String key : validated) {
             String ref = findReferenceForKey(key, activeRefs);
-            if (ref != null && !req.force()) {
+            if (ref != null && (ref.startsWith("B2B Compliance") || !req.force())) {
                 skippedInUse.add(key);
             } else {
                 deletable.add(key);
@@ -602,10 +629,30 @@ public class TenantFileManagerService {
         }
 
         if (!deletable.isEmpty()) {
-            batchDeleteFromGateway(slug, deletable);
-            List<TenantFileMetadata> metas = metadataRepository.findByOrganizationIdAndObjectKeyIn(org.getId(), deletable);
-            if (!metas.isEmpty()) {
-                metadataRepository.deleteAll(metas);
+            if (trashService != null) {
+                UUID batchId = deletable.size() > 1 ? UUID.randomUUID() : null;
+                Map<String, TenantFileMetadata> metaByKey = new HashMap<>();
+                for (TenantFileMetadata m : metadataRepository.findByOrganizationIdAndObjectKeyIn(org.getId(), deletable)) {
+                    metaByKey.put(m.getObjectKey(), m);
+                }
+                for (String key : deletable) {
+                    trashService.quarantineObjectToTrash(
+                            org,
+                            slug,
+                            key,
+                            Optional.ofNullable(metaByKey.get(key)),
+                            batchId,
+                            null,
+                            "FILE",
+                            "Bulk deleted from File Manager"
+                    );
+                }
+            } else {
+                batchDeleteFromGateway(slug, deletable);
+                List<TenantFileMetadata> metas = metadataRepository.findByOrganizationIdAndObjectKeyIn(org.getId(), deletable);
+                if (!metas.isEmpty()) {
+                    metadataRepository.deleteAll(metas);
+                }
             }
         }
 
@@ -735,17 +782,50 @@ public class TenantFileManagerService {
         // Guard: block deletion if any object inside this folder is actively referenced (In Use)
         assertNoInUseObjectsUnderFolder(org, slug, cleanFolder, "delete");
 
-        List<String> deletedKeys = deleteFolderInGateway(slug, cleanFolder);
-        for (String dk : deletedKeys) {
-            if (StringUtils.hasText(dk)) {
-                String cleanKey = validateTenantObjectKey(slug, dk, false);
-                metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
-                        .ifPresent(metadataRepository::delete);
+        int trashedCount = 0;
+        if (trashService != null) {
+            String folderPrefix = "tenants/" + slug + "/" + cleanFolder + "/";
+            List<GatewayObjectRecord> folderObjects = fetchObjectsFromGateway(slug).stream()
+                    .filter(obj -> obj.key() != null && obj.key().startsWith(folderPrefix))
+                    .toList();
+            if (!folderObjects.isEmpty()) {
+                UUID batchId = UUID.randomUUID();
+                List<String> keys = folderObjects.stream().map(GatewayObjectRecord::key).toList();
+                Map<String, TenantFileMetadata> metaByKey = new HashMap<>();
+                for (TenantFileMetadata m : metadataRepository.findByOrganizationIdAndObjectKeyIn(org.getId(), keys)) {
+                    metaByKey.put(m.getObjectKey(), m);
+                }
+                for (GatewayObjectRecord obj : folderObjects) {
+                    String ck = validateTenantObjectKey(slug, obj.key(), false);
+                    trashService.quarantineObjectToTrash(
+                            org,
+                            slug,
+                            ck,
+                            Optional.ofNullable(metaByKey.get(ck)),
+                            batchId,
+                            cleanFolder,
+                            "FOLDER_ITEM",
+                            "Folder deleted: " + cleanFolder
+                    );
+                    trashedCount++;
+                }
             }
+            // Remove remaining empty folder & .keep markers
+            deleteFolderInGateway(slug, cleanFolder);
+        } else {
+            List<String> deletedKeys = deleteFolderInGateway(slug, cleanFolder);
+            for (String dk : deletedKeys) {
+                if (StringUtils.hasText(dk)) {
+                    String cleanKey = validateTenantObjectKey(slug, dk, false);
+                    metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), cleanKey)
+                            .ifPresent(metadataRepository::delete);
+                }
+            }
+            trashedCount = deletedKeys.size();
         }
 
-        AuditContext.setResource(cleanFolder + " (" + deletedKeys.size() + " files)", cleanFolder);
-        return new DeleteFolderResponse(cleanFolder, deletedKeys.size());
+        AuditContext.setResource(cleanFolder + " (" + trashedCount + " files)", cleanFolder);
+        return new DeleteFolderResponse(cleanFolder, trashedCount);
     }
 
     private void assertNoInUseObjectsUnderFolder(Organization org, String slug, String folder, String action) {
@@ -922,6 +1002,9 @@ public class TenantFileManagerService {
         String expectedPrefix = "tenants/" + cleanSlug + "/";
         if (!normalized.startsWith(expectedPrefix)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cross-tenant storage access prohibited.");
+        }
+        if (normalized.startsWith(expectedPrefix + ".trash/") || normalized.equals(expectedPrefix + ".trash")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Quarantined Recycle Bin objects must be accessed via Recycle Bin API.");
         }
         if (!allowKeep && (normalized.endsWith("/.keep") || normalized.equals(expectedPrefix + ".keep"))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Protected folder marker (.keep) cannot be modified or deleted.");

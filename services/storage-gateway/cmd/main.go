@@ -602,6 +602,157 @@ func main() {
 			})
 		})
 
+		// Quarantine a tenant vault object into tenants/<slug>/.trash/<trashId>/<fileName> with real SHA-256
+		api.POST("/trash/move", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			var req struct {
+				Slug      string `json:"slug"`
+				SourceKey string `json:"source_key"`
+				TrashID   string `json:"trash_id"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload: source_key and trash_id are required"})
+				return
+			}
+			if slug == "" {
+				slug = strings.TrimSpace(req.Slug)
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			res, err := storageService.MoveTenantObjectToTrash(c.Request.Context(), slug, req.SourceKey, req.TrashID)
+			if err != nil {
+				status := http.StatusBadRequest
+				if strings.Contains(strings.ToLower(err.Error()), "access denied") {
+					status = http.StatusForbidden
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_MOVED_TO_TRASH", "FILE", res.OriginalKey,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"trash_key": res.TrashKey, "sha256": res.Sha256Checksum, "size_bytes": res.SizeBytes},
+			)
+			c.JSON(http.StatusOK, res)
+		})
+
+		// Restore a quarantined object from .trash/ back to active vault with SHA-256 verification
+		api.POST("/trash/restore", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			var req struct {
+				Slug              string `json:"slug"`
+				TrashKey          string `json:"trash_key"`
+				TargetFolder      string `json:"target_folder"`
+				PreferredFileName string `json:"preferred_file_name"`
+				ExpectedSha256    string `json:"expected_sha256"`
+			}
+			if err := c.ShouldBindJSON(&req); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON payload: trash_key and target_folder are required"})
+				return
+			}
+			if slug == "" {
+				slug = strings.TrimSpace(req.Slug)
+			}
+			if slug == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug or X-Tenant-ID header is required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			res, err := storageService.RestoreTenantObjectFromTrash(
+				c.Request.Context(),
+				slug,
+				req.TrashKey,
+				req.TargetFolder,
+				req.PreferredFileName,
+				req.ExpectedSha256,
+			)
+			if err != nil {
+				status := http.StatusBadRequest
+				lower := strings.ToLower(err.Error())
+				if strings.Contains(lower, "access denied") {
+					status = http.StatusForbidden
+				} else if strings.Contains(lower, "integrity mismatch") {
+					status = http.StatusConflict
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_RESTORED", "FILE", res.RestoredKey,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"trash_key": res.TrashKey, "sha256": res.Sha256Checksum, "renamed": res.Renamed},
+			)
+			c.JSON(http.StatusOK, res)
+		})
+
+		// Permanently purge a single quarantined object from tenants/<slug>/.trash/
+		api.DELETE("/trash/purge", func(c *gin.Context) {
+			slug := strings.TrimSpace(c.Query("slug"))
+			if slug == "" {
+				slug = strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+			}
+			rawTrashKey := strings.TrimSpace(c.Query("key"))
+			if slug == "" || rawTrashKey == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "tenant slug and key query params are required"})
+				return
+			}
+			if isReservedSlug(slug) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: reserved tenant identifier not permitted"})
+				return
+			}
+			if !middleware.EnforceTenantAccess(c, slug) {
+				return
+			}
+
+			purgedKey, err := storageService.PurgeTenantTrashObject(c.Request.Context(), slug, rawTrashKey)
+			if err != nil {
+				status := http.StatusBadRequest
+				if strings.Contains(strings.ToLower(err.Error()), "access denied") {
+					status = http.StatusForbidden
+				}
+				c.JSON(status, gin.H{"error": err.Error()})
+				return
+			}
+
+			audit.LogSuccess(c.Request.Context(),
+				slug, c.GetHeader("X-Actor-ID"),
+				"FILE_PURGED_PERMANENTLY", "FILE", purgedKey,
+				auditclient.GroupOperations, "storage-gateway",
+				map[string]any{"bucket": service.TenantAssetsBucket, "trash_key": purgedKey},
+			)
+			c.JSON(http.StatusOK, gin.H{
+				"status":     "Success",
+				"purged_key": purgedKey,
+			})
+		})
+
 		api.GET("/presigned-url", func(c *gin.Context) {
 			bucket := c.Query("bucket")
 			rawKey := c.Query("key")

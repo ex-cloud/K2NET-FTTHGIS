@@ -8,6 +8,7 @@ import {
   List,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -85,6 +86,8 @@ export function FileExplorerHeader({
   onOpenNewFolder,
   onCleanOrphans,
   onOpenUpload,
+  onOpenRetentionPolicy,
+  onEmptyTrash,
   onClearSelection,
   onBulkMove,
   onBulkDelete,
@@ -118,6 +121,8 @@ export function FileExplorerHeader({
   onOpenNewFolder: () => void;
   onCleanOrphans: () => void;
   onOpenUpload: () => void;
+  onOpenRetentionPolicy?: () => void;
+  onEmptyTrash?: () => void;
   onClearSelection: () => void;
   onBulkMove: () => void;
   onBulkDelete: () => void;
@@ -156,7 +161,9 @@ export function FileExplorerHeader({
           ? t("workspace.fm_nav_in_use")
           : quickView === "orphans"
             ? t("workspace.fm_nav_orphans")
-            : null;
+            : quickView === "trash"
+              ? t("workspace.fm_nav_trash")
+              : null;
 
   const selectedBytes = React.useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.sizeBytes, 0),
@@ -208,40 +215,71 @@ export function FileExplorerHeader({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          {canUpload && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onOpenNewFolder}
-              className="h-7 px-2.5 text-xs font-medium gap-1.5"
-            >
-              <FolderPlus className="size-3.5" />
-              {t("workspace.fm_btn_new_folder")}
-            </Button>
-          )}
-          {canDelete && orphanCount > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onCleanOrphans}
-              className="h-7 px-2.5 text-xs font-medium gap-1.5"
-            >
-              <Trash2 className="size-3.5" />
-              {t("workspace.fm_btn_clean_orphans")}
-            </Button>
-          )}
-          {canUpload && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onOpenUpload}
-              className="h-7 px-2.5 text-xs font-medium gap-1.5"
-            >
-              <Upload className="size-3.5" />
-              {t("workspace.fm_btn_upload")}
-            </Button>
+          {quickView === "trash" ? (
+            <>
+              {canDelete && onOpenRetentionPolicy && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onOpenRetentionPolicy}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  {t("workspace.fm_trash_btn_retention")}
+                </Button>
+              )}
+              {canDelete && visibleCount > 0 && onEmptyTrash && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={onEmptyTrash}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5"
+                >
+                  <Trash2 className="size-3.5" />
+                  {t("workspace.fm_trash_btn_empty")}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              {canUpload && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onOpenNewFolder}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5"
+                >
+                  <FolderPlus className="size-3.5" />
+                  {t("workspace.fm_btn_new_folder")}
+                </Button>
+              )}
+              {canDelete && orphanCount > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onCleanOrphans}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5"
+                >
+                  <Trash2 className="size-3.5" />
+                  {t("workspace.fm_btn_clean_orphans")}
+                </Button>
+              )}
+              {canUpload && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onOpenUpload}
+                  className="h-7 px-2.5 text-xs font-medium gap-1.5"
+                >
+                  <Upload className="size-3.5" />
+                  {t("workspace.fm_btn_upload")}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>

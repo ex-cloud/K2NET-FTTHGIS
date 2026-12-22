@@ -75,7 +75,8 @@ class TenantFileManagerServiceTest {
                 fileStorageService,
                 restTemplate,
                 objectMapper,
-                jdbcTemplate
+                jdbcTemplate,
+                null
         ) {
             @Override
             List<GatewayObjectRecord> fetchObjectsFromGateway(String slug) {

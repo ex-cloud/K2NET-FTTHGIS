@@ -105,6 +105,7 @@ export function useTenantFileManager(filters: {
     void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-summary"] });
     void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-objects"] });
     void queryClient.invalidateQueries({ queryKey: ["tenant-file-manager-folders"] });
+    void queryClient.invalidateQueries({ queryKey: ["tenant-file-trash"] });
     void queryClient.invalidateQueries({ queryKey: ["tenant-subscription"] });
   };
 

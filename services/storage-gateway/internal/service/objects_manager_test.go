@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateTenantObjectKey_EnforcesIsolationAndTraversalGuards(t *testing.T) {
@@ -135,5 +136,53 @@ func TestValidateTenantRelativeFolder_AndMoveObjectGuards(t *testing.T) {
 	}
 	if _, err := svc.DeleteTenantFolder(context.Background(), "ops", "documents/legal/pks-2026-final"); err != nil {
 		t.Fatalf("expected custom delete success, got err=%v", err)
+	}
+}
+
+func TestTrashQuarantineIsolation_AndCollisionSafeRename(t *testing.T) {
+	// Active object validator must reject .trash/ keys
+	if _, err := ValidateTenantObjectKey("ops", "tenants/ops/.trash/12345678/secret.pdf", false); err == nil {
+		t.Fatal("expected ValidateTenantObjectKey to reject quarantined .trash key")
+	}
+
+	// Trash validator accepts only tenants/<slug>/.trash/<id>/<filename>
+	validTrash, err := ValidateTenantTrashKey("ops", "tenants/ops/.trash/12345678/contract.pdf")
+	if err != nil || validTrash != "tenants/ops/.trash/12345678/contract.pdf" {
+		t.Fatalf("expected valid trash key, got %q err=%v", validTrash, err)
+	}
+	for _, bad := range []string{
+		"tenants/ops/documents/legal/contract.pdf",
+		"tenants/other/.trash/12345678/contract.pdf",
+		"tenants/ops/.trash/../../etc/passwd",
+		"tenants/ops/.trash/only-one-segment",
+	} {
+		if got, err := ValidateTenantTrashKey("ops", bad); err == nil {
+			t.Fatalf("expected trash key %q to be rejected, got %q", bad, got)
+		}
+	}
+
+	svc := &StorageService{localStore: true}
+	moved, err := svc.MoveTenantObjectToTrash(context.Background(), "ops", "tenants/ops/documents/legal/pks.pdf", "abcd1234efgh5678")
+	if err != nil {
+		t.Fatalf("expected move to trash success, got %v", err)
+	}
+	if moved.TrashKey != "tenants/ops/.trash/abcd1234efgh5678/pks.pdf" {
+		t.Fatalf("unexpected trash key: %q", moved.TrashKey)
+	}
+
+	restored, err := svc.RestoreTenantObjectFromTrash(context.Background(), "ops", moved.TrashKey, "documents/legal", "pks.pdf", "")
+	if err != nil || restored.RestoredKey != "tenants/ops/documents/legal/pks.pdf" {
+		t.Fatalf("expected restore success, got %+v err=%v", restored, err)
+	}
+
+	purged, err := svc.PurgeTenantTrashObject(context.Background(), "ops", moved.TrashKey)
+	if err != nil || purged != moved.TrashKey {
+		t.Fatalf("expected purge success, got %q err=%v", purged, err)
+	}
+
+	fixedTime := time.Date(2026, 12, 22, 9, 30, 15, 0, time.UTC)
+	renamed := BuildCollisionSafeFilename("MoU-2026.pdf", fixedTime)
+	if renamed != "MoU-2026 (restored-20261222-093015).pdf" {
+		t.Fatalf("unexpected collision-safe filename: %q", renamed)
 	}
 }

@@ -92,6 +92,9 @@ func ValidateTenantObjectKey(tenantSlug string, rawKey string, allowKeepMarker b
 	if !strings.HasPrefix(cleaned, expectedPrefix) {
 		return "", fmt.Errorf("access denied: key outside tenant vault prefix (%s)", expectedPrefix)
 	}
+	if strings.HasPrefix(cleaned, expectedPrefix+TrashPrefixSegment+"/") || cleaned == expectedPrefix+TrashPrefixSegment {
+		return "", errors.New("access denied: quarantined .trash objects must be managed through recycle bin API")
+	}
 	if !allowKeepMarker && (strings.HasSuffix(cleaned, "/.keep") || cleaned == expectedPrefix+".keep") {
 		return "", errors.New("cannot delete protected vault folder marker (.keep)")
 	}
@@ -207,6 +210,9 @@ func (s *StorageService) ListTenantObjects(ctx context.Context, tenantSlug strin
 		for _, obj := range page.Contents {
 			key := aws.StringValue(obj.Key)
 			if key == "" || strings.HasSuffix(key, "/.keep") || strings.HasSuffix(key, "/") {
+				continue
+			}
+			if strings.HasPrefix(key, fmt.Sprintf("tenants/%s/%s/", cleanSlug, TrashPrefixSegment)) {
 				continue
 			}
 			folder, fileName := extractTenantRelativeParts(cleanSlug, key)
@@ -403,6 +409,9 @@ func (s *StorageService) ListTenantFolders(ctx context.Context, tenantSlug strin
 			for _, obj := range page.Contents {
 				key := aws.StringValue(obj.Key)
 				if key == "" {
+					continue
+				}
+				if strings.HasPrefix(key, fmt.Sprintf("tenants/%s/%s/", cleanSlug, TrashPrefixSegment)) {
 					continue
 				}
 				folder, _ := extractTenantRelativeParts(cleanSlug, key)

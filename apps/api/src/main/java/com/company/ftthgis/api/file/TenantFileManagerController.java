@@ -3,6 +3,7 @@ package com.company.ftthgis.api.file;
 import com.company.ftthgis.api.exception.QuotaExceededException;
 import com.company.ftthgis.domain.storage.dto.TenantFileManagerDtos.*;
 import com.company.ftthgis.domain.storage.service.TenantFileManagerService;
+import com.company.ftthgis.domain.storage.service.TenantFileTrashService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class TenantFileManagerController {
 
     private final TenantFileManagerService fileManagerService;
+    private final TenantFileTrashService trashService;
 
     @GetMapping("/summary")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.view')")
@@ -160,6 +162,54 @@ public class TenantFileManagerController {
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.upload')")
     public ResponseEntity<MoveFilesResponse> moveObjects(@RequestBody MoveFilesRequest request) {
         return ResponseEntity.ok(fileManagerService.moveObjects(request));
+    }
+
+    // -------------------------------------------------------------------------
+    // Tenant Vault Recycle Bin & Tiered Retention Policy (V116 / ADR-0041)
+    // -------------------------------------------------------------------------
+
+    @GetMapping("/trash")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.view')")
+    public ResponseEntity<TrashListResponse> listTrash(@RequestParam(required = false) String search) {
+        return ResponseEntity.ok(trashService.listTrash(search));
+    }
+
+    @PostMapping("/trash/{id}/restore")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.delete')")
+    public ResponseEntity<RestoreTrashResponse> restoreTrashItem(@PathVariable("id") UUID id) {
+        return ResponseEntity.ok(trashService.restoreItem(id));
+    }
+
+    @PostMapping("/trash/batches/{batchId}/restore")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.delete')")
+    public ResponseEntity<RestoreBatchResponse> restoreTrashBatch(@PathVariable("batchId") UUID batchId) {
+        return ResponseEntity.ok(trashService.restoreFolderBatch(batchId));
+    }
+
+    @DeleteMapping("/trash/{id}")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.delete')")
+    public ResponseEntity<PurgeTrashResponse> purgeTrashItem(@PathVariable("id") UUID id) {
+        return ResponseEntity.ok(trashService.purgeItem(id));
+    }
+
+    @DeleteMapping("/trash/empty")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.delete')")
+    public ResponseEntity<EmptyTrashResponse> emptyTrash() {
+        return ResponseEntity.ok(trashService.emptyTrash());
+    }
+
+    @GetMapping("/retention-policy")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.view')")
+    public ResponseEntity<VaultRetentionPolicyDto> getRetentionPolicy() {
+        return ResponseEntity.ok(trashService.getRetentionPolicy());
+    }
+
+    @PutMapping("/retention-policy")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('storage.files.delete') or @tenantSecurity.hasEffectivePermission('organizations.update')")
+    public ResponseEntity<VaultRetentionPolicyDto> updateRetentionPolicy(
+            @RequestBody UpdateVaultRetentionPolicyRequest request
+    ) {
+        return ResponseEntity.ok(trashService.updateRetentionPolicy(request));
     }
 
     private static MediaType parseMediaTypeSafe(String raw) {

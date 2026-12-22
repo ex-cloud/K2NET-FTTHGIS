@@ -18,6 +18,8 @@ export interface StorageVaultSummaryResponse {
   inUseFiles: number;
   orphanFiles: number;
   orphanBytes: number;
+  trashFiles?: number;
+  trashBytes?: number;
   folderBreakdown: FolderUsageBreakdown[];
 }
 
@@ -67,6 +69,81 @@ export interface BulkDeleteFilesResponse {
 export interface ProjectOption {
   id: string;
   name: string;
+}
+
+export interface TrashItemDto {
+  id: string;
+  trashBatchId: string | null;
+  batchRootFolder: string | null;
+  itemType: "FILE" | "FOLDER_ITEM";
+  originalObjectKey: string;
+  trashObjectKey: string;
+  originalFolder: string;
+  displayName: string;
+  fileName: string;
+  category: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256Checksum: string | null;
+  tags: string[];
+  description: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  deletedBy: string;
+  deletedAt: string;
+  deleteReason: string | null;
+  retentionDays: number;
+  purgeAfterAt: string;
+  daysRemaining: number;
+}
+
+export interface TrashListResponse {
+  tenantSlug: string;
+  totalCount: number;
+  totalBytes: number;
+  items: TrashItemDto[];
+}
+
+export interface RestoreTrashResponse {
+  trashId: string;
+  restoredKey: string;
+  restoredFolder: string;
+  fileName: string;
+  sha256Checksum: string | null;
+  sha256Verified: boolean;
+  renamed: boolean;
+}
+
+export interface RestoreBatchResponse {
+  batchId: string;
+  batchRootFolder: string;
+  restoredCount: number;
+  items: RestoreTrashResponse[];
+}
+
+export interface PurgeTrashResponse {
+  trashId: string;
+  purgedKey: string;
+  reclaimedBytes: number;
+}
+
+export interface EmptyTrashResponse {
+  purgedCount: number;
+  reclaimedBytes: number;
+}
+
+export interface VaultRetentionPolicyDto {
+  legalComplianceDays: number;
+  technicalBillingDays: number;
+  mediaExportsDays: number;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface UpdateVaultRetentionPolicyRequest {
+  legalComplianceDays: number;
+  technicalBillingDays: number;
+  mediaExportsDays: number;
 }
 
 export const CANONICAL_UPLOAD_FOLDERS: ReadonlyArray<{ value: string; labelKey: string }> = [

@@ -28,6 +28,8 @@ public final class TenantFileManagerDtos {
             int inUseFiles,
             int orphanFiles,
             long orphanBytes,
+            int trashFiles,
+            long trashBytes,
             List<FolderUsageBreakdown> folderBreakdown
     ) {}
 
@@ -126,5 +128,80 @@ public final class TenantFileManagerDtos {
             byte[] bytes,
             String contentType,
             String fileName
+    ) {}
+
+    public record TrashItemDto(
+            UUID id,
+            UUID trashBatchId,
+            String batchRootFolder,
+            String itemType,
+            String originalObjectKey,
+            String trashObjectKey,
+            String originalFolder,
+            String displayName,
+            String fileName,
+            String category,
+            String contentType,
+            long sizeBytes,
+            String sha256Checksum,
+            List<String> tags,
+            String description,
+            UUID projectId,
+            String projectName,
+            String deletedBy,
+            Instant deletedAt,
+            String deleteReason,
+            int retentionDays,
+            Instant purgeAfterAt,
+            long daysRemaining
+    ) {}
+
+    public record TrashListResponse(
+            String tenantSlug,
+            int totalCount,
+            long totalBytes,
+            List<TrashItemDto> items
+    ) {}
+
+    public record RestoreTrashResponse(
+            UUID trashId,
+            String restoredKey,
+            String restoredFolder,
+            String fileName,
+            String sha256Checksum,
+            boolean sha256Verified,
+            boolean renamed
+    ) {}
+
+    public record RestoreBatchResponse(
+            UUID batchId,
+            String batchRootFolder,
+            int restoredCount,
+            List<RestoreTrashResponse> items
+    ) {}
+
+    public record PurgeTrashResponse(
+            UUID trashId,
+            String purgedKey,
+            long reclaimedBytes
+    ) {}
+
+    public record EmptyTrashResponse(
+            int purgedCount,
+            long reclaimedBytes
+    ) {}
+
+    public record VaultRetentionPolicyDto(
+            int legalComplianceDays,
+            int technicalBillingDays,
+            int mediaExportsDays,
+            String updatedBy,
+            Instant updatedAt
+    ) {}
+
+    public record UpdateVaultRetentionPolicyRequest(
+            int legalComplianceDays,
+            int technicalBillingDays,
+            int mediaExportsDays
     ) {}
 }

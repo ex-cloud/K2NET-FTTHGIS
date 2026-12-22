@@ -2,7 +2,7 @@ import * as React from "react";
 import { FolderOpen } from "lucide-react";
 import { DataTable } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
-import type { StorageVaultSummaryResponse, VaultFileItemResponse } from "./file-manager-types";
+import type { StorageVaultSummaryResponse, TrashItemDto, VaultFileItemResponse } from "./file-manager-types";
 import type { useTenantFileManager } from "./useTenantFileManager";
 import type { buildFileManagerColumns } from "./file-manager-columns";
 import type { VaultQuickView } from "./VaultFolderSidebar";
@@ -10,6 +10,7 @@ import type { ExplorerViewMode } from "./FileExplorerHeader";
 import { FileGridView } from "./FileGridView";
 import { FileContextMenu } from "./FileManagerContextMenus";
 import { AllFoldersExplorerView } from "./AllFoldersExplorerView";
+import { VaultTrashView } from "./VaultTrashView";
 
 export function computeFolderCounts(summary?: StorageVaultSummaryResponse): Map<string, number> {
   const map = new Map<string, number>();
@@ -79,6 +80,12 @@ export function FileExplorerCanvasBody({
   onEdit,
   onMove,
   onDelete,
+  trashItems,
+  isLoadingTrash,
+  isRestoringTrash,
+  onRestoreTrashItem,
+  onRestoreTrashBatch,
+  onPurgeTrashItem,
 }: {
   quickView: VaultQuickView;
   viewMode: ExplorerViewMode;
@@ -106,8 +113,28 @@ export function FileExplorerCanvasBody({
   onEdit: (item: VaultFileItemResponse) => void;
   onMove: (item: VaultFileItemResponse) => void;
   onDelete: (item: VaultFileItemResponse) => void;
+  trashItems: TrashItemDto[];
+  isLoadingTrash: boolean;
+  isRestoringTrash: boolean;
+  onRestoreTrashItem: (id: string) => void;
+  onRestoreTrashBatch: (batchId: string) => void;
+  onPurgeTrashItem: (item: TrashItemDto) => void;
 }) {
   const { t } = useTranslation();
+
+  if (quickView === "trash") {
+    return (
+      <VaultTrashView
+        items={trashItems}
+        isLoading={isLoadingTrash}
+        canDelete={canDelete}
+        isRestoring={isRestoringTrash}
+        onRestoreItem={onRestoreTrashItem}
+        onRestoreBatch={onRestoreTrashBatch}
+        onPurgeItem={onPurgeTrashItem}
+      />
+    );
+  }
 
   if (quickView === "folders") {
     return (

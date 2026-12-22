@@ -3,10 +3,12 @@ import { Upload } from "lucide-react";
 import { Button } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { usePermissions } from "../../hooks/use-permissions";
-import type { VaultFileItemResponse } from "../../components/storage/file-manager-types";
+import type { TrashItemDto, VaultFileItemResponse } from "../../components/storage/file-manager-types";
 import { useTenantFileManager } from "../../components/storage/useTenantFileManager";
+import { useTenantTrash } from "../../components/storage/useTenantTrash";
 import { buildFileManagerColumns } from "../../components/storage/file-manager-columns";
 import { FileManagerDialogs } from "../../components/storage/FileManagerDialogs";
+import { VaultTrashDialogs } from "../../components/storage/VaultTrashModals";
 import {
   VaultFolderSidebar,
   type VaultQuickView,
@@ -71,6 +73,44 @@ function resolveInitialNavigation(): { quickView: VaultQuickView; folder: string
   return { quickView: "all", folder: "" };
 }
 
+function CanvasDropOverlay({
+  folder,
+  onDismiss,
+}: {
+  folder: string;
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      onClick={onDismiss}
+      className="absolute inset-3 z-30 rounded-lg border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs flex flex-col items-center justify-center gap-2 text-center p-6 cursor-pointer"
+    >
+      <Upload className="size-8 text-primary pointer-events-none" />
+      <div className="text-sm font-semibold text-foreground pointer-events-none">
+        {t("workspace.fm_drop_overlay_title", { folder })}
+      </div>
+      <div className="text-xs text-muted-foreground pointer-events-none">
+        {t("workspace.fm_drop_overlay_hint")}
+      </div>
+    </div>
+  );
+}
+
+function filterVisibleVaultObjects(
+  objects: VaultFileItemResponse[],
+  fileTypeFilter: FileTypeFilter,
+  quickView: VaultQuickView
+): VaultFileItemResponse[] {
+  let list = objects.filter((item) => matchesFileType(item, fileTypeFilter));
+  if (quickView === "in_use") {
+    list = list.filter((item) => item.inUse);
+  } else if (quickView === "recent") {
+    list = [...list].sort((a, b) => (b.lastModified || "").localeCompare(a.lastModified || ""));
+  }
+  return list;
+}
+
 export function FileManagerPage() {
   const { t } = useTranslation();
   const { canAccess } = usePermissions();
@@ -100,6 +140,9 @@ export function FileManagerPage() {
   const [editTarget, setEditTarget] = React.useState<VaultFileItemResponse | null>(null);
   const [deleteSingleTarget, setDeleteSingleTarget] = React.useState<VaultFileItemResponse | null>(null);
   const [deleteBulkTargets, setDeleteBulkTargets] = React.useState<VaultFileItemResponse[]>([]);
+  const [purgeTrashTarget, setPurgeTrashTarget] = React.useState<TrashItemDto | null>(null);
+  const [emptyTrashOpen, setEmptyTrashOpen] = React.useState(false);
+  const [retentionModalOpen, setRetentionModalOpen] = React.useState(false);
 
   const {
     summary,
@@ -126,17 +169,25 @@ export function FileManagerPage() {
     orphanOnly: quickView === "orphans",
   });
 
-  const visibleObjects = React.useMemo(() => {
-    let list = objects.filter((item) => matchesFileType(item, fileTypeFilter));
-    if (quickView === "in_use") {
-      list = list.filter((item) => item.inUse);
-    } else if (quickView === "recent") {
-      list = [...list].sort((a, b) =>
-        (b.lastModified || "").localeCompare(a.lastModified || "")
-      );
-    }
-    return list;
-  }, [fileTypeFilter, objects, quickView]);
+  const {
+    trashItems,
+    trashTotalCount,
+    trashTotalBytes,
+    isLoadingTrash,
+    isFetchingTrash,
+    retentionPolicy,
+    refetchTrash,
+    restoreItemMutation,
+    restoreBatchMutation,
+    purgeItemMutation,
+    emptyTrashMutation,
+    updateRetentionMutation,
+  } = useTenantTrash(quickView === "trash" || retentionModalOpen, searchQuery);
+
+  const visibleObjects = React.useMemo(
+    () => filterVisibleVaultObjects(objects, fileTypeFilter, quickView),
+    [fileTypeFilter, objects, quickView]
+  );
 
   const inspectedFile = React.useMemo(
     () => (inspectedKey ? visibleObjects.find((o) => o.key === inspectedKey) ?? null : null),
@@ -180,14 +231,10 @@ export function FileManagerPage() {
     [visibleObjects]
   );
 
-  const selectedItems = React.useMemo(
-    () => visibleObjects.filter((o) => selectedKeys.has(o.key)),
-    [selectedKeys, visibleObjects]
-  );
-  const orphanItems = React.useMemo(
-    () => visibleObjects.filter((o) => o.orphan),
-    [visibleObjects]
-  );
+  const selectedItems = React.useMemo(() => visibleObjects.filter((o) => selectedKeys.has(o.key)), [selectedKeys, visibleObjects]);
+  const orphanItems = React.useMemo(() => visibleObjects.filter((o) => o.orphan), [visibleObjects]);
+  const headerVisibleCount =
+    quickView === "folders" ? folders.length : quickView === "trash" ? trashItems.length : visibleObjects.length;
 
   const columns = React.useMemo(
     () =>
@@ -207,22 +254,10 @@ export function FileManagerPage() {
         onEdit: setEditTarget,
         onDelete: setDeleteSingleTarget,
       }),
-    [
-      allVisibleSelected,
-      canDelete,
-      canUpload,
-      downloadFile,
-      inspectedKey,
-      selectedKeys,
-      t,
-      toggleSelectAll,
-      toggleSelectKey,
-    ]
+    [allVisibleSelected, canDelete, canUpload, downloadFile, inspectedKey, selectedKeys, t, toggleSelectAll, toggleSelectKey]
   );
 
-  const targetUploadFolder =
-    quickView === "folder" && activeFolder ? activeFolder : "documents/technical";
-
+  const targetUploadFolder = quickView === "folder" && activeFolder ? activeFolder : "documents/technical";
   const { dragActive, clearDragOverlay, dragHandlers } = useCanvasFileDrop({
     enabled: canUpload,
     onFileDropped: (file) => {
@@ -301,24 +336,13 @@ export function FileManagerPage() {
           {...dragHandlers}
         >
           {dragActive && canUpload && (
-            <div
-              onClick={clearDragOverlay}
-              className="absolute inset-3 z-30 rounded-lg border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs flex flex-col items-center justify-center gap-2 text-center p-6 cursor-pointer"
-            >
-              <Upload className="size-8 text-primary pointer-events-none" />
-              <div className="text-sm font-semibold text-foreground pointer-events-none">
-                {t("workspace.fm_drop_overlay_title", { folder: targetUploadFolder })}
-              </div>
-              <div className="text-xs text-muted-foreground pointer-events-none">
-                {t("workspace.fm_drop_overlay_hint")}
-              </div>
-            </div>
+            <CanvasDropOverlay folder={targetUploadFolder} onDismiss={clearDragOverlay} />
           )}
 
           <FileExplorerHeader
             quickView={quickView}
             activeFolder={activeFolder}
-            visibleCount={quickView === "folders" ? folders.length : visibleObjects.length}
+            visibleCount={headerVisibleCount}
             orphanCount={orphanItems.length}
             canUpload={canUpload}
             canDelete={canDelete}
@@ -326,9 +350,9 @@ export function FileManagerPage() {
             projectFilter={projectFilter}
             fileTypeFilter={fileTypeFilter}
             viewMode={viewMode}
-            isFetching={isFetchingObjects}
+            isFetching={quickView === "trash" ? isFetchingTrash : isFetchingObjects}
             projects={projects}
-            childFolders={quickView === "folders" ? [] : childFolders}
+            childFolders={quickView === "folders" || quickView === "trash" ? [] : childFolders}
             folderCounts={folderCounts}
             selectedItems={selectedItems}
             onSelectRoot={() => handleSelectQuickView("all")}
@@ -337,10 +361,12 @@ export function FileManagerPage() {
             onProjectFilterChange={setProjectFilter}
             onFileTypeFilterChange={setFileTypeFilter}
             onViewModeChange={setViewMode}
-            onRefresh={refetchAll}
+            onRefresh={quickView === "trash" ? refetchTrash : refetchAll}
             onOpenNewFolder={() => handleOpenNewSubfolder()}
             onCleanOrphans={() => setDeleteBulkTargets(orphanItems)}
             onOpenUpload={() => handleOpenUpload()}
+            onOpenRetentionPolicy={() => setRetentionModalOpen(true)}
+            onEmptyTrash={() => setEmptyTrashOpen(true)}
             onClearSelection={() => setSelectedKeys(new Set())}
             onBulkMove={() => setMoveKeys(selectedItems.map((i) => i.key))}
             onBulkDelete={() => setDeleteBulkTargets(selectedItems)}
@@ -378,6 +404,12 @@ export function FileManagerPage() {
               onEdit={setEditTarget}
               onMove={(item) => setMoveKeys([item.key])}
               onDelete={setDeleteSingleTarget}
+              trashItems={trashItems}
+              isLoadingTrash={isLoadingTrash}
+              isRestoringTrash={restoreItemMutation.isPending || restoreBatchMutation.isPending}
+              onRestoreTrashItem={(id) => restoreItemMutation.mutate(id)}
+              onRestoreTrashBatch={(batchId) => restoreBatchMutation.mutate(batchId)}
+              onPurgeTrashItem={setPurgeTrashTarget}
             />
 
             <FileInspectorDrawer
@@ -481,6 +513,24 @@ export function FileManagerPage() {
           setSelectedKeys(new Set());
           if (inspectedKey && keys.includes(inspectedKey)) setInspectedKey(null);
         }}
+      />
+
+      <VaultTrashDialogs
+        purgeTrashTarget={purgeTrashTarget}
+        emptyTrashOpen={emptyTrashOpen}
+        retentionModalOpen={retentionModalOpen}
+        trashTotalCount={trashTotalCount}
+        trashTotalBytes={trashTotalBytes}
+        retentionPolicy={retentionPolicy}
+        isPurging={purgeItemMutation.isPending}
+        isEmptying={emptyTrashMutation.isPending}
+        isSavingPolicy={updateRetentionMutation.isPending}
+        onPurgeClose={() => setPurgeTrashTarget(null)}
+        onPurgeConfirm={(id) => purgeItemMutation.mutate(id, { onSuccess: () => setPurgeTrashTarget(null) })}
+        onEmptyOpenChange={setEmptyTrashOpen}
+        onEmptyConfirm={() => emptyTrashMutation.mutate(undefined, { onSuccess: () => setEmptyTrashOpen(false) })}
+        onRetentionOpenChange={setRetentionModalOpen}
+        onRetentionSubmit={(payload) => updateRetentionMutation.mutate(payload, { onSuccess: () => setRetentionModalOpen(false) })}
       />
     </>
   );
