@@ -35,6 +35,7 @@ import {
   VerifyDocumentModal,
 } from "./compliance/AdminComplianceModals";
 import { AdminCompliancePreviewModal } from "./compliance/AdminCompliancePreviewModal";
+import { DeleteComplianceSlotModal } from "./compliance/DeleteComplianceSlotModal";
 
 interface OrgDocumentsTabProps {
   organization: EnrichedOrganization;
@@ -132,6 +133,7 @@ export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
   const [verifyTarget, setVerifyTarget] = React.useState<ComplianceDocumentItem | null>(null);
   const [revisionTarget, setRevisionTarget] = React.useState<ComplianceDocumentItem | null>(null);
   const [previewTarget, setPreviewTarget] = React.useState<ComplianceDocumentItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<ComplianceDocumentItem | null>(null);
 
   const {
     token,
@@ -180,9 +182,9 @@ export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
           setOfficialTarget(doc);
           setOfficialOpen(true);
         },
-        onDelete: (doc) => deleteSlotMutation.mutate(doc.id),
+        onDelete: setDeleteTarget,
       }),
-    [deleteSlotMutation, downloadDocument, t]
+    [downloadDocument, t]
   );
 
   return (
@@ -368,6 +370,15 @@ export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
         doc={previewTarget}
         onClose={() => setPreviewTarget(null)}
         onDownload={(doc, ver) => void downloadDocument(doc, ver)}
+      />
+
+      <DeleteComplianceSlotModal
+        doc={deleteTarget}
+        isDeleting={deleteSlotMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(doc) =>
+          deleteSlotMutation.mutate(doc.id, { onSuccess: () => setDeleteTarget(null) })
+        }
       />
     </div>
   );

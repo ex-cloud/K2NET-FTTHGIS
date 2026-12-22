@@ -452,6 +452,11 @@
   "fm_toast_folder_deleted": "Folder kustom {{folder}} berhasil dihapus.",
   "fm_badge_system_folder": "Sistem",
   "fm_badge_custom_folder": "Kustom",
-  "fm_all_folders_subtitle": "Jelajahi, kelola, ubah nama, atau klik kanan folder vault & subfolder kustom mana saja."
+  "fm_all_folders_subtitle": "Jelajahi, kelola, ubah nama, atau klik kanan folder vault & subfolder kustom mana saja.",
+  "fm_col_folder_type": "Tipe Folder",
+  "fm_col_folder_contents": "Berkas & Ukuran",
+  "kyc_modal_delete_title": "Hapus Slot Kepatuhan Kustom",
+  "kyc_modal_delete_desc": "Hapus slot persyaratan kustom {{code}} ({{title}}) dari daftar kepatuhan B2B organisasi ini?",
+  "kyc_modal_delete_note": "Slot standar wajib ISP dilindungi sistem. Berkas riwayat yang pernah diunggah tetap tersimpan aman di vault S3 tenant."
 }
 

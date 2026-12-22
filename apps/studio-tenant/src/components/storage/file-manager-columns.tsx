@@ -116,11 +116,13 @@ export function buildFileManagerColumns({
               />
             ),
             cell: ({ row }) => (
-              <Checkbox
-                checked={selectedKeys.has(row.original.key)}
-                onCheckedChange={(v) => onToggleSelectKey(row.original.key, Boolean(v))}
-                aria-label={row.original.displayName}
-              />
+              <div onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={selectedKeys.has(row.original.key)}
+                  onCheckedChange={(v) => onToggleSelectKey(row.original.key, Boolean(v))}
+                  aria-label={row.original.displayName}
+                />
+              </div>
             ),
           },
         ]
@@ -231,7 +233,7 @@ export function buildFileManagerColumns({
       cell: ({ row }) => {
         const item = row.original;
         return (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
             <ActionTooltip label={t("workspace.fm_btn_preview")} enableGlobalShortcut={false}>
               <Button
                 type="button"

@@ -111,8 +111,9 @@ export function FileExplorerCanvasBody({
 
   if (quickView === "folders") {
     return (
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <AllFoldersExplorerView
+          viewMode={viewMode}
           folders={folders}
           summary={summary}
           projects={projects}
@@ -130,13 +131,14 @@ export function FileExplorerCanvasBody({
   }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {viewMode === "list" ? (
         <DataTable
           columns={columns}
           data={visibleObjects}
           isLoading={isLoadingObjects}
           density="compact"
+          onRowClick={onInspect}
           renderRow={(item, rowEl) => (
             <FileContextMenu
               key={item.key}
@@ -159,10 +161,10 @@ export function FileExplorerCanvasBody({
             description: t("workspace.fm_empty_desc"),
             action: emptyUploadAction,
           }}
-          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          containerClassName="h-full flex-1 border-0 rounded-none shadow-none bg-transparent"
         />
       ) : visibleObjects.length === 0 ? (
-        <div className="h-full flex flex-col items-center justify-center p-10 text-center gap-3">
+        <div className="flex-1 flex flex-col items-center justify-center p-10 text-center gap-3">
           <FolderOpen className="size-8 text-muted-foreground/50" />
           <div className="space-y-1 max-w-sm">
             <div className="text-sm font-medium text-foreground">{t("workspace.fm_empty_title")}</div>
@@ -171,20 +173,22 @@ export function FileExplorerCanvasBody({
           {emptyUploadAction}
         </div>
       ) : (
-        <FileGridView
-          items={visibleObjects}
-          selectedKeys={selectedKeys}
-          inspectedKey={inspectedKey}
-          canUpload={canUpload}
-          canDelete={canDelete}
-          onToggleSelect={onToggleSelect}
-          onInspect={onInspect}
-          onPreview={onPreview}
-          onDownload={onDownload}
-          onEdit={onEdit}
-          onMove={onMove}
-          onDelete={onDelete}
-        />
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <FileGridView
+            items={visibleObjects}
+            selectedKeys={selectedKeys}
+            inspectedKey={inspectedKey}
+            canUpload={canUpload}
+            canDelete={canDelete}
+            onToggleSelect={onToggleSelect}
+            onInspect={onInspect}
+            onPreview={onPreview}
+            onDownload={onDownload}
+            onEdit={onEdit}
+            onMove={onMove}
+            onDelete={onDelete}
+          />
+        </div>
       )}
     </div>
   );

@@ -350,47 +350,49 @@ export function FileManagerPage() {
             onDeleteFolder={setDeleteFolderTarget}
           />
 
-          <FileExplorerCanvasBody
-            quickView={quickView}
-            viewMode={viewMode}
-            folders={folders}
-            summary={summary}
-            projects={projects}
-            searchQuery={searchQuery}
-            visibleObjects={visibleObjects}
-            isLoadingObjects={isLoadingObjects}
-            columns={columns}
-            selectedKeys={selectedKeys}
-            inspectedKey={inspectedKey}
-            canUpload={canUpload}
-            canDelete={canDelete}
-            emptyUploadAction={emptyUploadAction}
-            onSelectFolder={handleSelectFolder}
-            onNewSubfolder={handleOpenNewSubfolder}
-            onUploadHere={handleOpenUpload}
-            onRenameFolder={setRenameFolderTarget}
-            onDeleteFolder={setDeleteFolderTarget}
-            onToggleSelect={toggleSelectKey}
-            onInspect={(item) => setInspectedKey(item.key)}
-            onPreview={setPreviewTarget}
-            onDownload={(item) => void downloadFile(item)}
-            onEdit={setEditTarget}
-            onMove={(item) => setMoveKeys([item.key])}
-            onDelete={setDeleteSingleTarget}
-          />
-        </section>
+          <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+            <FileExplorerCanvasBody
+              quickView={quickView}
+              viewMode={viewMode}
+              folders={folders}
+              summary={summary}
+              projects={projects}
+              searchQuery={searchQuery}
+              visibleObjects={visibleObjects}
+              isLoadingObjects={isLoadingObjects}
+              columns={columns}
+              selectedKeys={selectedKeys}
+              inspectedKey={inspectedKey}
+              canUpload={canUpload}
+              canDelete={canDelete}
+              emptyUploadAction={emptyUploadAction}
+              onSelectFolder={handleSelectFolder}
+              onNewSubfolder={handleOpenNewSubfolder}
+              onUploadHere={handleOpenUpload}
+              onRenameFolder={setRenameFolderTarget}
+              onDeleteFolder={setDeleteFolderTarget}
+              onToggleSelect={toggleSelectKey}
+              onInspect={(item) => setInspectedKey(item.key)}
+              onPreview={setPreviewTarget}
+              onDownload={(item) => void downloadFile(item)}
+              onEdit={setEditTarget}
+              onMove={(item) => setMoveKeys([item.key])}
+              onDelete={setDeleteSingleTarget}
+            />
 
-        <FileInspectorDrawer
-          file={inspectedFile}
-          canUpload={canUpload}
-          canDelete={canDelete}
-          onClose={() => setInspectedKey(null)}
-          onExpandPreview={setPreviewTarget}
-          onDownload={(item) => void downloadFile(item)}
-          onMove={(item) => setMoveKeys([item.key])}
-          onEdit={setEditTarget}
-          onDelete={setDeleteSingleTarget}
-        />
+            <FileInspectorDrawer
+              file={inspectedFile}
+              canUpload={canUpload}
+              canDelete={canDelete}
+              onClose={() => setInspectedKey(null)}
+              onExpandPreview={setPreviewTarget}
+              onDownload={(item) => void downloadFile(item)}
+              onMove={(item) => setMoveKeys([item.key])}
+              onEdit={setEditTarget}
+              onDelete={setDeleteSingleTarget}
+            />
+          </div>
+        </section>
       </div>
 
       <FileManagerDialogs

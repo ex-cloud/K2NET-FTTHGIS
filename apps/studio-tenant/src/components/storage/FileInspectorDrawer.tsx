@@ -71,17 +71,17 @@ export function FileInspectorDrawer({
     };
   }, [file]);
 
+  React.useEffect(() => {
+    if (!file) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [file, onClose]);
+
   if (!file) {
-    return (
-      <aside className="hidden xl:flex w-[300px] shrink-0 border-l border-border bg-card/30 items-center justify-center p-6 text-center">
-        <div className="space-y-2 max-w-[220px]">
-          <FileText className="size-7 mx-auto text-muted-foreground/40" />
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {t("workspace.fm_inspector_empty")}
-          </p>
-        </div>
-      </aside>
-    );
+    return null;
   }
 
   const handleCopySha = () => {
@@ -91,7 +91,7 @@ export function FileInspectorDrawer({
   };
 
   return (
-    <aside className="w-full lg:w-[310px] shrink-0 border-t lg:border-t-0 lg:border-l border-border bg-card/40 flex flex-col justify-between">
+    <aside className="absolute right-0 top-0 bottom-0 z-30 w-full sm:w-[350px] max-w-full border-groove-l bg-card shadow-xl flex flex-col justify-between animate-in slide-in-from-right-4 duration-150">
       <div className="p-4 space-y-4 overflow-y-auto">
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
@@ -220,7 +220,7 @@ export function FileInspectorDrawer({
       </div>
 
       {/* Footer Quick Actions */}
-      <div className="p-3 border-t border-border bg-card/70 grid grid-cols-2 gap-1.5">
+      <div className="p-3 border-groove-t bg-muted/20 grid grid-cols-2 gap-1.5 shrink-0">
         <Button type="button" size="xs" variant="outline" onClick={() => onDownload(file)} className="gap-1">
           <Download className="size-3" />
           {t("workspace.fm_btn_download")}

@@ -83,11 +83,11 @@ export function DataTable<TData, TValue>({
   return (
     <div
       className={cn(
-        "w-full overflow-hidden rounded-xl border border-border/80 bg-card/40 shadow-xs",
+        "w-full flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/40 shadow-xs",
         containerClassName
       )}
     >
-      <div className="w-full overflow-x-auto">
+      <div className="w-full flex-1 min-h-0 overflow-auto">
         <table className={cn("w-full text-left text-xs border-collapse", className)}>
           <thead
             className={cn(
