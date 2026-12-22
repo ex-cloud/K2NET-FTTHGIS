@@ -29,7 +29,7 @@ export async function fetchAdminComplianceBlob(
 ): Promise<{ blob: Blob; contentType: string }> {
   const baseUrl = getBackendBaseUrl();
   const q = version ? `?version=${version}` : "";
-  const url = `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${documentId}/${mode}${q}`;
+  const url = `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${documentId}/${mode}${q}`;
   const res = await httpClient(url, { method: "GET", token });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res));
@@ -58,7 +58,7 @@ export function useAdminComplianceDocuments(slug: string) {
     enabled: Boolean(slug),
     queryFn: async () => {
       const res = await httpClient(
-        `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents`,
+        `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents`,
         { method: "GET", token }
       );
       if (!res.ok) throw new Error(await parseErrorMessage(res));
@@ -79,7 +79,7 @@ export function useAdminComplianceDocuments(slug: string) {
       expiryDate?: string;
     }) => {
       const res = await httpClient(
-        `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents/request`,
+        `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents/request`,
         {
           method: "POST",
           token,
@@ -119,7 +119,7 @@ export function useAdminComplianceDocuments(slug: string) {
       if (payload.notes) fd.append("notes", payload.notes);
 
       const res = await httpClient(
-        `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents/upload`,
+        `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents/upload`,
         { method: "POST", token, body: fd }
       );
       if (!res.ok) throw new Error(await parseErrorMessage(res));
@@ -135,7 +135,7 @@ export function useAdminComplianceDocuments(slug: string) {
   const verifyMutation = useMutation({
     mutationFn: async (payload: { documentId: string; expiryDate?: string; notes?: string }) => {
       const res = await httpClient(
-        `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${payload.documentId}/verify`,
+        `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${payload.documentId}/verify`,
         {
           method: "POST",
           token,
@@ -159,7 +159,7 @@ export function useAdminComplianceDocuments(slug: string) {
   const requestRevisionMutation = useMutation({
     mutationFn: async (payload: { documentId: string; reason: string; dueDate?: string }) => {
       const res = await httpClient(
-        `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${payload.documentId}/request-revision`,
+        `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${payload.documentId}/request-revision`,
         {
           method: "POST",
           token,
@@ -183,7 +183,7 @@ export function useAdminComplianceDocuments(slug: string) {
   const deleteSlotMutation = useMutation({
     mutationFn: async (documentId: string) => {
       const res = await httpClient(
-        `${baseUrl}/api/v1/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${documentId}`,
+        `${baseUrl}/system/organizations/${encodeURIComponent(slug)}/compliance-documents/${documentId}`,
         { method: "DELETE", token }
       );
       if (!res.ok) throw new Error(await parseErrorMessage(res));

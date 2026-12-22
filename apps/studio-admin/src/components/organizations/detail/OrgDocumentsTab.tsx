@@ -14,8 +14,9 @@ import {
   Button,
   Card,
   DataTable,
+  DonutProgressCard,
+  type DonutProgressSegment,
   Input,
-  Progress,
   Select,
   SelectContent,
   SelectItem,
@@ -24,7 +25,7 @@ import {
 } from "@k2net/ui";
 import { useTranslation, type TranslationKey } from "@k2net/i18n";
 import type { EnrichedOrganization } from "../types";
-import type { ComplianceDocumentItem } from "./compliance/compliance-types";
+import type { ComplianceDocumentItem, OrganizationComplianceSummary } from "./compliance/compliance-types";
 import { useAdminComplianceDocuments } from "./compliance/useAdminComplianceDocuments";
 import { buildAdminComplianceColumns } from "./compliance/admin-compliance-columns";
 import {
@@ -91,6 +92,30 @@ function ContractSummaryCard({
   );
 }
 
+function buildKycDonutSegments(
+  summary: OrganizationComplianceSummary | undefined,
+  t: (key: TranslationKey) => string
+): { pct: number; verified: number; total: number; segments: DonutProgressSegment[] } {
+  const verified = summary?.verifiedMandatory ?? 0;
+  const total = summary?.totalMandatory ?? 0;
+  const pending = summary?.pendingReviewCount ?? 0;
+  const action = (summary?.revisionRequiredCount ?? 0) + (summary?.expiredCount ?? 0);
+  const required = Math.max(0, total - verified - pending - action);
+  const pct = summary?.completionPercentage ?? 0;
+
+  return {
+    pct,
+    verified,
+    total,
+    segments: [
+      { id: "verified", label: t("workspace.kyc_doc_status_verified"), shortLabel: "VERIFIED", count: verified, tone: "primary" },
+      { id: "pending", label: t("workspace.kyc_doc_status_pending"), shortLabel: "PENDING", count: pending, tone: "neutral" },
+      { id: "action", label: t("workspace.kyc_kpi_action"), shortLabel: "ACTION", count: action, tone: "destructive" },
+      { id: "required", label: t("workspace.kyc_doc_status_required"), shortLabel: "REQUIRED", count: required, tone: "muted" },
+    ],
+  };
+}
+
 export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
   const { t } = useTranslation();
   const slug = org.slug || "";
@@ -139,6 +164,7 @@ export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
   const mouDoc = documents.find((d) => d.docCode === "MOU_SAAS");
   const bastDoc = documents.find((d) => d.docCode === "BAST_ONBOARDING");
   const slaDoc = documents.find((d) => d.docCode === "SLA_COMMITMENT");
+  const donut = React.useMemo(() => buildKycDonutSegments(summary, t), [summary, t]);
 
   const columns = React.useMemo(
     () =>
@@ -218,15 +244,20 @@ export function OrgDocumentsTab({ organization: org }: OrgDocumentsTabProps) {
             </Button>
           </div>
         </div>
-
-        <Progress value={summary?.completionPercentage ?? 0} className="h-1.5" />
       </Card>
 
-      {/* 2. Dynamic Key Contract Cards (100% live DB, zero mock dates) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* 2. Dynamic Key Contract Cards + Shared @k2net/ui Interactive KYC Donut Chart */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <ContractSummaryCard title={t("workspace.kyc_card_mou_title")} doc={mouDoc} onPreview={setPreviewTarget} />
         <ContractSummaryCard title={t("workspace.kyc_card_bast_title")} doc={bastDoc} onPreview={setPreviewTarget} />
         <ContractSummaryCard title={t("workspace.kyc_card_sla_title")} doc={slaDoc} onPreview={setPreviewTarget} />
+        <DonutProgressCard
+          glowingEffect={false}
+          title={t("workspace.kyc_kpi_mandatory")}
+          centerValue={`${donut.pct}%`}
+          centerLabel={`${donut.verified}/${donut.total}`}
+          segments={donut.segments}
+        />
       </div>
 
       {/* 3. Filter Toolbar + Universal Enterprise DataTable */}

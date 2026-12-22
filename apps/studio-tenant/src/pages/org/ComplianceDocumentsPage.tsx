@@ -10,10 +10,10 @@ import {
 import {
   Button,
   DataTable,
+  DonutProgressCard,
   EnterpriseCommandCenterShell,
   EnterpriseKpiGrid,
   EnterpriseToolbar,
-  Progress,
   RichKpiCard,
   Select,
   SelectContent,
@@ -46,40 +46,67 @@ function ComplianceKpiSection({
   const { t } = useTranslation();
   const verified = summary?.verifiedMandatory ?? 0;
   const total = summary?.totalMandatory ?? 0;
-  const pct = summary?.completionPercentage ?? 0;
+  const pct = Math.max(0, Math.min(100, summary?.completionPercentage ?? 0));
+  const pending = summary?.pendingReviewCount ?? 0;
   const revision = summary?.revisionRequiredCount ?? 0;
   const expired = summary?.expiredCount ?? 0;
 
   return (
-    <div className="space-y-3">
-      <EnterpriseKpiGrid columns={4}>
-        <RichKpiCard
-          title={t("workspace.kyc_kpi_status")}
-          value={t(kycStatusLabelKey(summary?.kycStatus))}
-          description={`${pct}%`}
-          icon={<ShieldCheck className="size-4" />}
-        />
-        <RichKpiCard
-          title={t("workspace.kyc_kpi_mandatory")}
-          value={`${verified} / ${total}`}
-          description={t("workspace.kyc_kpi_mandatory_sub", { verified, total })}
-          icon={<FileCheck2 className="size-4" />}
-        />
-        <RichKpiCard
-          title={t("workspace.kyc_kpi_pending")}
-          value={String(summary?.pendingReviewCount ?? 0)}
-          description={t("workspace.kyc_kpi_pending_sub")}
-          icon={<Clock className="size-4" />}
-        />
-        <RichKpiCard
-          title={t("workspace.kyc_kpi_action")}
-          value={String(revision + expired)}
-          description={t("workspace.kyc_kpi_action_sub", { revision, expired })}
-          icon={<AlertTriangle className="size-4" />}
-        />
-      </EnterpriseKpiGrid>
-      <Progress value={pct} className="h-1.5" />
-    </div>
+    <EnterpriseKpiGrid columns={4}>
+      <RichKpiCard
+        title={t("workspace.kyc_kpi_status")}
+        value={t(kycStatusLabelKey(summary?.kycStatus))}
+        description={t("workspace.kyc_kpi_mandatory_sub", { verified, total })}
+        icon={<ShieldCheck className="size-4" />}
+      />
+      <RichKpiCard
+        title={t("workspace.kyc_kpi_pending")}
+        value={String(pending)}
+        description={t("workspace.kyc_kpi_pending_sub")}
+        icon={<Clock className="size-4" />}
+      />
+      <RichKpiCard
+        title={t("workspace.kyc_kpi_action")}
+        value={String(revision + expired)}
+        description={t("workspace.kyc_kpi_action_sub", { revision, expired })}
+        icon={<AlertTriangle className="size-4" />}
+      />
+      <DonutProgressCard
+        title={t("workspace.kyc_kpi_mandatory")}
+        centerValue={`${pct}%`}
+        centerLabel={`${verified}/${total}`}
+        segments={[
+          {
+            id: "verified",
+            label: t("workspace.kyc_doc_status_verified"),
+            shortLabel: "VERIFIED",
+            count: verified,
+            tone: "primary",
+          },
+          {
+            id: "pending",
+            label: t("workspace.kyc_doc_status_pending"),
+            shortLabel: "PENDING",
+            count: pending,
+            tone: "neutral",
+          },
+          {
+            id: "action",
+            label: t("workspace.kyc_kpi_action"),
+            shortLabel: "ACTION",
+            count: revision + expired,
+            tone: "destructive",
+          },
+          {
+            id: "required",
+            label: t("workspace.kyc_doc_status_required"),
+            shortLabel: "REQUIRED",
+            count: Math.max(0, total - verified - pending - (revision + expired)),
+            tone: "muted",
+          },
+        ]}
+      />
+    </EnterpriseKpiGrid>
   );
 }
 
