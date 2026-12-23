@@ -56,12 +56,20 @@ jobs:
       - name: Test Service
         run: |
           cd services/${{ matrix.service }}
-          go test ./...
+          if [ "${{ matrix.service }}" = "edge-agent" ]; then
+            GOWORK=off go test -race ./...
+          else
+            go test ./...
+          fi
 
       - name: Build Binary
         run: |
           cd services/${{ matrix.service }}
-          go build -o bin/service ./cmd/...
+          if [ "${{ matrix.service }}" = "edge-agent" ]; then
+            GOWORK=off go build -o bin/service ./cmd/...
+          else
+            go build -o bin/service ./cmd/...
+          fi
 
   deploy:
     name: Deploy Gateways to Server

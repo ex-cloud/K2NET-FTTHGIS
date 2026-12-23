@@ -166,7 +166,7 @@ jobs:
           (cd services/gateway-auth && go test ./...)
           (cd services/gateway-radius && go test ./...)
           (cd services/gateway-iot && go test ./...)
-          (cd services/edge-agent && go test -race ./...)
+          (cd services/edge-agent && GOWORK=off go test -race ./...)
 
       - name: Install & Run govulncheck Across All Go Services (Advisory)
         continue-on-error: true
@@ -174,7 +174,7 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           for svc in shared edge-agent gateway-audit gateway-auth gateway-export gateway-iot gateway-olt gateway-radius gateway-scheduler gateway-task gateway-whatsapp map-gateway notification-gateway observability-gateway payment-gateway poller storage-gateway; do
             echo "=== govulncheck: services/${svc} ==="
-            (cd "services/${svc}" && govulncheck ./...) || true
+            (cd "services/${svc}" && if [ "$svc" = "edge-agent" ]; then GOWORK=off govulncheck ./...; else govulncheck ./...; fi) || true
           done
 
   # ───────────────────────────────────────────────────────────────────────────

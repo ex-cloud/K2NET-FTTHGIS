@@ -337,13 +337,13 @@ jobs:
           for dir in */ ; do
             if [ -f "${dir}go.mod" ]; then
               echo "Validating Go module: ${dir}..."
-              (cd "$dir" && go vet ./...)
+              if [ "$dir" = "edge-agent/" ]; then
+                (cd "$dir" && GOWORK=off go vet ./... && GOWORK=off go test -race ./...)
+              else
+                (cd "$dir" && go vet ./...)
+              fi
             fi
           done
-          if [ -f "edge-agent/go.mod" ]; then
-            echo "Running race unit tests on edge-agent..."
-            (cd edge-agent && go test -race ./...)
-          fi
 
       - name: Set up Python 3.11 for AI Gateway
         if: needs.changes.outputs.gateway-ai == 'true' || needs.changes.outputs.shared == 'true'

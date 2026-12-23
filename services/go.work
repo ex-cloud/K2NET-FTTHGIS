@@ -1,7 +1,6 @@
 go 1.25.7
 
 use (
-	./edge-agent
 	./gateway-audit
 	./gateway-auth
 	./gateway-export
