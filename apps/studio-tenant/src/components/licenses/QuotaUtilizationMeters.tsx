@@ -38,10 +38,10 @@ function calcProjectItem(
   title: string
 ): QuotaMetricItem {
   const max =
-    license?.overrideMaxProjects ??
-    license?.entitlements?.maxProjects ??
     summary?.effectiveMaxProjects ??
     summary?.maxProjects ??
+    license?.overrideMaxProjects ??
+    license?.entitlements?.maxProjects ??
     1;
   const used = summary?.usedProjects ?? 0;
   return {
@@ -61,10 +61,10 @@ function calcOltItem(
   title: string
 ): QuotaMetricItem {
   const max =
-    license?.overrideMaxOlts ??
-    license?.entitlements?.maxOlts ??
     summary?.effectiveMaxOlts ??
     summary?.maxOlts ??
+    license?.overrideMaxOlts ??
+    license?.entitlements?.maxOlts ??
     1;
   const used = summary?.usedOlts ?? 0;
   return {
@@ -84,10 +84,10 @@ function calcOdpItem(
   title: string
 ): QuotaMetricItem {
   const max =
-    license?.overrideMaxOdps ??
-    license?.entitlements?.maxOdps ??
     summary?.effectiveMaxOdps ??
     summary?.maxOdps ??
+    license?.overrideMaxOdps ??
+    license?.entitlements?.maxOdps ??
     50;
   const used = summary?.usedOdps ?? 0;
   return {
@@ -107,16 +107,16 @@ function calcStorageItem(
   title: string
 ): QuotaMetricItem {
   const max =
+    summary?.maxStorageGb ??
     license?.overrideMaxStorageGb ??
     license?.entitlements?.maxStorageGb ??
-    summary?.maxStorageGb ??
     2;
   const used = summary?.usedStorageGb ?? 0;
   return {
     id: "storage",
     title,
     icon: HardDrive,
-    used: Number(used.toFixed(1)),
+    used: used > 0 && used < 0.1 ? Number(used.toFixed(3)) : Number(used.toFixed(1)),
     max,
     unit: "GB",
     percent: Math.min(100, Math.round((used / Math.max(1, max)) * 100)),
@@ -173,7 +173,7 @@ function resolveQuotaMetrics(
   t: (key: string) => string
 ): QuotaMetricItem[] {
   const maxPops = firstNum(1, summary?.effectiveMaxPops, summary?.maxPops);
-  const maxOdcs = firstNum(10, license?.overrideMaxOdcs, license?.entitlements?.maxOdcs, summary?.effectiveMaxOdcs, summary?.maxOdcs);
+  const maxOdcs = firstNum(10, summary?.effectiveMaxOdcs, summary?.maxOdcs, license?.overrideMaxOdcs, license?.entitlements?.maxOdcs);
   const maxRadiusNas = firstNum(1, summary?.effectiveMaxRadiusNas, summary?.maxRadiusNas);
   const maxMembers = firstNum(3, summary?.effectiveMaxMembers, summary?.maxMembers);
   const customersMax = firstNum(100, quotaSummary?.effectiveMaxCustomers, quotaSummary?.maxCustomers, summary?.effectiveMaxCustomers, summary?.maxCustomers);
@@ -215,9 +215,9 @@ function QuotaMetricCard({ item }: { item: QuotaMetricItem }) {
 
       <div className="flex items-baseline justify-between text-xs">
         <span className="font-mono text-foreground font-semibold text-sm">
-          {item.used}{" "}
+          {item.used.toLocaleString()}{" "}
           <span className="text-xs font-normal text-muted-foreground">
-            / {item.max} {item.unit}
+            / {item.max.toLocaleString()} {item.unit}
           </span>
         </span>
         <span className="font-mono text-[11px] text-muted-foreground">

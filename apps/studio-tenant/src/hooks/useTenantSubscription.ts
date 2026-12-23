@@ -38,9 +38,11 @@ export interface SubscriptionSummary {
   maxPops?: number;
   usedPops?: number;
   effectiveMaxPops?: number;
+  packageBoosterPops?: number;
   maxRadiusNas?: number;
   usedRadiusNas?: number;
   effectiveMaxRadiusNas?: number;
+  packageBoosterRadiusNas?: number;
   maxStorageGb: number;
   usedStorageGb: number;
   usedCableKm?: number;
