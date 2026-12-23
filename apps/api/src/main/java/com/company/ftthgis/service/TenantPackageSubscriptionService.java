@@ -429,8 +429,21 @@ public class TenantPackageSubscriptionService {
         Organization org = organizationRepository.findById(orgId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Organisasi tenant tidak ditemukan."));
 
-        PlatformPackage pkg = packageRepository.findById(request.getPackageId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paket platform tidak ditemukan."));
+        PlatformPackage pkg;
+        if (request.getPackageId() != null) {
+            pkg = packageRepository.findById(request.getPackageId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paket platform tidak ditemukan."));
+        } else if (request.getPackageCode() != null && !request.getPackageCode().isBlank()) {
+            pkg = packageRepository.findByCode(request.getPackageCode().trim().toUpperCase(Locale.ROOT))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                            "Paket platform tidak ditemukan: " + request.getPackageCode()));
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "packageId atau packageCode wajib diisi.");
+        }
+
+        String normalizedNotes = (request.getGrantNotes() != null && !request.getGrantNotes().isBlank())
+                ? request.getGrantNotes().trim()
+                : "Manual POC Grant";
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime expiresAt = now.plusDays(request.getDurationDays());
@@ -443,7 +456,7 @@ public class TenantPackageSubscriptionService {
             sub = existingSubOpt.get();
             sub.setStatus(PackageSubscriptionStatus.ACTIVE);
             sub.setGrantedBy("ADMIN_MANUAL");
-            sub.setGrantNotes(request.getGrantNotes() + " (Diberikan oleh: " + adminActor + ")");
+            sub.setGrantNotes(normalizedNotes + " (Diberikan oleh: " + adminActor + ")");
             sub.setActivatedAt(now);
             sub.setExpiresAt(expiresAt);
             sub.setAutoRenew(false);
@@ -453,7 +466,7 @@ public class TenantPackageSubscriptionService {
                     .platformPackage(pkg)
                     .status(PackageSubscriptionStatus.ACTIVE)
                     .grantedBy("ADMIN_MANUAL")
-                    .grantNotes(request.getGrantNotes() + " (Diberikan oleh: " + adminActor + ")")
+                    .grantNotes(normalizedNotes + " (Diberikan oleh: " + adminActor + ")")
                     .activatedAt(now)
                     .expiresAt(expiresAt)
                     .autoRenew(false)
@@ -462,6 +475,9 @@ public class TenantPackageSubscriptionService {
 
         TenantPackageSubscription saved = subscriptionRepository.save(sub);
         evictTenantPackagesCache(orgId);
+        if (projectQuotaService != null) {
+            projectQuotaService.evictQuotaCache(orgId);
+        }
 
         log.info("🎁 PACKAGE MANUAL GRANT: Org '{}' menerima paket '{}' selama {} hari oleh Admin '{}'",
                 org.getSlug(), pkg.getCode(), request.getDurationDays(), adminActor);

@@ -127,6 +127,7 @@ export interface UpdatePackagePayload {
 
 export interface GrantPackagePayload {
   organizationId: string;
+  packageId?: string;
   packageCode: string;
   durationDays: number;
   notes?: string;
@@ -248,13 +249,18 @@ function mapToPlatformPackageItem(item: Record<string, unknown>): PlatformPackag
   };
 }
 
-export function usePlatformPackages(filters?: { status?: string; category?: string; lifecycle?: string }) {
-  const { data: session, status } = useSession();
-  const activeToken =
-    session?.accessToken ||
+function resolveActiveToken(sessionToken?: string | null): string | undefined {
+  return (
+    sessionToken ||
     (typeof window !== "undefined"
       ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+      : undefined)
+  );
+}
+
+export function usePlatformPackages(filters?: { status?: string; category?: string; lifecycle?: string }) {
+  const { data: session, status } = useSession();
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useQuery<PlatformPackageItem[]>({
     queryKey: ["platform-packages", filters?.status, filters?.category, filters?.lifecycle, activeToken],
@@ -284,11 +290,7 @@ export function usePlatformPackages(filters?: { status?: string; category?: stri
 
 export function usePackageKpiOverview(options?: { enabled?: boolean }) {
   const { data: session, status } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useQuery<PackageKpiOverview>({
     queryKey: ["platform-packages-overview", activeToken],
@@ -314,11 +316,7 @@ export function usePackageKpiOverview(options?: { enabled?: boolean }) {
 
 export function usePackageSubscriptions(packageCode?: string) {
   const { data: session, status } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useQuery<TenantPackageSubscriptionItem[]>({
     queryKey: ["platform-package-subscriptions", packageCode, activeToken],
@@ -341,11 +339,7 @@ export function usePackageSubscriptions(packageCode?: string) {
 
 export function useAllPackageSubscriptions() {
   const { data: session, status } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useQuery<TenantPackageSubscriptionItem[]>({
     queryKey: ["platform-all-package-subscriptions", activeToken],
@@ -369,11 +363,7 @@ export function useAllPackageSubscriptions() {
 export function useCreatePackage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useMutation({
     mutationFn: async (payload: CreatePackagePayload) => {
@@ -422,11 +412,7 @@ export function useCreatePackage() {
 export function useUpdatePackage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useMutation({
     mutationFn: async ({ code, payload }: { code: string; payload: UpdatePackagePayload }) => {
@@ -482,11 +468,7 @@ export function useUpdatePackage() {
 export function useTogglePublishPackage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useMutation({
     mutationFn: async ({ code, published }: { code: string; published: boolean }) => {
@@ -512,21 +494,27 @@ export function useTogglePublishPackage() {
 export function useGrantPackage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
-  const activeToken =
-    session?.accessToken ||
-    (typeof window !== "undefined"
-      ? (window as unknown as { __K2NET_AUTH__?: { token?: string } }).__K2NET_AUTH__?.token
-      : undefined);
+  const activeToken = resolveActiveToken(session?.accessToken);
 
   return useMutation({
     mutationFn: async (payload: GrantPackagePayload) => {
       const baseUrl = getBackendBaseUrl();
-      const res = await httpClient(`${baseUrl}/system/packages/grant`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        token: activeToken,
-      });
+      const backendPayload = {
+        organizationId: payload.organizationId,
+        packageId: payload.packageId || undefined,
+        packageCode: payload.packageCode,
+        durationDays: payload.durationDays,
+        grantNotes: payload.notes?.trim() || "Manual POC Grant",
+      };
+      const res = await httpClient(
+        `${baseUrl}/system/packages/organizations/${payload.organizationId}/grant`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(backendPayload),
+          token: activeToken,
+        }
+      );
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
@@ -538,6 +526,7 @@ export function useGrantPackage() {
       queryClient.invalidateQueries({ queryKey: ["platform-packages"] });
       queryClient.invalidateQueries({ queryKey: ["platform-packages-overview"] });
       queryClient.invalidateQueries({ queryKey: ["platform-package-subscriptions"] });
+      queryClient.invalidateQueries({ queryKey: ["platform-all-package-subscriptions"] });
     },
   });
 }

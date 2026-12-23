@@ -136,6 +136,22 @@ public class PlatformPackageAdminController {
                 .body(subscriptionService.grantPackageManually(orgId, request, adminUser));
     }
 
+    /**
+     * Alias kompatibel untuk pemberian paket POC ketika organizationId dikirim di request body.
+     */
+    @PostMapping("/grant")
+    @PreAuthorize("hasAuthority('system.packages.manage')")
+    public ResponseEntity<TenantPackageSubscriptionDto> grantPackageByPayload(
+            @Valid @RequestBody GrantPackageRequest request) {
+        if (request.getOrganizationId() == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "organizationId wajib diisi.");
+        }
+        String adminUser = resolveCurrentUser();
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(subscriptionService.grantPackageManually(request.getOrganizationId(), request, adminUser));
+    }
+
     private String resolveCurrentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getName() != null && !auth.getName().isBlank()) {
