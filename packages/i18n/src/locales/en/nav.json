@@ -317,6 +317,7 @@
   "net_upstream_bgp": "Upstream Transit & BGP",
   "net_tr069_acs": "TR-069 / GenieACS CPE",
   "net_wholesale_fiber": "Dark Fiber & Duct Leasing",
+  "net_edge_agents": "Hybrid Edge Agents",
   "bss_sec_intelligence": "Executive Intelligence",
   "bss_executive_analytics": "Executive ISP Analytics",
   "usage_sec_overview": "Usage & Quotas",

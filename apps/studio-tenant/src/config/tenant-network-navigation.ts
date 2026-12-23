@@ -1,4 +1,4 @@
-import { Activity, Globe, Layers, Network, Radio, Router, Wifi, Share2 } from "lucide-react";
+import { Activity, Cpu, Globe, Layers, Network, Radio, Router, Wifi, Share2 } from "lucide-react";
 import type { SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
 export const TENANT_NETWORK_SIDEBAR_CONFIG: SecondarySidebarConfig = {
@@ -92,6 +92,16 @@ export const TENANT_NETWORK_SIDEBAR_CONFIG: SecondarySidebarConfig = {
           description: "B2B dark fiber contracts, TIA-598 ACID core lock & outage SLA impact",
           shortcut: "N then W",
           requiredPermission: ["wholesale.view", "wholesale.manage", "network.view"],
+        },
+        {
+          id: "network-edge-agents",
+          title: "Hybrid Edge Agents",
+          translationKey: "nav.net_edge_agents",
+          href: "/network/edge-agents",
+          icon: Cpu,
+          description: "On-premise Go edge pollers, CGNAT job queue & WireGuard 10.201/16 tunnels",
+          shortcut: "N then E",
+          requiredPermission: ["edge.agent.view", "edge.agent.manage", "network.view"],
         },
       ],
     },

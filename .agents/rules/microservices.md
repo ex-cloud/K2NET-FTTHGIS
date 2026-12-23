@@ -21,6 +21,9 @@ Semua service internal berjalan pada port statis berikut:
 * `5012` - **gateway-ai** (AI Assistant FastAPI Python — RAG + SSE + pgvector)
 * `5013` - observability-gateway (Unified observability & health tracking)
 * `5014` - **gateway-auth** (Cloudflare-style Edge Auth BFF, Turnstile & 2-Realm OIDC token broker)
+* `5015` - **gateway-radius** (Multi-Tenant RADIUS AAA, RFC-5176 CoA & Curve25519 WireGuard keygen)
+* `5016` - **gateway-iot** (POP Power/Rectifier SNMP, BGP4-MIB probe & ODC IoT telemetry evaluator)
+* `on-premise` - **edge-agent** (`services/edge-agent`, standalone multi-arch Go binary / `ghcr.io/ex-cloud/k2net-ftthgis/edge-agent:latest` untuk POP ISP di balik NAT/CGNAT; outbound HTTPS 443 + WireGuard subnet `10.201.0.0/16`, tidak dijalankan di host cloud SaaS)
 
 *Saat membuat service atau port baru, pastikan didaftarkan juga di `docker/prometheus/prometheus.yml` untuk monitoring.*
 

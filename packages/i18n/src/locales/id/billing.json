@@ -720,6 +720,8 @@
   "usage_feat_siem_exporter_desc": "Streaming TLS CEF / Syslog RFC-5424 real-time dan ekspor batch forensik SHA-256.",
   "usage_feat_ai_ftth_designer": "AI FTTH Route & Splitter Auto-Planner",
   "usage_feat_ai_ftth_designer_desc": "Clustering ODP otomatis 1:8 vs 1:16, routing MST, auto-tiang, dan kalkulasi Capex BOQ.",
+  "usage_feat_hybrid_edge_agent": "Agen Edge Poller On-Premise & Tunnel WireGuard",
+  "usage_feat_hybrid_edge_agent_desc": "Jalankan agen Go ringan di POP di balik NAT/CGNAT untuk polling SNMP OLT lokal & RADIUS CoA.",
   "usage_feat_dark_fiber_leasing": "Sewa B2B Dark Fiber & Sub-Duct",
   "usage_feat_dark_fiber_leasing_desc": "Kunci reservasi core TIA-598 atomik, peta rute sewa, dan penagihan MRR wholesale B2B.",
   "usage_feat_qgis_desktop_sync": "Sinkronisasi QGIS Desktop OGC & PyQGIS",

@@ -720,6 +720,8 @@
   "usage_feat_siem_exporter_desc": "Real-time CEF / Syslog RFC-5424 TLS streaming and SHA-256 forensic batch exports.",
   "usage_feat_ai_ftth_designer": "AI FTTH Route & Splitter Auto-Planner",
   "usage_feat_ai_ftth_designer_desc": "Automated 1:8 vs 1:16 ODP clustering, MST routing, auto-poles, and Capex BOQ.",
+  "usage_feat_hybrid_edge_agent": "On-Premise Edge Poller & WireGuard Tunnel Agent",
+  "usage_feat_hybrid_edge_agent_desc": "Deploy lightweight Go agents inside POPs behind NAT/CGNAT for local SNMP OLT polling & RADIUS CoA.",
   "usage_feat_dark_fiber_leasing": "B2B Dark Fiber & Duct Space Leasing",
   "usage_feat_dark_fiber_leasing_desc": "Atomic TIA-598 core reservation locks, route maps, and B2B wholesale MRR billing.",
   "usage_feat_qgis_desktop_sync": "QGIS Desktop OGC & PyQGIS Sync",

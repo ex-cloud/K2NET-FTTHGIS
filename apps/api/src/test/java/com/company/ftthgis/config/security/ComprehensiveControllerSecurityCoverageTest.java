@@ -59,6 +59,9 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "PublicInvoicePayController.getPublicInvoice",
             "PublicInvoicePayController.initiatePublicCheckout",
             "PublicIotIngestController.ingestReading",
+            "PublicEdgeAgentController.heartbeat",
+            "PublicEdgeAgentController.claimNextJob",
+            "PublicEdgeAgentController.submitJobResult",
             
             // Impersonation Protocol Bridge (Dijaga oleh single-use short-lived exchange-token / X-Impersonation-Session-Id header)
             "ImpersonationController.exchange",
