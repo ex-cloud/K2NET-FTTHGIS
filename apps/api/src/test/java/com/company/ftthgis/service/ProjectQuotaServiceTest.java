@@ -12,7 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -352,6 +354,100 @@ class ProjectQuotaServiceTest {
         when(tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(orgId, LicenseStatus.ACTIVE))
                 .thenReturn(Optional.of(license));
         assertEquals(75, projectQuotaService.getEffectiveMaxMembers(org));
+    }
+
+    @Test
+    void testEffectiveMaxPopsAndRadiusNasAddPkgBoosterPopRadius() throws Exception {
+        plan.setMaxPops(3);
+        plan.setMaxRadiusNas(3);
+        com.fasterxml.jackson.databind.ObjectMapper realMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        ReflectionTestUtils.setField(projectQuotaService, "objectMapper", realMapper);
+
+        com.company.ftthgis.domain.tenant.entity.PlatformPackage boosterPkg =
+                com.company.ftthgis.domain.tenant.entity.PlatformPackage.builder()
+                        .code("PKG_BOOSTER_POP_RADIUS")
+                        .name("Micro-Booster +5 POP & +5 RADIUS NAS")
+                        .quotaDeltaJson("{\"deltaPops\": 5, \"deltaRadiusNas\": 5}")
+                        .build();
+        com.company.ftthgis.domain.tenant.entity.TenantPackageSubscription activeSub =
+                com.company.ftthgis.domain.tenant.entity.TenantPackageSubscription.builder()
+                        .platformPackage(boosterPkg)
+                        .build();
+
+        when(tenantPackageSubscriptionRepository.findActiveSubscriptionsByOrganizationId(eq(orgId), any(LocalDateTime.class)))
+                .thenReturn(java.util.List.of(activeSub));
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_pops")))
+                .thenReturn(Optional.empty());
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_radius_nas")))
+                .thenReturn(Optional.empty());
+
+        // Base 3 + Booster 5 = 8 POPs and 8 RADIUS NAS
+        assertEquals(8, projectQuotaService.getEffectiveMaxPops(org));
+        assertEquals(8, projectQuotaService.getEffectiveMaxRadiusNas(org));
+
+        // Verify active quota deltas expose deltaPops & deltaRadiusNas
+        java.util.Map<String, Integer> deltas = projectQuotaService.getActiveQuotaDeltas(orgId);
+        assertEquals(5, deltas.get("deltaPops"));
+        assertEquals(5, deltas.get("deltaRadiusNas"));
+
+        // Verify license override stacks cleanly with PKG_BOOSTER_POP_RADIUS
+        TenantLicense license = TenantLicense.builder()
+                .status(LicenseStatus.ACTIVE)
+                .overrideMaxPops(10)
+                .overrideMaxRadiusNas(12)
+                .build();
+        when(tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(orgId, LicenseStatus.ACTIVE))
+                .thenReturn(Optional.of(license));
+        assertEquals(15, projectQuotaService.getEffectiveMaxPops(org));
+        assertEquals(17, projectQuotaService.getEffectiveMaxRadiusNas(org));
+    }
+
+    @Test
+    void testAssertCanCreatePopAndRadiusNasEnforceBoostedQuota() {
+        plan.setMaxPops(1);
+        plan.setMaxRadiusNas(1);
+        com.company.ftthgis.domain.network.repository.NetworkPopRepository popRepo =
+                Mockito.mock(com.company.ftthgis.domain.network.repository.NetworkPopRepository.class);
+        com.company.ftthgis.domain.radius.repository.RadiusNasDeviceRepository nasRepo =
+                Mockito.mock(com.company.ftthgis.domain.radius.repository.RadiusNasDeviceRepository.class);
+        ReflectionTestUtils.setField(projectQuotaService, "networkPopRepository", popRepo);
+        ReflectionTestUtils.setField(projectQuotaService, "radiusNasDeviceRepository", nasRepo);
+        ReflectionTestUtils.setField(projectQuotaService, "objectMapper", new com.fasterxml.jackson.databind.ObjectMapper());
+
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_pops")))
+                .thenReturn(Optional.empty());
+        when(organizationConfigRepository.findByOrganizationAndConfigKeyIgnoreCase(any(), eq("max_radius_nas")))
+                .thenReturn(Optional.empty());
+        when(tenantPackageSubscriptionRepository.findActiveSubscriptionsByOrganizationId(eq(orgId), any(LocalDateTime.class)))
+                .thenReturn(java.util.List.of());
+        when(popRepo.countByOrganizationId(orgId)).thenReturn(1L);
+        when(nasRepo.countByOrganizationId(orgId)).thenReturn(1L);
+
+        QuotaExceededException popEx = assertThrows(QuotaExceededException.class,
+                () -> projectQuotaService.assertCanCreatePop(org));
+        assertEquals("POP_QUOTA_EXCEEDED", popEx.getErrorCode());
+        assertTrue(popEx.getMessage().contains("PKG_BOOSTER_POP_RADIUS"));
+
+        QuotaExceededException nasEx = assertThrows(QuotaExceededException.class,
+                () -> projectQuotaService.assertCanCreateRadiusNas(org));
+        assertEquals("RADIUS_NAS_QUOTA_EXCEEDED", nasEx.getErrorCode());
+        assertTrue(nasEx.getMessage().contains("PKG_BOOSTER_POP_RADIUS"));
+
+        // Now activate PKG_BOOSTER_POP_RADIUS (+5 POP, +5 NAS) -> limit becomes 6, both succeed!
+        com.company.ftthgis.domain.tenant.entity.PlatformPackage boosterPkg =
+                com.company.ftthgis.domain.tenant.entity.PlatformPackage.builder()
+                        .code("PKG_BOOSTER_POP_RADIUS")
+                        .quotaDeltaJson("{\"deltaPops\": 5, \"deltaRadiusNas\": 5}")
+                        .build();
+        com.company.ftthgis.domain.tenant.entity.TenantPackageSubscription activeSub =
+                com.company.ftthgis.domain.tenant.entity.TenantPackageSubscription.builder()
+                        .platformPackage(boosterPkg)
+                        .build();
+        when(tenantPackageSubscriptionRepository.findActiveSubscriptionsByOrganizationId(eq(orgId), any(LocalDateTime.class)))
+                .thenReturn(java.util.List.of(activeSub));
+
+        assertDoesNotThrow(() -> projectQuotaService.assertCanCreatePop(org));
+        assertDoesNotThrow(() -> projectQuotaService.assertCanCreateRadiusNas(org));
     }
 }
 

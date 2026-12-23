@@ -96,6 +96,8 @@ public class TenantUsageTelemetryService {
         int boosterOdps = projectQuotaService.getActivePackageDelta(org.getId(), "deltaOdps");
         int boosterCustomers = projectQuotaService.getActivePackageDelta(org.getId(), "deltaCustomers");
         int boosterStorageGb = projectQuotaService.getActivePackageDelta(org.getId(), "deltaStorageGb");
+        int boosterPops = projectQuotaService.getActivePackageDelta(org.getId(), "deltaPops");
+        int boosterRadiusNas = projectQuotaService.getActivePackageDelta(org.getId(), "deltaRadiusNas");
 
         int apiRateLimitRpm = resolveApiRateLimitRpm(plan, activeSub, planTier);
 
@@ -129,11 +131,11 @@ public class TenantUsageTelemetryService {
         List<UsageMetricCard> metrics = List.of(
                 buildMetric("storage", "section-storage", round3(usedStorageGb), maxStorageGb, boosterStorageGb, "GB"),
                 buildMetric("projects", "section-network", usedActiveProjects, maxProjects, 0, "projects"),
-                buildMetric("pops", "section-network", usedPops, maxPops, 0, "POP"),
+                buildMetric("pops", "section-network", usedPops, maxPops, boosterPops, "POP"),
                 buildMetric("olts", "section-network", usedOlts, maxOlts, boosterOlts, "OLT"),
                 buildMetric("odcs", "section-network", usedOdcs, maxOdcs, 0, "ODC"),
                 buildMetric("odps", "section-network", usedOdps, maxOdps, boosterOdps, "ODP"),
-                buildMetric("radius_nas", "section-network", usedRadiusNas, maxRadiusNas, 0, "NAS"),
+                buildMetric("radius_nas", "section-network", usedRadiusNas, maxRadiusNas, boosterRadiusNas, "NAS"),
                 buildMetric("customers", "section-subscribers", usedCustomers, maxCustomers, boosterCustomers, "subscribers"),
                 buildMetric("members", "section-subscribers", usedMembers, maxMembers, 0, "seats"),
                 buildMetric("api_events", "section-activity", activity.totalEvents(), apiRateLimitRpm, 0, "events")

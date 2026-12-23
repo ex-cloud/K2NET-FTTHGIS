@@ -72,15 +72,29 @@ function formatPrice(
   return t("packages.card.price_per_month", { price: formatted });
 }
 
-function parseQuotaDelta(jsonStr?: string): { olt: number; odp: number; storageGb?: number; customers?: number } | null {
+function readDelta(parsed: Record<string, unknown>, keys: string[]): number {
+  for (const key of keys) {
+    const val = Number(parsed[key] ?? 0);
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+  return 0;
+}
+
+function parseQuotaDelta(
+  jsonStr?: string
+): { olt: number; odp: number; storageGb?: number; customers?: number; pops?: number; radiusNas?: number } | null {
   if (!jsonStr) return null;
   try {
-    const parsed = typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr;
-    const olt = Number(parsed.deltaOlts || parsed.olt || parsed.extraOlts || 0);
-    const odp = Number(parsed.deltaOdps || parsed.odp || parsed.extraOdps || 0);
-    const storageGb = Number(parsed.deltaStorageGb || parsed.storage || 0);
-    const customers = Number(parsed.deltaCustomers || parsed.customers || 0);
-    if (olt > 0 || odp > 0 || storageGb > 0 || customers > 0) return { olt, odp, storageGb, customers };
+    const parsed = (typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr) as Record<string, unknown>;
+    const result = {
+      olt: readDelta(parsed, ["deltaOlts", "olt", "extraOlts"]),
+      odp: readDelta(parsed, ["deltaOdps", "odp", "extraOdps"]),
+      storageGb: readDelta(parsed, ["deltaStorageGb", "storageGb", "storage"]),
+      customers: readDelta(parsed, ["deltaCustomers", "customers", "extraCustomers"]),
+      pops: readDelta(parsed, ["deltaPops", "pops", "pop", "extraPops"]),
+      radiusNas: readDelta(parsed, ["deltaRadiusNas", "radiusNas", "nas", "extraRadiusNas"]),
+    };
+    if (Object.values(result).some((v) => v > 0)) return result;
   } catch {
     // ignore
   }
@@ -228,7 +242,13 @@ function CardQuotaBadge({
   const { t } = useTranslation();
 
   const text =
-    quotaDelta.customers && quotaDelta.customers > 0
+    quotaDelta.pops && quotaDelta.pops > 0 && quotaDelta.radiusNas && quotaDelta.radiusNas > 0
+      ? t("packages.marketplace.quota_boost_pops_radius", { pops: quotaDelta.pops, radiusNas: quotaDelta.radiusNas })
+      : quotaDelta.pops && quotaDelta.pops > 0
+      ? t("packages.marketplace.quota_boost_pops_only", { pops: quotaDelta.pops })
+      : quotaDelta.radiusNas && quotaDelta.radiusNas > 0
+      ? t("packages.marketplace.quota_boost_radius_only", { radiusNas: quotaDelta.radiusNas })
+      : quotaDelta.customers && quotaDelta.customers > 0
       ? t("packages.marketplace.quota_boost_customers_only", { customers: quotaDelta.customers.toLocaleString() })
       : quotaDelta.storageGb && quotaDelta.storageGb > 0
       ? t("packages.marketplace.quota_boost_storage", { storage: quotaDelta.storageGb })

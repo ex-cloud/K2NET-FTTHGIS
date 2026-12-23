@@ -182,8 +182,12 @@ public class OrganizationSubscriptionService {
             trialDaysRemaining = Math.max(0, Duration.between(LocalDateTime.now(), org.getTrialExpiresAt()).toDays());
         }
 
-        boolean isOverQuota = org.getOverQuotaMode() != null && org.getOverQuotaMode() 
-                || (usedActiveProjects > effectiveMaxProjects || usedOlts > effectiveMaxOlts || usedOdps > effectiveMaxOdps);
+        boolean isOverQuota = org.getOverQuotaMode() != null && org.getOverQuotaMode()
+                || (usedActiveProjects > effectiveMaxProjects
+                || usedOlts > effectiveMaxOlts
+                || usedOdps > effectiveMaxOdps
+                || usedPops > effectiveMaxPops
+                || usedRadiusNas > effectiveMaxRadiusNas);
         boolean isSoftLocked = org.isSoftLocked();
 
         String planName = plan != null ? plan.getName() : "PRO";
@@ -236,9 +240,11 @@ public class OrganizationSubscriptionService {
                 .maxPops(effectiveMaxPops)
                 .usedPops(usedPops)
                 .effectiveMaxPops(effectiveMaxPops)
+                .packageBoosterPops(projectQuotaService.getActivePackageDelta(org.getId(), "deltaPops"))
                 .maxRadiusNas(effectiveMaxRadiusNas)
                 .usedRadiusNas(usedRadiusNas)
                 .effectiveMaxRadiusNas(effectiveMaxRadiusNas)
+                .packageBoosterRadiusNas(projectQuotaService.getActivePackageDelta(org.getId(), "deltaRadiusNas"))
                 .trialExpiresAt(org.getTrialExpiresAt())
                 .isTrialExpired(isTrialExpired)
                 .trialDaysRemaining(trialDaysRemaining)

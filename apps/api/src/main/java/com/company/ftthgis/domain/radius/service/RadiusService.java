@@ -71,6 +71,9 @@ public class RadiusService {
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
 
+    @Autowired(required = false)
+    private com.company.ftthgis.service.ProjectQuotaService projectQuotaService;
+
     @Value("${app.radius.wireguard-server-endpoint:radius.kdua.net:51820}")
     private String defaultWireguardEndpoint;
 
@@ -97,9 +100,11 @@ public class RadiusService {
         Organization org = organizationRepository.findById(orgId).orElse(null);
         List<RadiusNasDevice> nasList = nasRepository.findAllByOrgAndOptionalProject(orgId, projectId);
         long activeNas = nasList.stream().filter(n -> Boolean.TRUE.equals(n.getIsActive())).count();
-        int maxNas = (org != null && org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getMaxRadiusNas() != null)
-                ? org.getSubscriptionPlan().getMaxRadiusNas()
-                : 3;
+        int maxNas = (projectQuotaService != null && org != null)
+                ? projectQuotaService.getEffectiveMaxRadiusNas(org)
+                : ((org != null && org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getMaxRadiusNas() != null)
+                        ? org.getSubscriptionPlan().getMaxRadiusNas()
+                        : 3);
 
         long activeSessions = countRadacctSessions(orgId, projectId, true);
         long syncedAccounts = countRadcheckUsers(orgId, projectId);
@@ -140,15 +145,21 @@ public class RadiusService {
             throw new AccessDeniedException("Cross-tenant project access denied.");
         }
 
-        // Enforce subscription plan max_radius_nas quota
-        int maxNas = (org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getMaxRadiusNas() != null)
-                ? org.getSubscriptionPlan().getMaxRadiusNas() : 3;
-        long currentNasCount = nasRepository.countByOrganizationId(orgId);
-        if (currentNasCount >= maxNas) {
-            throw new ResponseStatusException(
-                    HttpStatus.PAYMENT_REQUIRED,
-                    "RADIUS NAS quota exceeded (" + currentNasCount + "/" + maxNas + "). Upgrade plan to add more BNG/NAS routers."
-            );
+        // Enforce effective max_radius_nas quota (Plan + License/Config Override + PKG_BOOSTER_POP_RADIUS) with PESSIMISTIC_WRITE lock
+        if (projectQuotaService != null) {
+            projectQuotaService.assertCanCreateRadiusNas(org);
+        } else {
+            int maxNas = (org.getSubscriptionPlan() != null && org.getSubscriptionPlan().getMaxRadiusNas() != null)
+                    ? org.getSubscriptionPlan().getMaxRadiusNas() : 3;
+            long currentNasCount = nasRepository.countByOrganizationId(orgId);
+            if (currentNasCount >= maxNas) {
+                throw new com.company.ftthgis.api.exception.QuotaExceededException(
+                        "RADIUS_NAS_QUOTA_EXCEEDED",
+                        "RADIUS NAS quota exceeded (" + currentNasCount + "/" + maxNas + "). Upgrade plan or activate PKG_BOOSTER_POP_RADIUS to add more BNG/NAS routers.",
+                        (int) currentNasCount,
+                        maxNas
+                );
+            }
         }
 
         String name = req.getName() != null ? req.getName().trim() : "";

@@ -155,6 +155,14 @@ public class ProjectQuotaService {
                     } else if ("deltaStorageGb".equalsIgnoreCase(deltaKey)) {
                         if (node.has("storageGb")) sum += node.get("storageGb").asInt(0);
                         else if (node.has("storage")) sum += node.get("storage").asInt(0);
+                    } else if ("deltaPops".equalsIgnoreCase(deltaKey)) {
+                        if (node.has("pops")) sum += node.get("pops").asInt(0);
+                        else if (node.has("pop")) sum += node.get("pop").asInt(0);
+                        else if (node.has("extraPops")) sum += node.get("extraPops").asInt(0);
+                    } else if ("deltaRadiusNas".equalsIgnoreCase(deltaKey)) {
+                        if (node.has("radiusNas")) sum += node.get("radiusNas").asInt(0);
+                        else if (node.has("nas")) sum += node.get("nas").asInt(0);
+                        else if (node.has("extraRadiusNas")) sum += node.get("extraRadiusNas").asInt(0);
                     }
                 }
             }
@@ -175,6 +183,8 @@ public class ProjectQuotaService {
         map.put("deltaOdps", getActivePackageDelta(orgId, "deltaOdps"));
         map.put("deltaCustomers", getActivePackageDelta(orgId, "deltaCustomers"));
         map.put("deltaStorageGb", getActivePackageDelta(orgId, "deltaStorageGb"));
+        map.put("deltaPops", getActivePackageDelta(orgId, "deltaPops"));
+        map.put("deltaRadiusNas", getActivePackageDelta(orgId, "deltaRadiusNas"));
         return map;
     }
 
@@ -195,9 +205,12 @@ public class ProjectQuotaService {
         int maxPops = getEffectiveMaxPops(org);
         long usedPops = getUsedPops(org.getId());
         int maxRadiusNas = getEffectiveMaxRadiusNas(org);
+        long usedRadiusNas = getUsedRadiusNas(org.getId());
         int boosterOlts = getActivePackageDelta(org.getId(), "deltaOlts");
         int boosterOdps = getActivePackageDelta(org.getId(), "deltaOdps");
         int boosterCustomers = getActivePackageDelta(org.getId(), "deltaCustomers");
+        int boosterPops = getActivePackageDelta(org.getId(), "deltaPops");
+        int boosterRadiusNas = getActivePackageDelta(org.getId(), "deltaRadiusNas");
 
         java.util.Map<String, Object> summary = new java.util.HashMap<>();
         int maxOlts = getEffectiveMaxOlts(org);
@@ -220,7 +233,10 @@ public class ProjectQuotaService {
         summary.put("effectiveMaxMembers", maxMembers);
         summary.put("effectiveMaxPops", maxPops);
         summary.put("usedPops", usedPops);
+        summary.put("packageBoosterPops", boosterPops);
         summary.put("effectiveMaxRadiusNas", maxRadiusNas);
+        summary.put("usedRadiusNas", usedRadiusNas);
+        summary.put("packageBoosterRadiusNas", boosterRadiusNas);
         summary.put("effectiveMaxHomepasses", getEffectiveMaxHomepasses(org));
         summary.put("usedHomepasses", getUsedHomepasses(org.getId()));
         summary.put("effectiveMaxStorageGb", maxStorageGb);
@@ -628,9 +644,17 @@ public class ProjectQuotaService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.network.repository.NetworkPopRepository networkPopRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.radius.repository.RadiusNasDeviceRepository radiusNasDeviceRepository;
+
     public long getUsedPops(UUID orgId) {
         if (orgId == null || networkPopRepository == null) return 0;
         return networkPopRepository.countByOrganizationId(orgId);
+    }
+
+    public long getUsedRadiusNas(UUID orgId) {
+        if (orgId == null || radiusNasDeviceRepository == null) return 0;
+        return radiusNasDeviceRepository.countByOrganizationId(orgId);
     }
 
     @Transactional
@@ -645,7 +669,26 @@ public class ProjectQuotaService {
             throw new QuotaExceededException(
                     "POP_QUOTA_EXCEEDED",
                     "POP site quota exceeded: Your current plan allows up to " + effectiveMax +
-                            " POP sites (" + currentUsed + "/" + effectiveMax + " registered). Please upgrade your plan.",
+                            " POP sites (" + currentUsed + "/" + effectiveMax + " registered). Please upgrade your plan or activate Micro-Booster +5 POP & +5 RADIUS NAS (PKG_BOOSTER_POP_RADIUS).",
+                    (int) currentUsed,
+                    effectiveMax
+            );
+        }
+    }
+
+    @Transactional
+    public void assertCanCreateRadiusNas(Organization org) {
+        if (org == null) return;
+        lockOrganizationForQuota(org);
+        int effectiveMax = getEffectiveMaxRadiusNas(org);
+        long currentUsed = getUsedRadiusNas(org.getId());
+        if (currentUsed >= effectiveMax) {
+            log.warn("🚫 RADIUS NAS Quota Exceeded: Org {} reached NAS router limit ({}/{})",
+                    org.getName(), currentUsed, effectiveMax);
+            throw new QuotaExceededException(
+                    "RADIUS_NAS_QUOTA_EXCEEDED",
+                    "RADIUS NAS quota exceeded: Your current plan allows up to " + effectiveMax +
+                            " RADIUS NAS/BNG routers (" + currentUsed + "/" + effectiveMax + " registered). Please upgrade your plan or activate Micro-Booster +5 POP & +5 RADIUS NAS (PKG_BOOSTER_POP_RADIUS).",
                     (int) currentUsed,
                     effectiveMax
             );
@@ -654,36 +697,42 @@ public class ProjectQuotaService {
 
     public int getEffectiveMaxPops(Organization org) {
         if (org == null) return 0;
-        if (tenantLicenseRepository != null && org.getId() != null) {
-            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
-                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
-            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxPops() != null) {
-                return activeLicenseOpt.get().getOverrideMaxPops();
-            }
+        int baseLimit;
+        Optional<TenantLicense> activeLicenseOpt = (tenantLicenseRepository != null && org.getId() != null)
+                ? tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE)
+                : Optional.empty();
+        if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxPops() != null) {
+            baseLimit = activeLicenseOpt.get().getOverrideMaxPops();
+        } else {
+            SubscriptionPlan plan = org.getSubscriptionPlan();
+            int fallbackByTier = (plan != null && plan.getMaxPops() != null) ? plan.getMaxPops()
+                    : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 100
+                    : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 15
+                    : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 3 : 1);
+            baseLimit = getConfigInt(org, "max_pops", fallbackByTier);
         }
-        SubscriptionPlan plan = org.getSubscriptionPlan();
-        int fallbackByTier = (plan != null && plan.getMaxPops() != null) ? plan.getMaxPops()
-                : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 100
-                : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 15
-                : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 3 : 1);
-        return getConfigInt(org, "max_pops", fallbackByTier);
+        int packageBooster = getActivePackageDelta(org.getId(), "deltaPops");
+        return baseLimit + packageBooster;
     }
 
     public int getEffectiveMaxRadiusNas(Organization org) {
         if (org == null) return 0;
-        if (tenantLicenseRepository != null && org.getId() != null) {
-            Optional<TenantLicense> activeLicenseOpt = tenantLicenseRepository
-                    .findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE);
-            if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxRadiusNas() != null) {
-                return activeLicenseOpt.get().getOverrideMaxRadiusNas();
-            }
+        int baseLimit;
+        Optional<TenantLicense> activeLicenseOpt = (tenantLicenseRepository != null && org.getId() != null)
+                ? tenantLicenseRepository.findFirstByOrganizationIdAndStatusOrderByCreatedAtDesc(org.getId(), LicenseStatus.ACTIVE)
+                : Optional.empty();
+        if (activeLicenseOpt.isPresent() && activeLicenseOpt.get().getOverrideMaxRadiusNas() != null) {
+            baseLimit = activeLicenseOpt.get().getOverrideMaxRadiusNas();
+        } else {
+            SubscriptionPlan plan = org.getSubscriptionPlan();
+            int fallbackByTier = (plan != null && plan.getMaxRadiusNas() != null) ? plan.getMaxRadiusNas()
+                    : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 100
+                    : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 15
+                    : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 3 : 1);
+            baseLimit = getConfigInt(org, "max_radius_nas", fallbackByTier);
         }
-        SubscriptionPlan plan = org.getSubscriptionPlan();
-        int fallbackByTier = (plan != null && plan.getMaxRadiusNas() != null) ? plan.getMaxRadiusNas()
-                : ("ENTERPRISE".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 100
-                : "PRO".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 15
-                : "STARTER".equalsIgnoreCase(plan != null ? plan.getName() : "") ? 3 : 1);
-        return getConfigInt(org, "max_radius_nas", fallbackByTier);
+        int packageBooster = getActivePackageDelta(org.getId(), "deltaRadiusNas");
+        return baseLimit + packageBooster;
     }
 
     private int getConfigInt(Organization org, String key, int defaultValue) {

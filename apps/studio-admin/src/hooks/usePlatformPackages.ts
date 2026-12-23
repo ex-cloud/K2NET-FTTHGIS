@@ -42,6 +42,10 @@ export interface PlatformPackageItem {
   includedInTiers?: string[];
   quotaDeltaOlt?: number;
   quotaDeltaOdp?: number;
+  quotaDeltaStorageGb?: number;
+  quotaDeltaCustomers?: number;
+  quotaDeltaPops?: number;
+  quotaDeltaRadiusNas?: number;
   published: boolean;
   lifecycleStatus?: "PUBLISHED" | "DRAFT" | "CORE_BUNDLED" | "DEPRECATED" | string;
   prerequisiteCodes?: string[];
@@ -93,6 +97,10 @@ export interface CreatePackagePayload {
   includedInTiers?: string[];
   quotaDeltaOlt?: number;
   quotaDeltaOdp?: number;
+  quotaDeltaStorageGb?: number;
+  quotaDeltaCustomers?: number;
+  quotaDeltaPops?: number;
+  quotaDeltaRadiusNas?: number;
   published?: boolean;
   prerequisiteCodes?: string[];
   conflictCodes?: string[];
@@ -108,6 +116,10 @@ export interface UpdatePackagePayload {
   includedInTiers?: string[];
   quotaDeltaOlt?: number;
   quotaDeltaOdp?: number;
+  quotaDeltaStorageGb?: number;
+  quotaDeltaCustomers?: number;
+  quotaDeltaPops?: number;
+  quotaDeltaRadiusNas?: number;
   published?: boolean;
   prerequisiteCodes?: string[];
   conflictCodes?: string[];
@@ -120,28 +132,67 @@ export interface GrantPackagePayload {
   notes?: string;
 }
 
-function parsePackageQuotaDelta(item: Record<string, unknown>): { olt: number; odp: number } {
-  let olt = typeof item.quotaDeltaOlt === "number" ? item.quotaDeltaOlt : undefined;
-  let odp = typeof item.quotaDeltaOdp === "number" ? item.quotaDeltaOdp : undefined;
+function readQuotaNumber(
+  directVal: unknown,
+  q: Record<string, unknown> | null,
+  keys: string[]
+): number {
+  if (typeof directVal === "number" && Number.isFinite(directVal)) return directVal;
+  if (!q) return 0;
+  for (const key of keys) {
+    if (q[key] !== undefined && q[key] !== null) {
+      const n = Number(q[key]);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return 0;
+}
+
+function parsePackageQuotaDelta(item: Record<string, unknown>): {
+  olt: number;
+  odp: number;
+  storageGb: number;
+  customers: number;
+  pops: number;
+  radiusNas: number;
+} {
+  let q: Record<string, unknown> | null = null;
   if (item.quotaDeltaJson) {
     try {
-      const q =
+      q =
         typeof item.quotaDeltaJson === "string"
           ? (JSON.parse(item.quotaDeltaJson) as Record<string, unknown>)
           : (item.quotaDeltaJson as Record<string, unknown>);
-      if (olt === undefined) {
-        const val = q.deltaOlts !== undefined ? q.deltaOlts : q.olt;
-        if (val !== undefined) olt = Number(val);
-      }
-      if (odp === undefined) {
-        const val = q.deltaOdps !== undefined ? q.deltaOdps : q.odp;
-        if (val !== undefined) odp = Number(val);
-      }
     } catch {
-      // ignore parse error
+      q = null;
     }
   }
-  return { olt: olt ?? 0, odp: odp ?? 0 };
+  return {
+    olt: readQuotaNumber(item.quotaDeltaOlt, q, ["deltaOlts", "olt", "extraOlts"]),
+    odp: readQuotaNumber(item.quotaDeltaOdp, q, ["deltaOdps", "odp", "extraOdps"]),
+    storageGb: readQuotaNumber(item.quotaDeltaStorageGb, q, ["deltaStorageGb", "storageGb", "storage"]),
+    customers: readQuotaNumber(item.quotaDeltaCustomers, q, ["deltaCustomers", "customers", "extraCustomers"]),
+    pops: readQuotaNumber(item.quotaDeltaPops, q, ["deltaPops", "pops", "pop", "extraPops"]),
+    radiusNas: readQuotaNumber(item.quotaDeltaRadiusNas, q, ["deltaRadiusNas", "radiusNas", "nas", "extraRadiusNas"]),
+  };
+}
+
+function buildCanonicalQuotaDeltaJson(payload: {
+  quotaDeltaOlt?: number;
+  quotaDeltaOdp?: number;
+  quotaDeltaStorageGb?: number;
+  quotaDeltaCustomers?: number;
+  quotaDeltaPops?: number;
+  quotaDeltaRadiusNas?: number;
+}): string | null {
+  const quotaDelta: Record<string, number> = {};
+  if (payload.quotaDeltaOlt && payload.quotaDeltaOlt > 0) quotaDelta.deltaOlts = payload.quotaDeltaOlt;
+  if (payload.quotaDeltaOdp && payload.quotaDeltaOdp > 0) quotaDelta.deltaOdps = payload.quotaDeltaOdp;
+  if (payload.quotaDeltaStorageGb && payload.quotaDeltaStorageGb > 0) quotaDelta.deltaStorageGb = payload.quotaDeltaStorageGb;
+  if (payload.quotaDeltaCustomers && payload.quotaDeltaCustomers > 0) quotaDelta.deltaCustomers = payload.quotaDeltaCustomers;
+  if (payload.quotaDeltaPops && payload.quotaDeltaPops > 0) quotaDelta.deltaPops = payload.quotaDeltaPops;
+  if (payload.quotaDeltaRadiusNas && payload.quotaDeltaRadiusNas > 0) quotaDelta.deltaRadiusNas = payload.quotaDeltaRadiusNas;
+  return Object.keys(quotaDelta).length > 0 ? JSON.stringify(quotaDelta) : null;
 }
 
 function parsePackageDescription(item: Record<string, unknown>): string {
@@ -163,7 +214,7 @@ function parsePackageDescription(item: Record<string, unknown>): string {
 }
 
 function mapToPlatformPackageItem(item: Record<string, unknown>): PlatformPackageItem {
-  const { olt, odp } = parsePackageQuotaDelta(item);
+  const { olt, odp, storageGb, customers, pops, radiusNas } = parsePackageQuotaDelta(item);
   const description = parsePackageDescription(item);
   const rawBilling = item.billingType;
   const billingType =
@@ -183,6 +234,10 @@ function mapToPlatformPackageItem(item: Record<string, unknown>): PlatformPackag
     includedInTiers: Array.isArray(item.includedInTiers) ? (item.includedInTiers as string[]) : [],
     quotaDeltaOlt: olt,
     quotaDeltaOdp: odp,
+    quotaDeltaStorageGb: storageGb,
+    quotaDeltaCustomers: customers,
+    quotaDeltaPops: pops,
+    quotaDeltaRadiusNas: radiusNas,
     published: Boolean(item.published ?? item.isPublished ?? true),
     lifecycleStatus: String(item.lifecycleStatus || (item.published ?? item.isPublished ? "PUBLISHED" : "DRAFT")),
     prerequisiteCodes: Array.isArray(item.prerequisiteCodes) ? (item.prerequisiteCodes as string[]) : [],
@@ -323,9 +378,7 @@ export function useCreatePackage() {
   return useMutation({
     mutationFn: async (payload: CreatePackagePayload) => {
       const baseUrl = getBackendBaseUrl();
-      const quotaDelta: Record<string, number> = {};
-      if (payload.quotaDeltaOlt !== undefined) quotaDelta.olt = payload.quotaDeltaOlt;
-      if (payload.quotaDeltaOdp !== undefined) quotaDelta.odp = payload.quotaDeltaOdp;
+      const quotaDeltaJson = buildCanonicalQuotaDeltaJson(payload);
 
       const metadata: Record<string, unknown> = {};
       if (payload.description) metadata.description = payload.description;
@@ -339,7 +392,7 @@ export function useCreatePackage() {
         priceMonthly: payload.priceIdr,
         minPlanTier: payload.minimumTier || "FREE",
         includedInTiers: payload.includedInTiers || [],
-        quotaDeltaJson: Object.keys(quotaDelta).length > 0 ? JSON.stringify(quotaDelta) : null,
+        quotaDeltaJson,
         metadataJson: Object.keys(metadata).length > 0 ? JSON.stringify(metadata) : null,
         isPublished: payload.published ?? true,
         prerequisiteCodes: payload.prerequisiteCodes || [],
@@ -378,9 +431,14 @@ export function useUpdatePackage() {
   return useMutation({
     mutationFn: async ({ code, payload }: { code: string; payload: UpdatePackagePayload }) => {
       const baseUrl = getBackendBaseUrl();
-      const quotaDelta: Record<string, number> = {};
-      if (payload.quotaDeltaOlt !== undefined) quotaDelta.olt = payload.quotaDeltaOlt;
-      if (payload.quotaDeltaOdp !== undefined) quotaDelta.odp = payload.quotaDeltaOdp;
+      const hasAnyDeltaField =
+        payload.quotaDeltaOlt !== undefined ||
+        payload.quotaDeltaOdp !== undefined ||
+        payload.quotaDeltaStorageGb !== undefined ||
+        payload.quotaDeltaCustomers !== undefined ||
+        payload.quotaDeltaPops !== undefined ||
+        payload.quotaDeltaRadiusNas !== undefined;
+      const quotaDeltaJson = hasAnyDeltaField ? buildCanonicalQuotaDeltaJson(payload) : undefined;
 
       const metadata: Record<string, unknown> = {};
       if (payload.description !== undefined) metadata.description = payload.description;
@@ -395,7 +453,7 @@ export function useUpdatePackage() {
       if (payload.priceIdr !== undefined) backendPayload.priceMonthly = payload.priceIdr;
       if (payload.minimumTier !== undefined) backendPayload.minPlanTier = payload.minimumTier;
       if (payload.includedInTiers !== undefined) backendPayload.includedInTiers = payload.includedInTiers;
-      if (Object.keys(quotaDelta).length > 0) backendPayload.quotaDeltaJson = JSON.stringify(quotaDelta);
+      if (hasAnyDeltaField) backendPayload.quotaDeltaJson = quotaDeltaJson ?? "{}";
       if (Object.keys(metadata).length > 0) backendPayload.metadataJson = JSON.stringify(metadata);
       if (payload.published !== undefined) backendPayload.isPublished = payload.published;
       if (payload.prerequisiteCodes !== undefined) backendPayload.prerequisiteCodes = payload.prerequisiteCodes;

@@ -169,11 +169,13 @@ class Fase5RadiusIpamAndOltProvisioningTest {
         assertTrue(saved.isHasSharedSecret());
         assertTrue(saved.getWireguardIp().startsWith("10.200."));
 
-        // Quota exceeded (2/2) -> 402 PAYMENT_REQUIRED
+        // Quota exceeded (2/2) -> standardized QuotaExceededException (RADIUS_NAS_QUOTA_EXCEEDED)
         when(nasRepository.countByOrganizationId(orgAId)).thenReturn(2L);
-        ResponseStatusException quotaEx = assertThrows(ResponseStatusException.class, () ->
+        com.company.ftthgis.api.exception.QuotaExceededException quotaEx = assertThrows(
+                com.company.ftthgis.api.exception.QuotaExceededException.class, () ->
                 radiusService.createNasDevice(RadiusNasDeviceDto.builder().projectId(popA.getId()).name("CCR-EXTRA").build()));
-        assertEquals(HttpStatus.PAYMENT_REQUIRED, quotaEx.getStatusCode());
+        assertEquals("RADIUS_NAS_QUOTA_EXCEEDED", quotaEx.getErrorCode());
+        assertTrue(quotaEx.getMessage().contains("PKG_BOOSTER_POP_RADIUS"));
     }
 
     @Test

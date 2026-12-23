@@ -91,6 +91,45 @@ function IncludedTiersSelector({
   );
 }
 
+function QuotaBoostersGrid({
+  values,
+  onChange,
+  t,
+}: {
+  values: { olt: number; odp: number; storageGb: number; customers: number; pops: number; radiusNas: number };
+  onChange: (field: keyof typeof values, value: number) => void;
+  t: (key: string) => string;
+}) {
+  const fields: Array<{ key: keyof typeof values; labelKey: string }> = [
+    { key: "olt", labelKey: "packages.fields.quota_delta_olt" },
+    { key: "odp", labelKey: "packages.fields.quota_delta_odp" },
+    { key: "storageGb", labelKey: "packages.fields.quota_delta_storage_gb" },
+    { key: "customers", labelKey: "packages.fields.quota_delta_customers" },
+    { key: "pops", labelKey: "packages.fields.quota_delta_pops" },
+    { key: "radiusNas", labelKey: "packages.fields.quota_delta_radius_nas" },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-2.5 rounded-md bg-muted/20 border border-border/80">
+      {fields.map((f) => (
+        <div key={f.key}>
+          <label className="block font-semibold mb-1 text-foreground">
+            {t(f.labelKey)}
+          </label>
+          <Input
+            type="number"
+            min={0}
+            value={values[f.key]}
+            onChange={(e) => onChange(f.key, Number(e.target.value))}
+            placeholder="0"
+            className="h-8 font-mono text-xs bg-card border-border"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function EditPackageModal({
   open,
   onOpenChange,
@@ -121,6 +160,10 @@ export function EditPackageModal({
   const [includedInTiers, setIncludedInTiers] = React.useState<string[]>([]);
   const [quotaDeltaOlt, setQuotaDeltaOlt] = React.useState<number>(0);
   const [quotaDeltaOdp, setQuotaDeltaOdp] = React.useState<number>(0);
+  const [quotaDeltaStorageGb, setQuotaDeltaStorageGb] = React.useState<number>(0);
+  const [quotaDeltaCustomers, setQuotaDeltaCustomers] = React.useState<number>(0);
+  const [quotaDeltaPops, setQuotaDeltaPops] = React.useState<number>(0);
+  const [quotaDeltaRadiusNas, setQuotaDeltaRadiusNas] = React.useState<number>(0);
   const [published, setPublished] = React.useState<boolean>(false);
   const [prerequisiteCodes, setPrerequisiteCodes] = React.useState<string[]>([]);
   const [conflictCodes, setConflictCodes] = React.useState<string[]>([]);
@@ -138,6 +181,10 @@ export function EditPackageModal({
       setIncludedInTiers(Array.isArray(packageToEdit.includedInTiers) ? packageToEdit.includedInTiers : []);
       setQuotaDeltaOlt(packageToEdit.quotaDeltaOlt || 0);
       setQuotaDeltaOdp(packageToEdit.quotaDeltaOdp || 0);
+      setQuotaDeltaStorageGb(packageToEdit.quotaDeltaStorageGb || 0);
+      setQuotaDeltaCustomers(packageToEdit.quotaDeltaCustomers || 0);
+      setQuotaDeltaPops(packageToEdit.quotaDeltaPops || 0);
+      setQuotaDeltaRadiusNas(packageToEdit.quotaDeltaRadiusNas || 0);
       setPublished(Boolean(packageToEdit.published));
       setPrerequisiteCodes(packageToEdit.prerequisiteCodes || []);
       setConflictCodes(packageToEdit.conflictCodes || []);
@@ -152,6 +199,10 @@ export function EditPackageModal({
       setIncludedInTiers([]);
       setQuotaDeltaOlt(0);
       setQuotaDeltaOdp(0);
+      setQuotaDeltaStorageGb(0);
+      setQuotaDeltaCustomers(0);
+      setQuotaDeltaPops(0);
+      setQuotaDeltaRadiusNas(0);
       setPublished(false);
       setPrerequisiteCodes([]);
       setConflictCodes([]);
@@ -176,6 +227,10 @@ export function EditPackageModal({
           includedInTiers,
           quotaDeltaOlt: Number(quotaDeltaOlt) || 0,
           quotaDeltaOdp: Number(quotaDeltaOdp) || 0,
+          quotaDeltaStorageGb: Number(quotaDeltaStorageGb) || 0,
+          quotaDeltaCustomers: Number(quotaDeltaCustomers) || 0,
+          quotaDeltaPops: Number(quotaDeltaPops) || 0,
+          quotaDeltaRadiusNas: Number(quotaDeltaRadiusNas) || 0,
           published,
           prerequisiteCodes,
           conflictCodes,
@@ -192,6 +247,10 @@ export function EditPackageModal({
           includedInTiers,
           quotaDeltaOlt: Number(quotaDeltaOlt) || 0,
           quotaDeltaOdp: Number(quotaDeltaOdp) || 0,
+          quotaDeltaStorageGb: Number(quotaDeltaStorageGb) || 0,
+          quotaDeltaCustomers: Number(quotaDeltaCustomers) || 0,
+          quotaDeltaPops: Number(quotaDeltaPops) || 0,
+          quotaDeltaRadiusNas: Number(quotaDeltaRadiusNas) || 0,
           published,
           prerequisiteCodes,
           conflictCodes,
@@ -335,36 +394,26 @@ export function EditPackageModal({
 
           <IncludedTiersSelector tiers={availableTiers} selected={includedInTiers} onToggle={(tr) => setIncludedInTiers((prev) => (prev.includes(tr) ? prev.filter((x) => x !== tr) : [...prev, tr]))} label={t("packages.fields.included_in_tiers")} hint={t("packages.fields.included_in_tiers_hint")} />
 
-          {/* Row 4: Quota Boosters OLT & ODP */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-2.5 rounded-md bg-muted/20 border border-border/80">
-            <div>
-              <label className="block font-semibold mb-1 text-foreground">
-                {t("packages.fields.quota_delta_olt")}
-              </label>
-              <Input
-                type="number"
-                min={0}
-                value={quotaDeltaOlt}
-                onChange={(e) => setQuotaDeltaOlt(Number(e.target.value))}
-                placeholder="0"
-                className="h-8 font-mono text-xs bg-card border-border"
-              />
-            </div>
-
-            <div>
-              <label className="block font-semibold mb-1 text-foreground">
-                {t("packages.fields.quota_delta_odp")}
-              </label>
-              <Input
-                type="number"
-                min={0}
-                value={quotaDeltaOdp}
-                onChange={(e) => setQuotaDeltaOdp(Number(e.target.value))}
-                placeholder="0"
-                className="h-8 font-mono text-xs bg-card border-border"
-              />
-            </div>
-          </div>
+          {/* Row 4: Quota Boosters (OLT, ODP, Storage, Customers, POP, RADIUS NAS) */}
+          <QuotaBoostersGrid
+            values={{
+              olt: quotaDeltaOlt,
+              odp: quotaDeltaOdp,
+              storageGb: quotaDeltaStorageGb,
+              customers: quotaDeltaCustomers,
+              pops: quotaDeltaPops,
+              radiusNas: quotaDeltaRadiusNas,
+            }}
+            onChange={(field, val) => {
+              if (field === "olt") setQuotaDeltaOlt(val);
+              else if (field === "odp") setQuotaDeltaOdp(val);
+              else if (field === "storageGb") setQuotaDeltaStorageGb(val);
+              else if (field === "customers") setQuotaDeltaCustomers(val);
+              else if (field === "pops") setQuotaDeltaPops(val);
+              else setQuotaDeltaRadiusNas(val);
+            }}
+            t={(k) => t(k as never)}
+          />
 
           {/* Row 5: Description */}
           <div>

@@ -61,9 +61,11 @@ public class SubscriptionSummaryResponse {
     private int maxPops;
     private int usedPops;
     private int effectiveMaxPops;
+    private int packageBoosterPops;
     private int maxRadiusNas;
     private int usedRadiusNas;
     private int effectiveMaxRadiusNas;
+    private int packageBoosterRadiusNas;
 
     // Lifecycle & Dunning
     private LocalDateTime trialExpiresAt;

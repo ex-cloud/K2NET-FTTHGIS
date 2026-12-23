@@ -131,6 +131,36 @@ function PackageActionToolbar({
   );
 }
 
+function PackageQuotaDeltaStrip({
+  pkg,
+  label,
+}: {
+  pkg: PlatformPackageItem;
+  label: string;
+}) {
+  const chips: string[] = [];
+  if (pkg.quotaDeltaOlt && pkg.quotaDeltaOlt > 0) chips.push(`+${pkg.quotaDeltaOlt} OLT`);
+  if (pkg.quotaDeltaOdp && pkg.quotaDeltaOdp > 0) chips.push(`+${pkg.quotaDeltaOdp} ODP`);
+  if (pkg.quotaDeltaStorageGb && pkg.quotaDeltaStorageGb > 0) chips.push(`+${pkg.quotaDeltaStorageGb} GB`);
+  if (pkg.quotaDeltaCustomers && pkg.quotaDeltaCustomers > 0) chips.push(`+${pkg.quotaDeltaCustomers.toLocaleString()} SUB`);
+  if (pkg.quotaDeltaPops && pkg.quotaDeltaPops > 0) chips.push(`+${pkg.quotaDeltaPops} POP`);
+  if (pkg.quotaDeltaRadiusNas && pkg.quotaDeltaRadiusNas > 0) chips.push(`+${pkg.quotaDeltaRadiusNas} NAS`);
+
+  if (chips.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded bg-muted/30 border border-border/80 text-[11px] font-mono">
+      <Zap className="h-3 w-3 text-primary shrink-0" />
+      <span className="text-muted-foreground">{label}:</span>
+      {chips.map((chip) => (
+        <span key={chip} className="text-foreground font-semibold">
+          {chip}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function PackageCardItem({
   pkg,
   onEditPackage,
@@ -140,11 +170,6 @@ function PackageCardItem({
   formatPrice,
   t,
 }: PackageCardItemProps) {
-  const hasQuotaDelta = Boolean(
-    (pkg.quotaDeltaOlt && pkg.quotaDeltaOlt > 0) ||
-      (pkg.quotaDeltaOdp && pkg.quotaDeltaOdp > 0)
-  );
-
   return (
     <Card
       glowingEffect
@@ -207,24 +232,7 @@ function PackageCardItem({
         </div>
       )}
 
-      {hasQuotaDelta && (
-        <div className="flex items-center gap-2 p-1.5 rounded bg-muted/30 border border-border/80 text-[11px] font-mono">
-          <Zap className="h-3 w-3 text-amber-500 shrink-0" />
-          <span className="text-muted-foreground">
-            {t("packages.card.quota_boost")}:
-          </span>
-          {Boolean(pkg.quotaDeltaOlt && pkg.quotaDeltaOlt > 0) && (
-            <span className="text-foreground font-semibold">
-              +{pkg.quotaDeltaOlt} OLT
-            </span>
-          )}
-          {Boolean(pkg.quotaDeltaOdp && pkg.quotaDeltaOdp > 0) && (
-            <span className="text-foreground font-semibold">
-              +{pkg.quotaDeltaOdp} ODP
-            </span>
-          )}
-        </div>
-      )}
+      <PackageQuotaDeltaStrip pkg={pkg} label={t("packages.card.quota_boost")} />
 
       {Boolean(
         (pkg.prerequisiteCodes && pkg.prerequisiteCodes.length > 0) ||

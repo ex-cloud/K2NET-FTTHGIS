@@ -35,6 +35,9 @@ interface ParsedQuotaDelta {
   olt?: number;
   odp?: number;
   storageGb?: number;
+  customers?: number;
+  pops?: number;
+  radiusNas?: number;
 }
 
 function parseModalDescription(metadataJson?: string | null): string {
@@ -47,14 +50,27 @@ function parseModalDescription(metadataJson?: string | null): string {
   }
 }
 
+function readModalDelta(q: Record<string, unknown>, keys: string[]): number {
+  for (const key of keys) {
+    const val = Number(q[key] ?? 0);
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+  return 0;
+}
+
 function parseModalQuotaDelta(quotaDeltaJson?: string | null): ParsedQuotaDelta | null {
   if (!quotaDeltaJson) return null;
   try {
-    const q = JSON.parse(quotaDeltaJson);
-    const olt = Number(q.deltaOlts || q.olt || 0);
-    const odp = Number(q.deltaOdps || q.odp || 0);
-    const storageGb = Number(q.deltaStorageGb || q.storage || 0);
-    if (olt > 0 || odp > 0 || storageGb > 0) return { olt, odp, storageGb };
+    const q = JSON.parse(quotaDeltaJson) as Record<string, unknown>;
+    const result: ParsedQuotaDelta = {
+      olt: readModalDelta(q, ["deltaOlts", "olt", "extraOlts"]),
+      odp: readModalDelta(q, ["deltaOdps", "odp", "extraOdps"]),
+      storageGb: readModalDelta(q, ["deltaStorageGb", "storageGb", "storage"]),
+      customers: readModalDelta(q, ["deltaCustomers", "customers", "extraCustomers"]),
+      pops: readModalDelta(q, ["deltaPops", "pops", "pop", "extraPops"]),
+      radiusNas: readModalDelta(q, ["deltaRadiusNas", "radiusNas", "nas", "extraRadiusNas"]),
+    };
+    if (Object.values(result).some((v) => (v ?? 0) > 0)) return result;
   } catch {
     // ignore
   }
@@ -85,6 +101,21 @@ function ModalQuotaSection({ quotaDelta }: { quotaDelta: ParsedQuotaDelta | null
           {Boolean(quotaDelta.storageGb && quotaDelta.storageGb > 0) && (
             <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20">
               {t("packages.marketplace.quota_boost_storage", { storage: quotaDelta.storageGb ?? 0 })}
+            </span>
+          )}
+          {Boolean(quotaDelta.customers && quotaDelta.customers > 0) && (
+            <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20">
+              {t("packages.marketplace.quota_boost_customers_only", { customers: (quotaDelta.customers ?? 0).toLocaleString() })}
+            </span>
+          )}
+          {Boolean(quotaDelta.pops && quotaDelta.pops > 0) && (
+            <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20">
+              {t("packages.marketplace.quota_boost_pops_only", { pops: quotaDelta.pops ?? 0 })}
+            </span>
+          )}
+          {Boolean(quotaDelta.radiusNas && quotaDelta.radiusNas > 0) && (
+            <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20">
+              {t("packages.marketplace.quota_boost_radius_only", { radiusNas: quotaDelta.radiusNas ?? 0 })}
             </span>
           )}
         </div>

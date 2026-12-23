@@ -28,6 +28,58 @@ export interface PackageDetailModalProps {
   onEdit?: (pkg: PlatformPackageItem) => void;
 }
 
+function PackageDetailQuotaSection({ packageItem }: { packageItem: PlatformPackageItem }) {
+  const { t } = useTranslation();
+  const badges: string[] = [];
+  if (packageItem.quotaDeltaOlt && packageItem.quotaDeltaOlt > 0) {
+    badges.push(t("packages.marketplace.quota_boost_olt_only", { olt: packageItem.quotaDeltaOlt }));
+  }
+  if (packageItem.quotaDeltaOdp && packageItem.quotaDeltaOdp > 0) {
+    badges.push(t("packages.marketplace.quota_boost_odp_only", { odp: packageItem.quotaDeltaOdp }));
+  }
+  if (packageItem.quotaDeltaStorageGb && packageItem.quotaDeltaStorageGb > 0) {
+    badges.push(t("packages.marketplace.quota_boost_storage", { storage: packageItem.quotaDeltaStorageGb }));
+  }
+  if (packageItem.quotaDeltaCustomers && packageItem.quotaDeltaCustomers > 0) {
+    badges.push(
+      t("packages.marketplace.quota_boost_customers_only", {
+        customers: packageItem.quotaDeltaCustomers.toLocaleString(),
+      })
+    );
+  }
+  if (packageItem.quotaDeltaPops && packageItem.quotaDeltaPops > 0) {
+    badges.push(t("packages.marketplace.quota_boost_pops_only", { pops: packageItem.quotaDeltaPops }));
+  }
+  if (packageItem.quotaDeltaRadiusNas && packageItem.quotaDeltaRadiusNas > 0) {
+    badges.push(t("packages.marketplace.quota_boost_radius_only", { radiusNas: packageItem.quotaDeltaRadiusNas }));
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <span className="text-[11px] font-semibold text-foreground/80 uppercase font-mono tracking-wider flex items-center gap-1">
+        <Zap className="size-3.5 text-primary" />
+        {t("packages.detail_modal.quota_title")}
+      </span>
+      {badges.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-md bg-muted/30 border border-border/80 text-xs font-mono">
+          {badges.map((badge) => (
+            <span
+              key={badge}
+              className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20"
+            >
+              {badge}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="text-muted-foreground/80 text-[11px] p-2.5 rounded-md bg-muted/10 border border-border/40">
+          {t("packages.detail_modal.quota_none")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function PackageDetailModal({
   open,
   onOpenChange,
@@ -37,10 +89,6 @@ export function PackageDetailModal({
   const { t } = useTranslation();
 
   if (!packageItem) return null;
-
-  const hasQuotaDelta =
-    Boolean(packageItem.quotaDeltaOlt && packageItem.quotaDeltaOlt > 0) ||
-    Boolean(packageItem.quotaDeltaOdp && packageItem.quotaDeltaOdp > 0);
 
   const formatPrice = (price: number, billingType: string): string => {
     const safePrice = Number.isFinite(price) ? price : 0;
@@ -149,30 +197,7 @@ export function PackageDetailModal({
           </div>
 
           {/* Quota Boosters */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold text-foreground/80 uppercase font-mono tracking-wider flex items-center gap-1">
-              <Zap className="size-3.5 text-primary" />
-              {t("packages.detail_modal.quota_title")}
-            </span>
-            {hasQuotaDelta ? (
-              <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-md bg-muted/30 border border-border/80 text-xs font-mono">
-                {Boolean(packageItem.quotaDeltaOlt && packageItem.quotaDeltaOlt > 0) && (
-                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20">
-                    {t("packages.marketplace.quota_boost_olt_only", { olt: packageItem.quotaDeltaOlt ?? 0 })}
-                  </span>
-                )}
-                {Boolean(packageItem.quotaDeltaOdp && packageItem.quotaDeltaOdp > 0) && (
-                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/20">
-                    {t("packages.marketplace.quota_boost_odp_only", { odp: packageItem.quotaDeltaOdp ?? 0 })}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <p className="text-muted-foreground/80 text-[11px] p-2.5 rounded-md bg-muted/10 border border-border/40">
-                {t("packages.detail_modal.quota_none")}
-              </p>
-            )}
-          </div>
+          <PackageDetailQuotaSection packageItem={packageItem} />
 
           {/* Compatibility & Dependencies */}
           <div className="space-y-1.5">
