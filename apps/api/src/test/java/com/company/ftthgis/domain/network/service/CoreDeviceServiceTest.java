@@ -74,6 +74,7 @@ class CoreDeviceServiceTest {
                 .project(project)
                 .build();
 
+        when(spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")).thenReturn(true);
         when(assetRepository.findByOrganizationIdAndProjectIdAndCategorySlugOrderByCreatedAtDesc(
                 orgId, projectId, CoreDeviceService.CATEGORY_ROUTER
         )).thenReturn(List.of(r1, r2));

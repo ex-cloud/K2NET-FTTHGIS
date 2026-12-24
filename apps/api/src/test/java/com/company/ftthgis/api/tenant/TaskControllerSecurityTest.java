@@ -21,7 +21,6 @@ class TaskControllerSecurityTest {
 
     @Test
     void listEndpointIsProtected() throws NoSuchMethodException {
-        // list() accepts: Jwt, int page, int size, String sort, Sort.Direction, String scope, String status
         Method method = TaskController.class.getDeclaredMethod(
                 "list",
                 Jwt.class,
@@ -29,8 +28,14 @@ class TaskControllerSecurityTest {
                 int.class,
                 String.class,
                 org.springframework.data.domain.Sort.Direction.class,
-                String.class, // scope filter added in Phase 5
-                String.class  // status filter added in Fase 0 (FE-03)
+                String.class, // scope
+                String.class, // status
+                String.class, // statusGroup
+                String.class, // priority
+                String.class, // source
+                String.class, // dateRange
+                String.class, // search
+                UUID.class    // projectId
         );
         PreAuthorize annotation = AnnotationUtils.findAnnotation(method, PreAuthorize.class);
         assertNotNull(annotation, "List endpoint should require authorization");
@@ -63,7 +68,7 @@ class TaskControllerSecurityTest {
 
     @Test
     void geojsonEndpointIsProtected() throws NoSuchMethodException {
-        Method method = TaskController.class.getDeclaredMethod("getGeoJson", Jwt.class);
+        Method method = TaskController.class.getDeclaredMethod("getGeoJson", Jwt.class, UUID.class);
         PreAuthorize annotation = AnnotationUtils.findAnnotation(method, PreAuthorize.class);
         assertNotNull(annotation, "GeoJSON endpoint should require authorization");
         assertEquals("hasAuthority('ticket.view') or @tenantSecurity.hasEffectivePermission('ticket.view')", annotation.value());
