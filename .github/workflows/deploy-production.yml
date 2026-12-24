@@ -705,8 +705,8 @@ jobs:
             git pull origin main
 
             echo "=== [2/3] Pull & restart updated services ==="
-            # [Step 0: Wave 1 - PostgreSQL GIS + pgvector] Recreate dulu bila image postgres berubah
-            if [ "${{ needs.changes.outputs.postgres }}" == "true" ] || [ "${{ github.event.inputs.service }}" == "postgres" ] || [ "${{ github.event.inputs.service }}" == "all" ]; then
+            # [Step 0: Wave 1 - PostgreSQL GIS + pgvector] Recreate dulu bila image postgres berhasil dibuild
+            if [ "${{ needs.docker-build-postgres.result }}" == "success" ]; then
               echo "Pulling & recreating postgres-gis-vector (Wave 1)..."
               docker pull ghcr.io/ex-cloud/k2net-ftthgis/postgres-gis-vector:16-3.5-4.0
               docker compose up -d --no-build postgres
