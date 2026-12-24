@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
+import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { IssueMagicLinkModal, WaBotSimulatorModal } from "./SelfCareModals";
 import {
@@ -278,7 +279,8 @@ function SelfCareActionButtons({
       <Button
         size="sm"
         variant="outline"
-        onClick={() => window.open(portalPath, "_blank", "noopener,noreferrer")}
+        disabled={!portalPath}
+        onClick={() => portalPath && window.open(portalPath, "_blank", "noopener,noreferrer")}
         className="gap-1.5"
       >
         <ExternalLink className="size-3.5" />
@@ -302,6 +304,13 @@ function SelfCareActionButtons({
       )}
     </div>
   );
+}
+
+function resolvePortalPath(summarySlug?: string, configSlug?: string): string {
+  const fromApi = summarySlug || configSlug;
+  if (fromApi) return `/portal/${fromApi}`;
+  const slug = extractTenantSlug();
+  return slug && slug !== "__invalid_reserved__" ? `/portal/${slug}` : "";
 }
 
 export function SubscriberSelfCarePage() {
@@ -355,10 +364,12 @@ export function SubscriberSelfCarePage() {
     },
   });
 
-  const hasFeature = summaryQuery.data?.hasSelfCareFeature ?? true;
-  const portalPath = summaryQuery.data?.organizationSlug
-    ? `/portal/${summaryQuery.data.organizationSlug}`
-    : "/portal/ops";
+  const hasFeature = Boolean(summaryQuery.data?.hasSelfCareFeature);
+  const showLockedBanner = !summaryQuery.isLoading && Boolean(summaryQuery.data) && !hasFeature;
+  const portalPath = resolvePortalPath(
+    summaryQuery.data?.organizationSlug,
+    configQuery.data?.organizationSlug
+  );
 
   const filteredSessions = React.useMemo(() => {
     const rows = Array.isArray(sessionsQuery.data?.content) ? sessionsQuery.data.content : [];
@@ -417,7 +428,7 @@ export function SubscriberSelfCarePage() {
       ]}
       kpiGrid={
         <div className="space-y-3">
-          {!hasFeature && (
+          {showLockedBanner && (
             <SelfCareEntitlementBanner
               t={t}
               onOpenMarketplace={() => void navigate({ to: "/billing/marketplace" })}
@@ -513,6 +524,7 @@ export function SubscriberSelfCarePage() {
         open={simModalOpen}
         onOpenChange={setSimModalOpen}
         customers={safeCustomers}
+        botCommands={configQuery.data?.waBotCommands}
       />
       <SelfCareSettingsModal
         open={settingsModalOpen}

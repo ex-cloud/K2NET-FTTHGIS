@@ -369,7 +369,7 @@ export function PublicTicketsTab({
                 <div className="space-y-1">
                   <Label className="text-xs">{t("billing.sc_pub_ticket_priority")}</Label>
                   <Select value={priority} disabled={limitReached || creating} onValueChange={setPriority}>
-                    <SelectTrigger className="h-8 text-xs">
+                    <SelectTrigger className="w-full h-8 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

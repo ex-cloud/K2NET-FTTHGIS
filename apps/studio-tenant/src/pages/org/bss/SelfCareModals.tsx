@@ -28,14 +28,11 @@ import type {
   WaBotLogItem,
 } from "./self-care-types";
 
-const QUICK_BOT_COMMANDS = [
-  "MENU",
-  "TAGIHAN",
-  "BAYAR",
-  "GANGGUAN",
-  "STATUS",
-  "TIKET Lampu LOS merah sejak pagi",
-];
+const DEFAULT_BOT_COMMANDS = ["MENU", "TAGIHAN", "BAYAR", "GANGGUAN", "STATUS", "TIKET"];
+
+function buildQuickCommandValue(cmd: string): string {
+  return cmd === "TIKET" ? "TIKET Lampu LOS merah sejak pagi" : cmd;
+}
 
 export function IssueMagicLinkModal({
   open,
@@ -142,7 +139,7 @@ export function IssueMagicLinkModal({
                 <SelectTrigger className="w-full h-8 text-xs">
                   <SelectValue placeholder={t("billing.sc_select_subscriber_ph")} />
                 </SelectTrigger>
-                <SelectContent className="max-h-60">
+                <SelectContent position="popper" className="max-h-60">
                   {filteredCustomers.length === 0 ? (
                     <div className="px-2 py-2 text-xs text-muted-foreground">
                       {t("billing.sc_no_subscribers_found")}
@@ -251,28 +248,44 @@ export function WaBotSimulatorModal({
   open,
   onOpenChange,
   customers,
+  botCommands,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   customers: SelfCareCustomerOption[];
+  botCommands?: string[];
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   const [phone, setPhone] = React.useState("");
+  const [selectedSubscriberId, setSelectedSubscriberId] = React.useState("");
   const [message, setMessage] = React.useState("MENU");
   const [history, setHistory] = React.useState<WaBotLogItem[]>([]);
+  const wasOpenRef = React.useRef(false);
 
   const safeCustomers = React.useMemo(() => (Array.isArray(customers) ? customers : []), [customers]);
+  const customersWithPhone = React.useMemo(
+    () => safeCustomers.filter((c) => Boolean(c.phone)),
+    [safeCustomers]
+  );
+  const commandChips = React.useMemo(() => {
+    const src = Array.isArray(botCommands) && botCommands.length > 0 ? botCommands : DEFAULT_BOT_COMMANDS;
+    return src.map(buildQuickCommandValue);
+  }, [botCommands]);
 
   React.useEffect(() => {
-    if (open && !phone) {
+    if (open && !wasOpenRef.current) {
       const firstWithPhone = safeCustomers.find((c) => Boolean(c.phone));
       if (firstWithPhone?.phone) {
         setPhone(firstWithPhone.phone);
+        setSelectedSubscriberId(firstWithPhone.id);
+      } else {
+        setSelectedSubscriberId("");
       }
     }
-  }, [open, safeCustomers, phone]);
+    wasOpenRef.current = open;
+  }, [open, safeCustomers]);
 
   const simMutation = useMutation({
     mutationFn: async (payload: { phone: string; message: string }) =>
@@ -315,7 +328,12 @@ export function WaBotSimulatorModal({
               <Label className="text-xs">{t("billing.sc_sim_phone_label")}</Label>
               <Input
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPhone(val);
+                  const matched = safeCustomers.find((c) => c.phone === val);
+                  setSelectedSubscriberId(matched ? matched.id : "");
+                }}
                 placeholder="081234567890"
                 className="h-8 text-xs font-mono"
               />
@@ -323,8 +341,9 @@ export function WaBotSimulatorModal({
             <div className="space-y-1">
               <Label className="text-xs">{t("billing.sc_sim_pick_subscriber")}</Label>
               <Select
-                value=""
+                value={selectedSubscriberId}
                 onValueChange={(val) => {
+                  setSelectedSubscriberId(val);
                   const found = safeCustomers.find((c) => c.id === val);
                   if (found?.phone) setPhone(found.phone);
                 }}
@@ -332,21 +351,25 @@ export function WaBotSimulatorModal({
                 <SelectTrigger className="w-full h-8 text-xs">
                   <SelectValue placeholder={t("billing.sc_sim_pick_ph")} />
                 </SelectTrigger>
-                <SelectContent className="max-h-56">
-                  {safeCustomers
-                    .filter((c) => Boolean(c.phone))
-                    .map((c) => (
+                <SelectContent position="popper" className="max-h-56">
+                  {customersWithPhone.length === 0 ? (
+                    <div className="px-2 py-2 text-xs text-muted-foreground">
+                      {t("billing.sc_no_subscribers_found")}
+                    </div>
+                  ) : (
+                    customersWithPhone.map((c) => (
                       <SelectItem key={c.id} value={c.id} className="text-xs">
                         {c.name} · {c.phone}
                       </SelectItem>
-                    ))}
+                    ))
+                  )}
                 </SelectContent>
               </Select>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_BOT_COMMANDS.map((cmd) => (
+            {commandChips.map((cmd) => (
               <Button
                 key={cmd}
                 type="button"

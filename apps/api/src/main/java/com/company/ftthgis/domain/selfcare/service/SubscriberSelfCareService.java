@@ -80,6 +80,7 @@ public class SubscriberSelfCareService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int OTP_TTL_SECONDS = 300;
     private static final int OTP_RATE_LIMIT_MAX = 3;
+    private static final int OTP_IP_RATE_LIMIT_MAX = 10;
     private static final int OTP_MAX_VERIFY_ATTEMPTS = 5;
 
     private final TenantSelfCareConfigRepository selfCareConfigRepository;
@@ -426,8 +427,19 @@ public class SubscriberSelfCareService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid phone number format.");
         }
 
-        // Strict Redis rate-limit (max 3 OTP requests / 15 minutes per phone)
+        // Dual Redis rate-limit: max 3 OTP / 15m per phone AND max 10 OTP / 15m per IP (anti-pumping)
         if (redisTemplate != null) {
+            if (StringUtils.hasText(clientIp)) {
+                String ipRlKey = "selfcare:otp:ip:" + org.getId() + ":" + clientIp.trim();
+                Long ipCount = redisTemplate.opsForValue().increment(ipRlKey);
+                if (ipCount != null && ipCount == 1L) {
+                    redisTemplate.expire(ipRlKey, Duration.ofMinutes(15));
+                }
+                if (ipCount != null && ipCount > OTP_IP_RATE_LIMIT_MAX) {
+                    throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                            "Too many OTP requests from your network. Please wait 15 minutes before trying again.");
+                }
+            }
             String rlKey = "selfcare:otp:rl:" + org.getId() + ":" + normalizedPhone;
             Long count = redisTemplate.opsForValue().increment(rlKey);
             if (count != null && count == 1L) {
@@ -565,6 +577,12 @@ public class SubscriberSelfCareService {
                 ? findCustomerUpcomingMaintenances(org.getId(), customer)
                 : List.of();
 
+        String effectiveCurrency = invoices.stream()
+                .map(SubscriberInvoice::getCurrency)
+                .filter(StringUtils::hasText)
+                .findFirst()
+                .orElse("IDR");
+
         return new PublicSubscriberOverviewDto(
                 org.getSlug(),
                 org.getName(),
@@ -585,7 +603,7 @@ public class SubscriberSelfCareService {
                 sub != null && sub.getMonthlyPriceOverride() != null
                         ? sub.getMonthlyPriceOverride()
                         : (sub != null && sub.getPlan() != null ? sub.getPlan().getMonthlyPrice() : BigDecimal.ZERO),
-                "IDR",
+                effectiveCurrency,
                 unpaidCount,
                 totalOutstanding,
                 nextDueDate,
@@ -919,6 +937,10 @@ public class SubscriberSelfCareService {
             String description,
             String priorityRaw,
             String source) {
+        // Serialize concurrent self-service ticket submissions per customer (PESSIMISTIC_WRITE)
+        // to prevent race conditions bypassing maxOpenTicketsPerCustomer.
+        customerRepository.findByIdAndOrganizationIdForUpdate(customer.getId(), org.getId());
+
         int maxOpen = cfg.getMaxOpenTicketsPerCustomer() != null ? cfg.getMaxOpenTicketsPerCustomer() : 3;
         long openCount = taskRepository.countOpenSubscriberTicketsByOrgAndCustomer(
                 org.getId(), customer.getId().toString());
@@ -1255,7 +1277,7 @@ public class SubscriberSelfCareService {
                 cfg.getWelcomeMessage(),
                 cfg.getSupportHotline(),
                 cfg.getCustomPortalBanner(),
-                DEFAULT_BOT_COMMANDS,
+                parseBotCommandsJson(cfg.getWaBotCommandsJson()),
                 waConfigured,
                 payCfg.getWaPhoneNumberId(),
                 pgConfigured,
@@ -1320,6 +1342,26 @@ public class SubscriberSelfCareService {
                 t.getCreatedAt(),
                 t.getResolvedAt()
         );
+    }
+
+    private static List<String> parseBotCommandsJson(String rawJson) {
+        if (!StringUtils.hasText(rawJson)) {
+            return DEFAULT_BOT_COMMANDS;
+        }
+        String trimmed = rawJson.trim();
+        if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) {
+            return DEFAULT_BOT_COMMANDS;
+        }
+        String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+        if (inner.isEmpty()) {
+            return DEFAULT_BOT_COMMANDS;
+        }
+        List<String> parsed = Arrays.stream(inner.split(","))
+                .map(s -> s.replace("\"", "").trim().toUpperCase(Locale.ROOT))
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        return parsed.isEmpty() ? DEFAULT_BOT_COMMANDS : parsed;
     }
 
     private static String formatTicketRef(UUID taskId) {

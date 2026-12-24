@@ -2,7 +2,9 @@ package com.company.ftthgis.domain.network.repository;
 
 import com.company.ftthgis.domain.network.entity.Customer;
 import com.company.ftthgis.domain.network.entity.ODP;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -16,6 +18,13 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSp
     Optional<Customer> findByCode(String code);
     Optional<Customer> findFirstByOrganizationIdAndCode(UUID organizationId, String code);
     Optional<Customer> findByIdAndOrganizationId(UUID id, UUID organizationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT c FROM Customer c WHERE c.id = :id AND c.organization.id = :orgId")
+    Optional<Customer> findByIdAndOrganizationIdForUpdate(
+            @org.springframework.data.repository.query.Param("id") UUID id,
+            @org.springframework.data.repository.query.Param("orgId") UUID orgId);
+
     List<Customer> findByOrganizationIdOrderByNameAsc(UUID organizationId);
 
     boolean existsByCode(String code);

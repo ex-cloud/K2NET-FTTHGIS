@@ -155,6 +155,7 @@ class SubscriberSelfCareServiceTest {
         assertEquals("REPLIED", resp.status());
         assertEquals(createdTaskId, resp.linkedTaskId());
         assertTrue(resp.replyText().contains("Tiket Gangguan Berhasil Dibuat"));
+        verify(customerRepository).findByIdAndOrganizationIdForUpdate(customer.getId(), org.getId());
         verify(taskRepository).save(any(Task.class));
         verify(paymentConfigService).syncWhatsAppPhoneMapping("k2net-demo", null, "123456789");
     }
