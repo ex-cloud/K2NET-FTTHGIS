@@ -223,7 +223,7 @@ export function EdgeDeployBundleModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl bg-card border-border text-foreground">
+      <DialogContent className="sm:max-w-2xl bg-card border-border text-foreground">
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold flex items-center gap-2">
             <Terminal className="size-4 text-primary" />
@@ -311,6 +311,15 @@ export function EdgeDeployBundleModal({
   );
 }
 
+function formatJobJsonPretty(raw?: string | null): string {
+  if (!raw) return "";
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
 export function EdgeJobsModal({
   open,
   onOpenChange,
@@ -328,6 +337,11 @@ export function EdgeJobsModal({
   const [targetHost, setTargetHost] = React.useState("");
   const [targetPort, setTargetPort] = React.useState("161");
   const [payloadJson, setPayloadJson] = React.useState("{}");
+  const [selectedJob, setSelectedJob] = React.useState<EdgeJobRecord | null>(null);
+
+  React.useEffect(() => {
+    if (!open) setSelectedJob(null);
+  }, [open]);
 
   const { data: jobs = [], isLoading, refetch, isFetching } = useQuery<EdgeJobRecord[]>({
     queryKey: ["edge-agent-jobs", agent?.id],
@@ -370,7 +384,7 @@ export function EdgeJobsModal({
       },
       {
         accessorKey: "status",
-        header: ({ column }) => <DataTableColumnHeader column={column} title={t("gis.edge_col_status")} />,
+        header: ({ column }) => <DataTableColumnHeader column={column} title={t("common.status")} />,
         cell: ({ row }) => (
           <Badge variant="outline" className={`text-[10px] font-mono ${getEdgeStatusBadgeClass(row.original.status)}`}>
             {row.original.status}
@@ -389,11 +403,22 @@ export function EdgeJobsModal({
       {
         accessorKey: "resultJson",
         header: ({ column }) => <DataTableColumnHeader column={column} title={t("gis.edge_job_col_output")} />,
-        cell: ({ row }) => (
-          <code className="block max-w-[260px] truncate font-mono text-[11px] text-muted-foreground">
-            {row.original.errorMessage || row.original.resultJson || formatEdgeTimestamp(row.original.createdAt)}
-          </code>
-        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          const preview = item.errorMessage || item.resultJson || formatEdgeTimestamp(item.createdAt);
+          const hasDetail = Boolean(item.errorMessage || item.resultJson);
+          return hasDetail ? (
+            <button
+              type="button"
+              onClick={() => setSelectedJob(item)}
+              className="block max-w-[300px] truncate text-left font-mono text-[11px] text-primary hover:underline cursor-pointer"
+            >
+              {preview}
+            </button>
+          ) : (
+            <span className="block font-mono text-[11px] text-muted-foreground">{preview}</span>
+          );
+        },
       },
     ],
     [t]
@@ -414,7 +439,7 @@ export function EdgeJobsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl bg-card border-border text-foreground">
+      <DialogContent className="sm:max-w-4xl bg-card border-border text-foreground">
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold flex items-center gap-2">
             <Play className="size-4 text-primary" />
@@ -427,8 +452,8 @@ export function EdgeJobsModal({
 
         {canManage && agent.effectiveStatus !== "REVOKED" && (
           <form onSubmit={handleDispatch} className="rounded-md border border-border bg-muted/20 p-3 space-y-2.5 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className={`space-y-1 ${jobType === "HOST_DIAGNOSTIC" ? "sm:col-span-6" : "sm:col-span-5"}`}>
                 <label className="font-medium text-foreground">{t("gis.edge_job_col_type")}</label>
                 <select
                   value={jobType}
@@ -439,7 +464,7 @@ export function EdgeJobsModal({
                     else if (next === "RADIUS_COA_BRIDGE") setTargetPort("3799");
                     else if (next === "TCP_REACHABILITY_CHECK") setTargetPort("22");
                   }}
-                  className="w-full h-8 rounded-md border border-border bg-card px-2 text-xs text-foreground"
+                  className="w-full h-8 rounded-md border border-border bg-card px-2.5 text-xs font-mono text-foreground"
                 >
                   <option value="HOST_DIAGNOSTIC">HOST_DIAGNOSTIC</option>
                   <option value="TCP_REACHABILITY_CHECK">TCP_REACHABILITY_CHECK</option>
@@ -449,7 +474,7 @@ export function EdgeJobsModal({
               </div>
               {jobType !== "HOST_DIAGNOSTIC" && (
                 <>
-                  <div className="space-y-1">
+                  <div className="space-y-1 sm:col-span-5">
                     <label className="font-medium text-foreground">{t("gis.edge_job_target_host")}</label>
                     <Input
                       value={targetHost}
@@ -459,7 +484,7 @@ export function EdgeJobsModal({
                       className="h-8 font-mono text-xs"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 sm:col-span-2">
                     <label className="font-medium text-foreground">{t("gis.edge_job_target_port")}</label>
                     <Input
                       type="number"
@@ -496,16 +521,34 @@ export function EdgeJobsModal({
           </form>
         )}
 
-        <DataTable
-          columns={columns}
-          data={jobs}
-          isLoading={isLoading}
-          density="compact"
-          emptyState={{
-            icon: <Play className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
-            title: t("gis.edge_jobs_empty"),
-          }}
-        />
+        <div className="max-h-72 overflow-y-auto">
+          <DataTable
+            columns={columns}
+            data={jobs}
+            isLoading={isLoading}
+            density="compact"
+            emptyState={{
+              icon: <Play className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
+              title: t("gis.edge_jobs_empty"),
+            }}
+          />
+        </div>
+
+        {selectedJob && (
+          <div className="rounded-md border border-border bg-background p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-mono font-medium text-foreground">
+                {selectedJob.jobType} · {selectedJob.status}
+              </span>
+              <Button type="button" size="xs" variant="ghost" onClick={() => setSelectedJob(null)}>
+                {t("common.close")}
+              </Button>
+            </div>
+            <pre className="max-h-40 overflow-auto font-mono text-[11px] text-muted-foreground whitespace-pre-wrap">
+              {selectedJob.errorMessage || formatJobJsonPretty(selectedJob.resultJson)}
+            </pre>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
