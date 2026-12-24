@@ -63,7 +63,7 @@ export function SelfCareSettingsModal({
 
   const saveMutation = useMutation({
     mutationFn: async () =>
-      apiClient<SelfCareConfigItem>("/bss/self-care/config", {
+      apiClient<SelfCareConfigItem>("/api/v1/bss/self-care/config", {
         method: "PUT",
         body: JSON.stringify({
           portalEnabled,

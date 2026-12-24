@@ -322,28 +322,28 @@ export function SubscriberSelfCarePage() {
 
   const summaryQuery = useQuery({
     queryKey: ["self-care-summary"],
-    queryFn: () => apiClient<SelfCareSummaryItem>("/bss/self-care/summary"),
+    queryFn: () => apiClient<SelfCareSummaryItem>("/api/v1/bss/self-care/summary"),
   });
   const configQuery = useQuery({
     queryKey: ["self-care-config"],
-    queryFn: () => apiClient<SelfCareConfigItem>("/bss/self-care/config"),
+    queryFn: () => apiClient<SelfCareConfigItem>("/api/v1/bss/self-care/config"),
   });
   const customersQuery = useQuery({
     queryKey: ["self-care-customers"],
-    queryFn: () => apiClient<SelfCareCustomerOption[]>("/bss/self-care/customers"),
+    queryFn: () => apiClient<SelfCareCustomerOption[]>("/api/v1/bss/self-care/customers"),
   });
   const sessionsQuery = useQuery({
     queryKey: ["self-care-sessions"],
-    queryFn: () => apiClient<PageEnvelope<PortalSessionItem>>("/bss/self-care/sessions?page=0&size=50"),
+    queryFn: () => apiClient<PageEnvelope<PortalSessionItem>>("/api/v1/bss/self-care/sessions?page=0&size=50"),
   });
   const logsQuery = useQuery({
     queryKey: ["self-care-bot-logs"],
-    queryFn: () => apiClient<PageEnvelope<WaBotLogItem>>("/bss/self-care/bot-logs?page=0&size=50"),
+    queryFn: () => apiClient<PageEnvelope<WaBotLogItem>>("/api/v1/bss/self-care/bot-logs?page=0&size=50"),
   });
 
   const revokeMutation = useMutation({
     mutationFn: (sessionId: string) =>
-      apiClient(`/bss/self-care/sessions/${sessionId}`, { method: "DELETE" }),
+      apiClient(`/api/v1/bss/self-care/sessions/${sessionId}`, { method: "DELETE" }),
     onSuccess: () => {
       setRevokeTarget(null);
       void queryClient.invalidateQueries({ queryKey: ["self-care-sessions"] });
@@ -361,7 +361,7 @@ export function SubscriberSelfCarePage() {
     : "/portal/ops";
 
   const filteredSessions = React.useMemo(() => {
-    const rows = sessionsQuery.data?.content || [];
+    const rows = Array.isArray(sessionsQuery.data?.content) ? sessionsQuery.data.content : [];
     const q = search.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter(
@@ -374,7 +374,7 @@ export function SubscriberSelfCarePage() {
   }, [sessionsQuery.data, search]);
 
   const filteredLogs = React.useMemo(() => {
-    const rows = logsQuery.data?.content || [];
+    const rows = Array.isArray(logsQuery.data?.content) ? logsQuery.data.content : [];
     const q = search.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter(
@@ -385,6 +385,11 @@ export function SubscriberSelfCarePage() {
         (r.inboundPreview || "").toLowerCase().includes(q)
     );
   }, [logsQuery.data, search]);
+
+  const safeCustomers = React.useMemo(
+    () => (Array.isArray(customersQuery.data) ? customersQuery.data : []),
+    [customersQuery.data]
+  );
 
   const sessionColumns = React.useMemo(
     () => buildSessionColumns(t, canManage, setRevokeTarget),
@@ -501,13 +506,13 @@ export function SubscriberSelfCarePage() {
       <IssueMagicLinkModal
         open={magicModalOpen}
         onOpenChange={setMagicModalOpen}
-        customers={customersQuery.data || []}
+        customers={safeCustomers}
         defaultTtlHours={configQuery.data?.magicLinkTtlHours || 168}
       />
       <WaBotSimulatorModal
         open={simModalOpen}
         onOpenChange={setSimModalOpen}
-        customers={customersQuery.data || []}
+        customers={safeCustomers}
       />
       <SelfCareSettingsModal
         open={settingsModalOpen}

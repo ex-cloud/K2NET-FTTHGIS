@@ -68,9 +68,10 @@ export function IssueMagicLinkModal({
   }, [open, defaultTtlHours]);
 
   const filteredCustomers = React.useMemo(() => {
+    const list = Array.isArray(customers) ? customers : [];
     const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
+    if (!q) return list;
+    return list.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
@@ -80,7 +81,7 @@ export function IssueMagicLinkModal({
 
   const issueMutation = useMutation({
     mutationFn: async () =>
-      apiClient<IssuedMagicLinkItem>("/bss/self-care/sessions/magic-link", {
+      apiClient<IssuedMagicLinkItem>("/api/v1/bss/self-care/sessions/magic-link", {
         method: "POST",
         body: JSON.stringify({
           customerId,
@@ -262,18 +263,20 @@ export function WaBotSimulatorModal({
   const [message, setMessage] = React.useState("MENU");
   const [history, setHistory] = React.useState<WaBotLogItem[]>([]);
 
+  const safeCustomers = React.useMemo(() => (Array.isArray(customers) ? customers : []), [customers]);
+
   React.useEffect(() => {
     if (open && !phone) {
-      const firstWithPhone = customers.find((c) => Boolean(c.phone));
+      const firstWithPhone = safeCustomers.find((c) => Boolean(c.phone));
       if (firstWithPhone?.phone) {
         setPhone(firstWithPhone.phone);
       }
     }
-  }, [open, customers, phone]);
+  }, [open, safeCustomers, phone]);
 
   const simMutation = useMutation({
     mutationFn: async (payload: { phone: string; message: string }) =>
-      apiClient<WaBotLogItem>("/bss/self-care/bot-simulator", {
+      apiClient<WaBotLogItem>("/api/v1/bss/self-care/bot-simulator", {
         method: "POST",
         body: JSON.stringify(payload),
       }),
@@ -322,7 +325,7 @@ export function WaBotSimulatorModal({
               <Select
                 value=""
                 onValueChange={(val) => {
-                  const found = customers.find((c) => c.id === val);
+                  const found = safeCustomers.find((c) => c.id === val);
                   if (found?.phone) setPhone(found.phone);
                 }}
               >
@@ -330,7 +333,7 @@ export function WaBotSimulatorModal({
                   <SelectValue placeholder={t("billing.sc_sim_pick_ph")} />
                 </SelectTrigger>
                 <SelectContent className="max-h-56">
-                  {customers
+                  {safeCustomers
                     .filter((c) => Boolean(c.phone))
                     .map((c) => (
                       <SelectItem key={c.id} value={c.id} className="text-xs">
