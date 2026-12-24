@@ -67,7 +67,7 @@ export function EnterpriseDataShell({
 
       <div
         className={cn(
-          "flex-1 overflow-y-auto custom-scrollbar",
+          "flex-1 min-h-0 flex flex-col overflow-y-auto custom-scrollbar",
           bodyClassName
         )}
       >
@@ -191,21 +191,28 @@ export function EnterpriseCommandCenterShell({
         </div>
       )}
 
-      {/* 4. Canvas Data Container (Toolbar + Content Table/List) */}
+      {/* 4. Standalone Toolbar + Single Data Shell Container (separated — zero double-wrapping) */}
       <div
         className={cn(
-          "flex-1 min-h-0 flex gap-4 px-4 md:px-6 pb-6 overflow-hidden",
+          "flex-1 min-h-0 flex flex-col gap-3 px-4 md:px-6 pb-6 overflow-hidden",
           contentClassName
         )}
       >
-        <EnterpriseDataShell
-          toolbar={toolbar}
-          footer={footer}
-          className={dataShellClassName}
-          bodyClassName={bodyClassName}
-        >
-          {children}
-        </EnterpriseDataShell>
+        {toolbar && (
+          <div className="shrink-0 relative z-30">
+            {toolbar}
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 flex gap-4 overflow-hidden">
+          <EnterpriseDataShell
+            footer={footer}
+            className={dataShellClassName}
+            bodyClassName={bodyClassName}
+          >
+            {children}
+          </EnterpriseDataShell>
+        </div>
       </div>
     </div>
   );

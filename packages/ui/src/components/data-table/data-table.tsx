@@ -83,16 +83,16 @@ export function DataTable<TData, TValue>({
   return (
     <div
       className={cn(
-        "w-full flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/40 shadow-xs",
+        "w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card/40 shadow-xs",
         containerClassName
       )}
     >
-      <div className="w-full flex-1 min-h-0 overflow-auto">
+      <div className="w-full flex-1 min-h-0 overflow-auto custom-scrollbar">
         <table className={cn("w-full text-left text-xs border-collapse", className)}>
           <thead
             className={cn(
-              "bg-muted/40 border-b border-border/80 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider",
-              stickyHeader && "sticky top-0 z-10 backdrop-blur-xs"
+              "bg-card/95 border-b border-border/80 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider",
+              stickyHeader && "sticky top-0 z-10 backdrop-blur-sm shadow-[inset_0_-1px_0_0_hsl(var(--border))]"
             )}
           >
             {table.getHeaderGroups().map((headerGroup) => (

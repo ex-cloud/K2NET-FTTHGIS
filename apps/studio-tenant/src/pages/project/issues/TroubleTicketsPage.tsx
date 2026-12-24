@@ -5,6 +5,7 @@ import { useTranslation } from "@k2net/i18n";
 import {
   Button,
   DataTable,
+  DataTableServerPagination,
   EnterpriseCommandCenterShell,
   EnterpriseKpiGrid,
   EnterpriseToolbar,
@@ -29,7 +30,6 @@ import {
 import {
   ArchiveResolvedTicketsModal,
   buildTicketColumns,
-  TicketPaginationBar,
   TicketToolbarFilters,
   type DateRangeFilter,
   type PriorityFilter,
@@ -43,6 +43,7 @@ import {
 function buildTicketQueryString(opts: {
   projectId: string;
   page: number;
+  pageSize: number;
   queueView: QueueView;
   priorityFilter: PriorityFilter;
   sourceFilter: SourceFilter;
@@ -53,7 +54,7 @@ function buildTicketQueryString(opts: {
     scope: "TENANT_INTERNAL",
     projectId: opts.projectId,
     page: String(opts.page),
-    size: "25",
+    size: String(opts.pageSize),
     sort: "createdAt",
     direction: "DESC",
   });
@@ -80,6 +81,7 @@ export function TroubleTicketsPage() {
   const [sourceFilter, setSourceFilter] = React.useState<SourceFilter>("ALL");
   const [dateRange, setDateRange] = React.useState<DateRangeFilter>("ALL");
   const [page, setPage] = React.useState(0);
+  const [pageSize, setPageSize] = React.useState(25);
   const [compactView, setCompactView] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = React.useState(false);
@@ -87,7 +89,7 @@ export function TroubleTicketsPage() {
 
   React.useEffect(() => {
     setPage(0);
-  }, [projectId, queueView, priorityFilter, sourceFilter, dateRange, searchQuery]);
+  }, [projectId, queueView, priorityFilter, sourceFilter, dateRange, searchQuery, pageSize]);
 
   const summaryQuery = useQuery<ProjectTicketSummary>({
     queryKey: ["project-trouble-tickets-summary", projectId],
@@ -100,10 +102,10 @@ export function TroubleTicketsPage() {
   });
 
   const { data: ticketData, isLoading, isFetching, refetch } = useQuery<TicketPageResponse>({
-    queryKey: ["project-trouble-tickets", projectId, queueView, priorityFilter, sourceFilter, dateRange, searchQuery, page],
+    queryKey: ["project-trouble-tickets", projectId, queueView, priorityFilter, sourceFilter, dateRange, searchQuery, page, pageSize],
     queryFn: () =>
       apiClient<TicketPageResponse>(
-        `/api/v1/tasks?${buildTicketQueryString({ projectId, page, queueView, priorityFilter, sourceFilter, dateRange, searchQuery })}`
+        `/api/v1/tasks?${buildTicketQueryString({ projectId, page, pageSize, queueView, priorityFilter, sourceFilter, dateRange, searchQuery })}`
       ),
     enabled: Boolean(projectId),
     staleTime: 20 * 1000,
@@ -239,6 +241,17 @@ export function TroubleTicketsPage() {
             }
           />
         }
+        footer={
+          <DataTableServerPagination
+            pageIndex={page}
+            pageCount={ticketData?.totalPages ?? 1}
+            totalRows={ticketData?.totalElements ?? 0}
+            pageSize={pageSize}
+            isLoading={isFetching}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        }
       >
         <DataTable
           columns={columns}
@@ -246,22 +259,13 @@ export function TroubleTicketsPage() {
           isLoading={isLoading}
           density="compact"
           showPagination={false}
-          pageSize={25}
+          pageSize={pageSize}
           containerClassName="border-0 rounded-none shadow-none bg-transparent"
           emptyState={{
             icon: <AlertTriangle className="size-6 text-muted-foreground/60" />,
             title: t("common.no_results"),
             description: t("issues.tickets_subtitle"),
           }}
-        />
-        <TicketPaginationBar
-          t={t}
-          page={page}
-          totalPages={ticketData?.totalPages ?? 0}
-          totalElements={ticketData?.totalElements ?? 0}
-          isFetching={isFetching}
-          onPrev={() => setPage((p) => Math.max(0, p - 1))}
-          onNext={() => setPage((p) => p + 1)}
         />
       </EnterpriseCommandCenterShell>
 

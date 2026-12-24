@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@k2net/i18n";
 import {
   DataTable,
+  DataTableServerPagination,
   EnterpriseCommandCenterShell,
   EnterpriseToolbar,
 } from "@k2net/ui";
@@ -27,8 +28,8 @@ import {
   downloadCsvBlob,
   extractPageRows,
   SelfCareEntitlementBanner,
+  SelfCareHeaderActions,
   SelfCareKpiRow,
-  SelfCarePaginationBar,
   SelfCareToolbarActions,
   SelfCareToolbarFilters,
 } from "./SelfCareTableParts";
@@ -87,6 +88,7 @@ export function SubscriberSelfCarePage() {
   const [logChannelFilter, setLogChannelFilter] = React.useState("ALL");
   const [sessionsPage, setSessionsPage] = React.useState(0);
   const [logsPage, setLogsPage] = React.useState(0);
+  const [pageSize, setPageSize] = React.useState(25);
 
   const [magicModalOpen, setMagicModalOpen] = React.useState(false);
   const [simModalOpen, setSimModalOpen] = React.useState(false);
@@ -96,8 +98,8 @@ export function SubscriberSelfCarePage() {
   const [revokeTarget, setRevokeTarget] = React.useState<PortalSessionItem | null>(null);
   const [inspectLog, setInspectLog] = React.useState<WaBotLogItem | null>(null);
 
-  React.useEffect(() => { setSessionsPage(0); }, [projectFilter, dateRange, sessionStatusFilter, search]);
-  React.useEffect(() => { setLogsPage(0); }, [projectFilter, dateRange, logStatusFilter, logCommandFilter, logChannelFilter, search]);
+  React.useEffect(() => { setSessionsPage(0); }, [projectFilter, dateRange, sessionStatusFilter, search, pageSize]);
+  React.useEffect(() => { setLogsPage(0); }, [projectFilter, dateRange, logStatusFilter, logCommandFilter, logChannelFilter, search, pageSize]);
 
   const summaryQuery = useQuery({
     queryKey: ["self-care-summary"],
@@ -112,19 +114,19 @@ export function SubscriberSelfCarePage() {
     queryFn: () => apiClient<SelfCareCustomerOption[]>("/api/v1/bss/self-care/customers"),
   });
   const sessionsQuery = useQuery({
-    queryKey: ["self-care-sessions", sessionsPage, projectFilter, sessionStatusFilter, dateRange, search],
+    queryKey: ["self-care-sessions", sessionsPage, pageSize, projectFilter, sessionStatusFilter, dateRange, search],
     queryFn: () => apiClient<PageEnvelope<PortalSessionItem>>(
       `/api/v1/bss/self-care/sessions?${buildQueryParams({
-        page: String(sessionsPage), size: "25", projectId: projectFilter,
+        page: String(sessionsPage), size: String(pageSize), projectId: projectFilter,
         status: sessionStatusFilter, dateRange, search: search.trim(),
       })}`
     ),
   });
   const logsQuery = useQuery({
-    queryKey: ["self-care-bot-logs", logsPage, projectFilter, logStatusFilter, logCommandFilter, logChannelFilter, dateRange, search],
+    queryKey: ["self-care-bot-logs", logsPage, pageSize, projectFilter, logStatusFilter, logCommandFilter, logChannelFilter, dateRange, search],
     queryFn: () => apiClient<PageEnvelope<WaBotLogItem>>(
       `/api/v1/bss/self-care/bot-logs?${buildQueryParams({
-        page: String(logsPage), size: "25", projectId: projectFilter,
+        page: String(logsPage), size: String(pageSize), projectId: projectFilter,
         status: logStatusFilter, command: logCommandFilter, channel: logChannelFilter,
         dateRange, search: search.trim(),
       })}`
@@ -220,6 +222,17 @@ export function SubscriberSelfCarePage() {
       icon={<MessageSquare className="size-4 text-primary" />}
       compactView={compactView}
       metaChips={buildSelfCareMetaChips(t, summaryQuery.data)}
+      actions={
+        <SelfCareHeaderActions
+          t={t}
+          portalPath={portalPath}
+          canManage={canManage}
+          hasFeature={hasFeature}
+          onOpenSim={() => setSimModalOpen(true)}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+          onOpenMagic={() => setMagicModalOpen(true)}
+        />
+      }
       kpiGrid={
         <div className="space-y-3">
           {showLockedBanner && (
@@ -233,6 +246,7 @@ export function SubscriberSelfCarePage() {
           searchValue={search}
           onSearchChange={setSearch}
           searchPlaceholder={t("billing.sc_search_ph")}
+          searchWidthClassName="w-full sm:w-[210px]"
           clearSearchLabel={t("common.clear_search")}
           hasActiveFilters={hasActiveFilters}
           onResetFilters={handleResetFilters}
@@ -256,66 +270,68 @@ export function SubscriberSelfCarePage() {
           }
           primaryAction={
             <SelfCareToolbarActions
-              t={t} activeTab={activeTab} portalPath={portalPath}
+              t={t} activeTab={activeTab}
               canManage={canManage} hasFeature={hasFeature} exportingCsv={exportingCsv}
               onPurge={() => setPurgeModalOpen(true)}
               onExportCsv={() => void handleExportCsv()}
-              onOpenSim={() => setSimModalOpen(true)}
-              onOpenSettings={() => setSettingsModalOpen(true)}
-              onOpenMagic={() => setMagicModalOpen(true)}
             />
           }
         />
       }
+      footer={
+        activeTab === "sessions" ? (
+          <DataTableServerPagination
+            pageIndex={sessionsPage}
+            pageCount={sessionsQuery.data?.totalPages ?? 1}
+            totalRows={sessionsQuery.data?.totalElements ?? 0}
+            pageSize={pageSize}
+            isLoading={sessionsQuery.isFetching}
+            onPageChange={setSessionsPage}
+            onPageSizeChange={setPageSize}
+          />
+        ) : (
+          <DataTableServerPagination
+            pageIndex={logsPage}
+            pageCount={logsQuery.data?.totalPages ?? 1}
+            totalRows={logsQuery.data?.totalElements ?? 0}
+            pageSize={pageSize}
+            isLoading={logsQuery.isFetching}
+            onPageChange={setLogsPage}
+            onPageSizeChange={setPageSize}
+          />
+        )
+      }
     >
       {activeTab === "sessions" ? (
-        <>
-          <DataTable
-            columns={sessionColumns}
-            data={extractPageRows(sessionsQuery.data)}
-            isLoading={sessionsQuery.isLoading}
-            density="compact"
-            showPagination={false}
-            pageSize={25}
-            emptyState={{
-              icon: <KeyRound className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
-              title: t("billing.sc_empty_sessions_title"),
-              description: t("billing.sc_empty_sessions_desc"),
-            }}
-          />
-          <SelfCarePaginationBar
-            t={t} page={sessionsPage}
-            totalPages={sessionsQuery.data?.totalPages ?? 0}
-            totalElements={sessionsQuery.data?.totalElements ?? 0}
-            isFetching={sessionsQuery.isFetching}
-            onPrev={() => setSessionsPage((p) => Math.max(0, p - 1))}
-            onNext={() => setSessionsPage((p) => p + 1)}
-          />
-        </>
+        <DataTable
+          columns={sessionColumns}
+          data={extractPageRows(sessionsQuery.data)}
+          isLoading={sessionsQuery.isLoading}
+          density="compact"
+          showPagination={false}
+          pageSize={pageSize}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          emptyState={{
+            icon: <KeyRound className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
+            title: t("billing.sc_empty_sessions_title"),
+            description: t("billing.sc_empty_sessions_desc"),
+          }}
+        />
       ) : (
-        <>
-          <DataTable
-            columns={logColumns}
-            data={extractPageRows(logsQuery.data)}
-            isLoading={logsQuery.isLoading}
-            density="compact"
-            showPagination={false}
-            pageSize={25}
-            emptyState={{
-              icon: <Bot className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
-              title: t("billing.sc_empty_logs_title"),
-              description: t("billing.sc_empty_logs_desc"),
-            }}
-          />
-          <SelfCarePaginationBar
-            t={t} page={logsPage}
-            totalPages={logsQuery.data?.totalPages ?? 0}
-            totalElements={logsQuery.data?.totalElements ?? 0}
-            isFetching={logsQuery.isFetching}
-            onPrev={() => setLogsPage((p) => Math.max(0, p - 1))}
-            onNext={() => setLogsPage((p) => p + 1)}
-          />
-        </>
+        <DataTable
+          columns={logColumns}
+          data={extractPageRows(logsQuery.data)}
+          isLoading={logsQuery.isLoading}
+          density="compact"
+          showPagination={false}
+          pageSize={pageSize}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
+          emptyState={{
+            icon: <Bot className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
+            title: t("billing.sc_empty_logs_title"),
+            description: t("billing.sc_empty_logs_desc"),
+          }}
+        />
       )}
 
       <IssueMagicLinkModal open={magicModalOpen} onOpenChange={setMagicModalOpen} customers={safeCustomers} defaultTtlHours={configQuery.data?.magicLinkTtlHours || 168} />

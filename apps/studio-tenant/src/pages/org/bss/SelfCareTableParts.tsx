@@ -17,8 +17,6 @@ import {
 import {
   Ban,
   Bot,
-  ChevronLeft,
-  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -359,7 +357,7 @@ export function SelfCareToolbarFilters({
       </div>
 
       <Select value={projectFilter} onValueChange={onChangeProject}>
-        <SelectTrigger className="h-7 w-[148px] text-xs bg-card border-border/80">
+        <SelectTrigger className="h-7 w-auto min-w-[132px] max-w-[180px] text-xs bg-card border-border/80">
           <SelectValue />
         </SelectTrigger>
         <SelectContent className="bg-popover border-border text-xs">
@@ -372,7 +370,7 @@ export function SelfCareToolbarFilters({
 
       {activeTab === "sessions" ? (
         <Select value={sessionStatusFilter} onValueChange={onChangeSessionStatus}>
-          <SelectTrigger className="h-7 w-[116px] text-xs bg-card border-border/80">
+          <SelectTrigger className="h-7 w-auto min-w-[116px] text-xs bg-card border-border/80">
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="bg-popover border-border text-xs">
@@ -385,7 +383,7 @@ export function SelfCareToolbarFilters({
       ) : (
         <>
           <Select value={logStatusFilter} onValueChange={onChangeLogStatus}>
-            <SelectTrigger className="h-7 w-[136px] text-xs bg-card border-border/80">
+            <SelectTrigger className="h-7 w-auto min-w-[120px] text-xs bg-card border-border/80">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-popover border-border text-xs">
@@ -398,7 +396,7 @@ export function SelfCareToolbarFilters({
             </SelectContent>
           </Select>
           <Select value={logCommandFilter} onValueChange={onChangeLogCommand}>
-            <SelectTrigger className="h-7 w-[112px] text-xs bg-card border-border/80">
+            <SelectTrigger className="h-7 w-auto min-w-[128px] text-xs bg-card border-border/80">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-popover border-border text-xs">
@@ -409,7 +407,7 @@ export function SelfCareToolbarFilters({
             </SelectContent>
           </Select>
           <Select value={logChannelFilter} onValueChange={onChangeLogChannel}>
-            <SelectTrigger className="h-7 w-[112px] text-xs bg-card border-border/80">
+            <SelectTrigger className="h-7 w-auto min-w-[124px] text-xs bg-card border-border/80">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-popover border-border text-xs">
@@ -422,7 +420,7 @@ export function SelfCareToolbarFilters({
       )}
 
       <Select value={dateRange} onValueChange={onChangeDateRange}>
-        <SelectTrigger className="h-7 w-[108px] text-xs bg-card border-border/80">
+        <SelectTrigger className="h-7 w-auto min-w-[104px] text-xs bg-card border-border/80">
           <SelectValue />
         </SelectTrigger>
         <SelectContent className="bg-popover border-border text-xs">
@@ -437,45 +435,25 @@ export function SelfCareToolbarFilters({
   );
 }
 
-export function SelfCareToolbarActions({
+export function SelfCareHeaderActions({
   t,
-  activeTab,
   portalPath,
   canManage,
   hasFeature,
-  exportingCsv,
-  onPurge,
-  onExportCsv,
   onOpenSim,
   onOpenSettings,
   onOpenMagic,
 }: {
   t: SelfCareTFunc;
-  activeTab: "sessions" | "logs";
   portalPath: string;
   canManage: boolean;
   hasFeature: boolean;
-  exportingCsv: boolean;
-  onPurge: () => void;
-  onExportCsv: () => void;
   onOpenSim: () => void;
   onOpenSettings: () => void;
   onOpenMagic: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {activeTab === "sessions" && canManage && hasFeature && (
-        <Button size="sm" variant="outline" onClick={onPurge} className="gap-1.5">
-          <Trash2 className="size-3.5" />
-          {t("billing.sc_purge_inactive_btn")}
-        </Button>
-      )}
-      {activeTab === "logs" && (
-        <Button size="sm" variant="outline" disabled={exportingCsv} onClick={onExportCsv} className="gap-1.5">
-          {exportingCsv ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-          {t("billing.sc_export_csv_btn")}
-        </Button>
-      )}
       <Button
         size="sm"
         variant="outline"
@@ -506,44 +484,36 @@ export function SelfCareToolbarActions({
   );
 }
 
-export function SelfCarePaginationBar({
+export function SelfCareToolbarActions({
   t,
-  page,
-  totalPages,
-  totalElements,
-  isFetching,
-  onPrev,
-  onNext,
+  activeTab,
+  canManage,
+  hasFeature,
+  exportingCsv,
+  onPurge,
+  onExportCsv,
 }: {
   t: SelfCareTFunc;
-  page: number;
-  totalPages: number;
-  totalElements: number;
-  isFetching: boolean;
-  onPrev: () => void;
-  onNext: () => void;
+  activeTab: "sessions" | "logs";
+  canManage: boolean;
+  hasFeature: boolean;
+  exportingCsv: boolean;
+  onPurge: () => void;
+  onExportCsv: () => void;
 }) {
-  if (totalElements <= 0) return null;
+  if (activeTab === "sessions") {
+    return canManage && hasFeature ? (
+      <Button size="sm" variant="outline" onClick={onPurge} className="gap-1.5">
+        <Trash2 className="size-3.5" />
+        {t("billing.sc_purge_inactive_btn")}
+      </Button>
+    ) : null;
+  }
   return (
-    <div className="flex items-center justify-between border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
-      <span className="font-mono text-[11px]">
-        {t("billing.sc_pagination_summary", {
-          page: page + 1,
-          totalPages: Math.max(1, totalPages),
-          total: totalElements,
-        })}
-      </span>
-      <div className="flex items-center gap-1.5">
-        <Button size="xs" variant="outline" disabled={page <= 0 || isFetching} onClick={onPrev}>
-          <ChevronLeft className="size-3" />
-          {t("common.previous")}
-        </Button>
-        <Button size="xs" variant="outline" disabled={page + 1 >= totalPages || isFetching} onClick={onNext}>
-          {t("common.next")}
-          <ChevronRight className="size-3" />
-        </Button>
-      </div>
-    </div>
+    <Button size="sm" variant="outline" disabled={exportingCsv} onClick={onExportCsv} className="gap-1.5">
+      {exportingCsv ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+      {t("billing.sc_export_csv_btn")}
+    </Button>
   );
 }
 

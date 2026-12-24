@@ -30,6 +30,7 @@ import { useTranslation } from "@k2net/i18n";
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { usePermissions } from "../../../hooks/use-permissions";
+import { useProjects } from "../../../hooks/useProjects";
 import {
   EdgeConfirmActionDialog,
   EdgeDeployBundleModal,
@@ -279,10 +280,11 @@ export function EdgeAgentsPage() {
     refetchInterval: 30000,
   });
 
-  const { data: projects = [] } = useQuery<ProjectItem[]>({
-    queryKey: ["tenant-projects-lite-edge"],
-    queryFn: () => apiClient<ProjectItem[]>("/api/v1/projects"),
-  });
+  const { projects: orgProjects } = useProjects();
+  const projects: ProjectItem[] = React.useMemo(
+    () => orgProjects.map((p) => ({ id: p.id, name: p.name, code: p.code })),
+    [orgProjects]
+  );
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ["edge-agents"] });
@@ -449,6 +451,9 @@ export function EdgeAgentsPage() {
           data={filteredAgents}
           isLoading={isLoading}
           density="compact"
+          showPagination={filteredAgents.length > 15}
+          pageSize={15}
+          containerClassName="border-0 rounded-none shadow-none bg-transparent"
           emptyState={{
             icon: <Cpu className="size-6 mx-auto text-muted-foreground/60 mb-2" />,
             title: t("gis.edge_empty_title"),

@@ -20,8 +20,6 @@ import {
 import {
   Archive,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   Play,
 } from "lucide-react";
@@ -219,47 +217,6 @@ export function TicketToolbarFilters({
           <SelectItem value="90d">{t("issues.range_90d")}</SelectItem>
         </SelectContent>
       </Select>
-    </div>
-  );
-}
-
-export function TicketPaginationBar({
-  t,
-  page,
-  totalPages,
-  totalElements,
-  isFetching,
-  onPrev,
-  onNext,
-}: {
-  t: ReturnType<typeof useTranslation>["t"];
-  page: number;
-  totalPages: number;
-  totalElements: number;
-  isFetching: boolean;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
-  if (totalElements <= 0) return null;
-  return (
-    <div className="flex items-center justify-between border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
-      <span className="font-mono text-[11px]">
-        {t("billing.sc_pagination_summary", {
-          page: page + 1,
-          totalPages: Math.max(1, totalPages),
-          total: totalElements,
-        })}
-      </span>
-      <div className="flex items-center gap-1.5">
-        <Button size="xs" variant="outline" disabled={page <= 0 || isFetching} onClick={onPrev}>
-          <ChevronLeft className="size-3" />
-          {t("common.previous")}
-        </Button>
-        <Button size="xs" variant="outline" disabled={page + 1 >= totalPages || isFetching} onClick={onNext}>
-          {t("common.next")}
-          <ChevronRight className="size-3" />
-        </Button>
-      </div>
     </div>
   );
 }

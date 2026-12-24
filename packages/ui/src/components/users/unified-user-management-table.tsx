@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Users, Loader2 } from "lucide-react";
 import {
-  Table,
   TableHeader,
   TableRow,
   TableHead,
@@ -62,10 +61,10 @@ export function UnifiedUserManagementTable({
   footerPagination,
 }: UnifiedUserManagementTableProps) {
   return (
-    <div className="rounded-xl border border-border/80 bg-card/60 backdrop-blur-md overflow-hidden shadow-xs">
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader className="bg-muted/40 border-b border-border/80">
+    <div className="w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent">
+      <div className="w-full flex-1 min-h-0 overflow-auto custom-scrollbar">
+        <table className="w-full caption-bottom text-sm border-collapse">
+          <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm border-b border-border/80 shadow-[inset_0_-1px_0_0_hsl(var(--border))]">
             <TableRow className="hover:bg-transparent">
               <TableHead className="h-9 px-4 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 {trKey(t, "users.col_user", "User")}
@@ -143,10 +142,10 @@ export function UnifiedUserManagementTable({
               ))
             )}
           </TableBody>
-        </Table>
+        </table>
       </div>
 
-      {footerPagination}
+      {footerPagination && <div className="shrink-0">{footerPagination}</div>}
     </div>
   );
 }
