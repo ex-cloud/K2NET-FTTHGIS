@@ -365,7 +365,7 @@ async def stream_chat_response(
                     tokens=total_tokens,
                 ))
 
-            asyncio.create_task(_save_messages(
+            await _save_messages(
                 session_id=payload.session_id or str(uuid.uuid4()),
                 tenant_id=ctx.tenant_id,
                 actor_id=ctx.actor_id,
@@ -376,7 +376,7 @@ async def stream_chat_response(
                 latency_ms=latency_ms,
                 model_used=payload.model or settings.GEMINI_CHAT_MODEL,
                 scope=payload.scope or "GENERAL",
-            ))
+            )
 
         except Exception as e:
             logger.error(f"SSE stream error for tenant={ctx.tenant_id}: {e}")

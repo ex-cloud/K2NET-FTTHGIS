@@ -134,21 +134,22 @@ async def get_or_create_tenant_knowledge_config(tenant_id: uuid.UUID) -> Dict[st
         return created
 
 
-async def _fetch_storage_object_bytes(tenant_id: uuid.UUID, object_key: str) -> Optional[bytes]:
+async def _fetch_storage_object_bytes(tenant_slug: str, object_key: str) -> Optional[bytes]:
     base_url = (settings.STORAGE_GATEWAY_URL or "http://ftth-storage-gateway:5004").rstrip("/")
+    slug = (tenant_slug or "").strip()
     headers = {
-        "X-Tenant-ID": str(tenant_id),
+        "X-Tenant-ID": slug,
         "X-Gateway-Token": settings.GATEWAY_INTERNAL_TOKEN or "",
     }
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(
-                f"{base_url}/api/v1/storage/objects/content",
-                params={"key": object_key},
+                f"{base_url}/api/v1/objects/content",
+                params={"slug": slug, "key": object_key},
                 headers=headers,
             )
             if resp.status_code != 200:
-                logger.warning("storage-gateway returned %s for key=%s tenant=%s", resp.status_code, object_key, tenant_id)
+                logger.warning("storage-gateway returned %s for key=%s slug=%s", resp.status_code, object_key, slug)
                 return None
             if len(resp.content) > _MAX_VAULT_FILE_BYTES:
                 logger.warning("Skipping oversized vault file (%d bytes): %s", len(resp.content), object_key)
@@ -401,7 +402,8 @@ async def index_single_vault_file(tenant_id: uuid.UUID, object_key: str) -> Dict
     if not is_indexable_vault_folder(row["folder"]):
         return {"status": "skipped_folder", "folder": row["folder"]}
 
-    file_bytes = await _fetch_storage_object_bytes(tenant_id, object_key)
+    tenant_slug = str(cfg.get("org_slug") or tenant_id)
+    file_bytes = await _fetch_storage_object_bytes(tenant_slug, object_key)
     if not file_bytes:
         return {"status": "skipped_fetch_failed"}
 
@@ -454,7 +456,8 @@ async def index_single_compliance_doc(tenant_id: uuid.UUID, compliance_doc_id: s
         await deindex_source(tenant_id, "COMPLIANCE_DOC", compliance_doc_id)
         return {"status": "deindexed"}
 
-    file_bytes = await _fetch_storage_object_bytes(tenant_id, row["object_key"])
+    tenant_slug = str(cfg.get("org_slug") or tenant_id)
+    file_bytes = await _fetch_storage_object_bytes(tenant_slug, row["object_key"])
     body = extract_text_from_bytes(file_bytes, row["content_type"] or "", row["file_name"] or "") if file_bytes else ""
     summary = (
         f"# Compliance Document: {row['title']} ({row['doc_code']})\n"
