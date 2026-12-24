@@ -4,6 +4,7 @@ import com.company.ftthgis.domain.selfcare.entity.SubscriberPortalSession;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -28,4 +29,17 @@ public interface SubscriberPortalSessionRepository extends JpaRepository<Subscri
 
     @Query("SELECT COUNT(s) FROM SubscriberPortalSession s WHERE s.organization.id = :orgId AND s.revokedAt IS NULL AND s.expiresAt > :now")
     long countActiveByOrganizationId(@Param("orgId") UUID orgId, @Param("now") LocalDateTime now);
+
+    /**
+     * Lock-free, throttled last_seen_at update that never increments JPA @Version,
+     * preventing OptimisticLockingFailureException when the public portal fetches
+     * overview, invoices, and tickets concurrently via Promise.all.
+     */
+    @Modifying(clearAutomatically = false, flushAutomatically = false)
+    @Query("UPDATE SubscriberPortalSession s SET s.lastSeenAt = :now, s.clientIp = COALESCE(s.clientIp, :clientIp) WHERE s.id = :id AND (s.lastSeenAt IS NULL OR s.lastSeenAt < :staleBefore)")
+    int touchLastSeenIfStale(
+            @Param("id") UUID id,
+            @Param("now") LocalDateTime now,
+            @Param("staleBefore") LocalDateTime staleBefore,
+            @Param("clientIp") String clientIp);
 }

@@ -195,4 +195,33 @@ class SubscriberSelfCareServiceTest {
                 () -> service.getPublicOverview(issued.rawToken(), "10.0.0.1"));
         assertEquals(401, ex.getStatusCode().value());
     }
+
+    @Test
+    void publicPortalReadEndpointsDoNotIncrementSessionVersionOnConcurrentReads() {
+        String rawToken = "k2_sub_concurrent_test_token";
+        SubscriberPortalSession activeSession = SubscriberPortalSession.builder()
+                .id(UUID.randomUUID())
+                .organization(org)
+                .customer(customer)
+                .tokenHash(SubscriberSelfCareService.sha256Hex(rawToken))
+                .tokenPrefix("k2_sub_concur...")
+                .expiresAt(LocalDateTime.now().plusHours(24))
+                .build();
+        when(sessionRepository.findByTokenHashWithRelations(activeSession.getTokenHash()))
+                .thenReturn(Optional.of(activeSession));
+        when(packageSubscriptionService.hasActiveFeature(org.getId(), SubscriberSelfCareService.SELF_CARE_FEATURE_KEY))
+                .thenReturn(true);
+        when(selfCareConfigRepository.findFirstByOrganizationId(org.getId())).thenReturn(Optional.empty());
+        when(paymentConfigService.resolveEffectiveConfig(org)).thenReturn(new TenantPaymentConfig());
+        when(invoiceRepository.findByOrganizationIdAndCustomerIdOrderByIssueDateDesc(org.getId(), customer.getId()))
+                .thenReturn(List.of());
+        when(taskRepository.findSubscriberTicketsByOrgAndCustomer(org.getId(), customer.getId().toString()))
+                .thenReturn(List.of());
+
+        assertTrue(service.getPublicInvoices(rawToken, "10.0.0.1").isEmpty());
+        assertTrue(service.getPublicTickets(rawToken, "10.0.0.1").isEmpty());
+        // Must NEVER call sessionRepository.save() during read endpoints (prevents @Version lock race)
+        verify(sessionRepository, never()).save(any());
+        verify(sessionRepository, never()).touchLastSeenIfStale(any(), any(), any(), any());
+    }
 }

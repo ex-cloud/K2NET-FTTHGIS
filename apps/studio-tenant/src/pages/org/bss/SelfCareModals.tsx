@@ -139,7 +139,7 @@ export function IssueMagicLinkModal({
                 className="h-8 text-xs"
               />
               <Select value={customerId} onValueChange={setCustomerId}>
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="w-full h-8 text-xs">
                   <SelectValue placeholder={t("billing.sc_select_subscriber_ph")} />
                 </SelectTrigger>
                 <SelectContent className="max-h-60">
@@ -329,7 +329,7 @@ export function WaBotSimulatorModal({
                   if (found?.phone) setPhone(found.phone);
                 }}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="w-full h-8 text-xs">
                   <SelectValue placeholder={t("billing.sc_sim_pick_ph")} />
                 </SelectTrigger>
                 <SelectContent className="max-h-56">

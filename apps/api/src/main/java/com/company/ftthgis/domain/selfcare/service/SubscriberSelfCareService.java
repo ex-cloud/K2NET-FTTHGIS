@@ -530,7 +530,7 @@ public class SubscriberSelfCareService {
     }
 
     public PublicSubscriberOverviewDto getPublicOverview(String rawToken, String clientIp) {
-        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp);
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, true);
         Organization org = session.getOrganization();
         Customer customer = session.getCustomer();
         TenantSelfCareConfig cfg = assertPublicPortalActive(org);
@@ -597,8 +597,9 @@ public class SubscriberSelfCareService {
         );
     }
 
+    @Transactional(readOnly = true)
     public List<PublicSubscriberInvoiceDto> getPublicInvoices(String rawToken, String clientIp) {
-        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp);
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, false);
         Organization org = session.getOrganization();
         Customer customer = session.getCustomer();
         TenantSelfCareConfig cfg = assertPublicPortalActive(org);
@@ -638,7 +639,7 @@ public class SubscriberSelfCareService {
     }
 
     public PublicInvoicePayDto initiatePortalInvoiceCheckout(String rawToken, UUID invoiceId, String clientIp) {
-        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp);
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, false);
         Organization org = session.getOrganization();
         Customer customer = session.getCustomer();
         TenantSelfCareConfig cfg = assertPublicPortalActive(org);
@@ -654,8 +655,9 @@ public class SubscriberSelfCareService {
         return billingService.initiatePublicCheckout(inv.getPublicPayToken());
     }
 
+    @Transactional(readOnly = true)
     public List<PublicSubscriberTicketDto> getPublicTickets(String rawToken, String clientIp) {
-        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp);
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, false);
         Organization org = session.getOrganization();
         Customer customer = session.getCustomer();
         assertPublicPortalActive(org);
@@ -670,7 +672,7 @@ public class SubscriberSelfCareService {
             String rawToken,
             CreatePublicTicketRequest req,
             String clientIp) {
-        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp);
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, false);
         Organization org = session.getOrganization();
         Customer customer = session.getCustomer();
         TenantSelfCareConfig cfg = assertPublicPortalActive(org);
@@ -1028,21 +1030,22 @@ public class SubscriberSelfCareService {
                 .toList();
     }
 
-    private SubscriberPortalSession resolveActiveSession(String rawToken, String clientIp) {
+    private SubscriberPortalSession resolveActiveSession(String rawToken, String clientIp, boolean recordHeartbeat) {
         if (!StringUtils.hasText(rawToken)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Subscriber portal token is required.");
         }
         String hash = sha256Hex(rawToken.trim());
         SubscriberPortalSession session = sessionRepository.findByTokenHashWithRelations(hash)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired portal link."));
-        if (session.getRevokedAt() != null || session.getExpiresAt().isBefore(LocalDateTime.now())) {
+        LocalDateTime now = LocalDateTime.now();
+        if (session.getRevokedAt() != null || session.getExpiresAt().isBefore(now)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Portal session has expired or been revoked.");
         }
-        session.setLastSeenAt(LocalDateTime.now());
-        if (StringUtils.hasText(clientIp) && !StringUtils.hasText(session.getClientIp())) {
-            session.setClientIp(truncate(clientIp.trim(), 64));
+        if (recordHeartbeat) {
+            String safeIp = StringUtils.hasText(clientIp) ? truncate(clientIp.trim(), 64) : null;
+            sessionRepository.touchLastSeenIfStale(session.getId(), now, now.minusSeconds(60), safeIp);
         }
-        return sessionRepository.save(session);
+        return session;
     }
 
     private IssuedSessionInternal createPortalSession(

@@ -208,6 +208,7 @@ export function PublicSelfCarePortalPage() {
 
   const [activeTab, setActiveTab] = React.useState<"overview" | "invoices" | "tickets">("overview");
   const [dataLoading, setDataLoading] = React.useState(false);
+  const [workspaceError, setWorkspaceError] = React.useState<string | null>(null);
   const [overview, setOverview] = React.useState<PublicSubscriberOverview | null>(null);
   const [invoices, setInvoices] = React.useState<PublicSubscriberInvoice[]>([]);
   const [tickets, setTickets] = React.useState<PublicSubscriberTicket[]>([]);
@@ -245,6 +246,7 @@ export function PublicSelfCarePortalPage() {
   const loadSubscriberWorkspace = React.useCallback(async (activeToken: string) => {
     if (!activeToken) return;
     setDataLoading(true);
+    setWorkspaceError(null);
     const headers = { "X-Subscriber-Token": activeToken };
     try {
       const [ov, invs, tks] = await Promise.all([
@@ -263,7 +265,9 @@ export function PublicSelfCarePortalPage() {
         setOverview(null);
         toast.error((err as Error)?.message || t("billing.sc_pub_session_expired"));
       } else {
-        toast.error((err as Error)?.message || t("common.error_occurred"));
+        const msg = (err as Error)?.message || t("common.error_occurred");
+        setWorkspaceError(msg);
+        toast.error(msg);
       }
     } finally {
       setDataLoading(false);
@@ -378,6 +382,19 @@ export function PublicSelfCarePortalPage() {
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
             <p className="text-xs text-muted-foreground">{t("billing.sc_pub_loading")}</p>
           </div>
+        ) : workspaceError && !overview ? (
+          <Card className="max-w-md mx-auto border-border/70 bg-card text-center p-8 space-y-3">
+            <AlertTriangle className="size-7 text-destructive mx-auto" />
+            <p className="text-xs text-muted-foreground">{workspaceError}</p>
+            <div className="flex items-center justify-center gap-2">
+              <Button size="sm" variant="outline" onClick={handleSignOut}>
+                {t("billing.sc_pub_sign_out")}
+              </Button>
+              <Button size="sm" onClick={() => void loadSubscriberWorkspace(token)}>
+                {t("common.refresh")}
+              </Button>
+            </div>
+          </Card>
         ) : overview ? (
           <>
             <Card className="border-border/70 bg-card">
