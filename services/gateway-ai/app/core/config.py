@@ -83,4 +83,42 @@ class Settings(BaseSettings):
         case_sensitive = True
 
 
-settings = Settings()
+def _hydrate_from_env_file(cfg: Settings) -> Settings:
+    """Hydrates blank LLM API keys from mounted ENV_FILE_PATH (/opt/project5/services/.env)."""
+    import os
+    env_path = os.getenv("ENV_FILE_PATH", "/opt/project5/services/.env")
+    if not env_path or not os.path.isfile(env_path):
+        return cfg
+    parsed: dict[str, str] = {}
+    try:
+        with open(env_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith("#") or "=" not in s:
+                    continue
+                k, v = s.split("=", 1)
+                parsed[k.strip()] = v.strip().strip('"').strip("'")
+    except Exception:
+        return cfg
+
+    for key in (
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "DEEPSEEK_BASE_URL",
+        "OLLAMA_BASE_URL",
+        "OLLAMA_CHAT_MODEL",
+        "OLLAMA_EMBEDDING_MODEL",
+        "GEMINI_CHAT_MODEL",
+        "GEMINI_EMBEDDING_MODEL",
+        "OPENAI_CHAT_MODEL",
+        "OPENAI_EMBEDDING_MODEL",
+    ):
+        if not getattr(cfg, key, "") and parsed.get(key):
+            setattr(cfg, key, parsed[key])
+            os.environ.setdefault(key, parsed[key])
+    return cfg
+
+
+settings = _hydrate_from_env_file(Settings())

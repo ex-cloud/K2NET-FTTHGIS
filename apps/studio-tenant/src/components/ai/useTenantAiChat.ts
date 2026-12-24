@@ -136,7 +136,10 @@ export function useTenantAiChat(selectedModel = "gemini-2.5-flash") {
           onFollowUps: (followUps) => patchAiMsg(aiMsgId, (m) => ({ ...m, followUps })),
           onQuota: (q) => setQuota(q),
           onUsage: (latencyMs, cacheHit) => patchAiMsg(aiMsgId, (m) => ({ ...m, latencyMs, cacheHit })),
-          onError: (errMsg) => setError(errMsg),
+          onError: (errMsg) => {
+            setError(errMsg);
+            setMessages((prev) => prev.filter((m) => m.id !== aiMsgId || Boolean(m.content)));
+          },
         },
         ctrl.signal
       );

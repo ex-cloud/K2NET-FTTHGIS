@@ -190,18 +190,18 @@ async def resolve_tenant_member_access(
     actor_str = actor_id.strip()
 
     async with get_db_session() as session:
-        # Resolve user via users.id OR users.keycloak_id (Kong may inject Keycloak sub UUID)
+        # Resolve user via users.id (Keycloak sub UUID) or email fallback
         member_sql = text("""
             SELECT
                 u.id AS user_uuid,
-                om.role_id,
-                LOWER(COALESCE(r.name, '')) AS role_name,
+                COALESCE(om.role_id, u.role_id) AS role_id,
+                LOWER(COALESCE(r.name, om.role_name, '')) AS role_name,
                 UPPER(COALESCE(om.status, '')) AS member_status
             FROM organization_members om
             JOIN users u ON u.id = om.user_id
-            LEFT JOIN roles r ON r.id = om.role_id
+            LEFT JOIN roles r ON r.id = COALESCE(om.role_id, u.role_id)
             WHERE om.organization_id = :org_id
-              AND (CAST(u.id AS text) = :actor_id OR CAST(u.keycloak_id AS text) = :actor_id)
+              AND (CAST(u.id AS text) = :actor_id OR LOWER(COALESCE(u.email, '')) = LOWER(:actor_id))
             LIMIT 1
         """)
         m_res = await session.execute(member_sql, {"org_id": str(org_id), "actor_id": actor_str})

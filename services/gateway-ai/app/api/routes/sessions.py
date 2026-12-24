@@ -24,7 +24,7 @@ async def list_sessions(
                is_archived, created_at, updated_at
         FROM ai_chat_sessions
         WHERE tenant_id = :tenant_id
-          AND user_id   = :actor_id::uuid
+          AND user_id   = CAST(:actor_id AS uuid)
           AND is_archived = FALSE
         ORDER BY updated_at DESC
         LIMIT 50
@@ -95,7 +95,7 @@ async def get_session_messages(
     if not ctx.is_platform_admin and actor_uuid is None:
         raise HTTPException(status_code=403, detail="Forbidden: Missing actor identity")
 
-    actor_filter = "" if ctx.is_platform_admin else "AND s.user_id = :actor_id::uuid"
+    actor_filter = "" if ctx.is_platform_admin else "AND s.user_id = CAST(:actor_id AS uuid)"
     sql = text(f"""
         SELECT m.id, m.session_id, m.tenant_id, m.role, m.content,
                m.sources, m.tokens_used, m.latency_ms, m.created_at
@@ -133,7 +133,7 @@ async def archive_session(
     if not ctx.is_platform_admin and actor_uuid is None:
         raise HTTPException(status_code=403, detail="Forbidden: Missing actor identity")
 
-    actor_filter = "" if ctx.is_platform_admin else "AND user_id = :actor_id::uuid"
+    actor_filter = "" if ctx.is_platform_admin else "AND user_id = CAST(:actor_id AS uuid)"
     sql = text(f"""
         UPDATE ai_chat_sessions
         SET is_archived = TRUE, updated_at = CURRENT_TIMESTAMP

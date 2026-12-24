@@ -284,8 +284,6 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@ftth-postgres:5432/${DB_NAME}
       - GATEWAY_INTERNAL_TOKEN=${GATEWAY_TOKEN}
       - AUDIT_GATEWAY_URL=http://ftth-audit-gateway:5009
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
       - DEFAULT_LLM_PROVIDER=${DEFAULT_LLM_PROVIDER:-gemini}
       - ENV_FILE_PATH=/opt/project5/services/.env
       - DOCS_ROOT_PATH=/opt/project5/knowledge-base

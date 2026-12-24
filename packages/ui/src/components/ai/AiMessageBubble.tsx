@@ -242,7 +242,7 @@ export function AiMessageBubble({
           className={cn(
             "p-3.5 rounded-2xl text-xs leading-relaxed transition-all shadow-2xs break-words",
             isUser
-              ? "bg-primary text-primary-foreground border border-primary font-medium rounded-tr-xs"
+              ? "bg-muted text-foreground border border-border font-medium rounded-tr-xs"
               : "bg-card text-foreground border border-border rounded-tl-xs w-full min-w-0"
           )}
         >
@@ -435,7 +435,7 @@ export function AiMessageBubble({
       </div>
 
       {isUser && (
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground mt-0.5 font-bold text-[11px] shadow-2xs">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground border border-border mt-0.5 font-bold text-[11px] shadow-2xs">
           <User className="h-3.5 w-3.5" />
         </div>
       )}

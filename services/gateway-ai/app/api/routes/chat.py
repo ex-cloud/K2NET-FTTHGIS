@@ -467,8 +467,8 @@ async def _save_messages(
                     INSERT INTO ai_chat_messages
                         (id, session_id, tenant_id, role, content, sources, tokens_used, latency_ms)
                     VALUES
-                        (:id1, :session_id, :tenant_id, 'user',      :user_msg,   '[]'::jsonb,     0,       0),
-                        (:id2, :session_id, :tenant_id, 'assistant', :assist_msg, :sources::jsonb, :tokens, :latency)
+                        (:id1, :session_id, :tenant_id, 'user',      :user_msg,   CAST('[]' AS jsonb),     0,       0),
+                        (:id2, :session_id, :tenant_id, 'assistant', :assist_msg, CAST(:sources AS jsonb), :tokens, :latency)
                 """),
                 {
                     "id1": str(_uuid.uuid4()),
