@@ -20,6 +20,11 @@ export interface SelfCareConfigItem {
   onlinePaymentConfigured: boolean;
   paymentProvider?: string | null;
   hasSelfCareFeature: boolean;
+  suppressTicketsDuringActiveOutage: boolean;
+  sessionRetentionDays: number;
+  botLogRetentionDays: number;
+  resolvedTicketArchiveDays: number;
+  autoArchiveResolvedTickets: boolean;
   updatedAt?: string | null;
 }
 
@@ -44,6 +49,8 @@ export interface SelfCareCustomerOption {
   name: string;
   phone?: string | null;
   status: string;
+  projectId?: string | null;
+  projectName?: string | null;
 }
 
 export interface PortalSessionItem {
@@ -52,6 +59,9 @@ export interface PortalSessionItem {
   customerCode: string;
   customerName: string;
   maskedPhone?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+  odpCode?: string | null;
   tokenPrefix: string;
   authMethod: string;
   issuedBy?: string | null;
@@ -75,6 +85,9 @@ export interface WaBotLogItem {
   customerId?: string | null;
   customerCode?: string | null;
   customerName?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+  odpCode?: string | null;
   waMessageId?: string | null;
   channel: string;
   senderPhoneMasked: string;
@@ -82,6 +95,7 @@ export interface WaBotLogItem {
   inboundPreview?: string | null;
   replyPreview?: string | null;
   linkedTaskId?: string | null;
+  linkedTaskProjectId?: string | null;
   processingMs: number;
   status: string;
   errorMessage?: string | null;
@@ -122,6 +136,7 @@ export interface PublicOutageItem {
   rootAssetType: string;
   description?: string | null;
   startedAt: string;
+  reportedCustomerCount?: number;
 }
 
 export interface PublicMaintenanceItem {
@@ -184,7 +199,7 @@ export interface PublicSubscriberInvoice {
 }
 
 export interface PublicSubscriberTicket {
-  id: string;
+  id?: string | null;
   ticketRef: string;
   title: string;
   description?: string | null;
@@ -192,4 +207,8 @@ export interface PublicSubscriberTicket {
   priority: string;
   createdAt: string;
   resolvedAt?: string | null;
+  suppressedByOutage?: boolean;
+  linkedOutageId?: string | null;
+  linkedOutageTitle?: string | null;
+  reportedCustomerCount?: number;
 }

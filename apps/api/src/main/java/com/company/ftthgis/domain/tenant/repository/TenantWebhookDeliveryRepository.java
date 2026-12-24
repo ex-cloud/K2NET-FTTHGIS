@@ -18,8 +18,8 @@ public interface TenantWebhookDeliveryRepository extends JpaRepository<TenantWeb
 
     List<TenantWebhookDelivery> findByOrganizationOrderByDeliveredAtDesc(Organization organization);
 
-    @Query(value = "SELECT * FROM tenant_webhook_deliveries WHERE webhook_id = :webhookId ORDER BY delivered_at DESC LIMIT :limit", nativeQuery = true)
-    List<TenantWebhookDelivery> findRecentByWebhookIdNative(@Param("webhookId") UUID webhookId, @Param("limit") int limit);
+    @Query(value = "SELECT * FROM tenant_webhook_deliveries WHERE organization_id = :orgId AND webhook_id = :webhookId ORDER BY delivered_at DESC LIMIT :limit", nativeQuery = true)
+    List<TenantWebhookDelivery> findRecentByWebhookIdNative(@Param("orgId") UUID orgId, @Param("webhookId") UUID webhookId, @Param("limit") int limit);
 
     @Query(value = "SELECT * FROM tenant_webhook_deliveries WHERE organization_id = :orgId ORDER BY delivered_at DESC LIMIT :limit", nativeQuery = true)
     List<TenantWebhookDelivery> findRecentByOrganizationIdNative(@Param("orgId") UUID orgId, @Param("limit") int limit);

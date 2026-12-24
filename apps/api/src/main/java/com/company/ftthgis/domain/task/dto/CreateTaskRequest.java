@@ -43,5 +43,30 @@ public record CreateTaskRequest(
          * studio-admin should always send PLATFORM_INTERNAL explicitly.
          * TENANT_INTERNAL cannot be set by Super Admin callers (403 enforced in service).
          */
-        TaskScope scope
-) {}
+        TaskScope scope,
+
+        /** Optional owning project UUID (required for Layer-2 tenant project tickets/tasks). */
+        UUID projectId,
+
+        /** Origin channel: MANUAL, SELF_CARE_PORTAL, WA_BOT, OUTAGE, OTDR, PSB, SYSTEM. */
+        String ticketSource
+) {
+    /** Backwards-compatible 12-argument constructor for existing internal callers and tests. */
+    public CreateTaskRequest(
+            TaskType type,
+            String title,
+            String description,
+            TaskPriority priority,
+            String assigneeId,
+            String referenceType,
+            String referenceId,
+            UUID parentTaskId,
+            String obsidianRef,
+            LocalDateTime dueDate,
+            Double[] coordinates,
+            TaskScope scope
+    ) {
+        this(type, title, description, priority, assigneeId, referenceType, referenceId,
+                parentTaskId, obsidianRef, dueDate, coordinates, scope, null, null);
+    }
+}

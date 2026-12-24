@@ -48,6 +48,30 @@ public class TaskController {
 
     private final TaskService taskService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private void assertProjectAccess(UUID projectId, String... permissions) {
+        if (projectId == null || spatialSecurityEvaluator == null) return;
+        for (String perm : permissions) {
+            if (spatialSecurityEvaluator.hasProjectPermission(projectId, perm)) return;
+        }
+        throw new org.springframework.security.access.AccessDeniedException("Not authorized to access tickets for target project");
+    }
+
+    private java.time.LocalDateTime resolveDateRangeSince(String dateRange) {
+        if (dateRange == null || dateRange.isBlank() || "ALL".equalsIgnoreCase(dateRange)) {
+            return null;
+        }
+        return switch (dateRange.trim().toLowerCase()) {
+            case "24h" -> java.time.LocalDateTime.now().minusHours(24);
+            case "7d" -> java.time.LocalDateTime.now().minusDays(7);
+            case "30d" -> java.time.LocalDateTime.now().minusDays(30);
+            case "90d" -> java.time.LocalDateTime.now().minusDays(90);
+            default -> null;
+        };
+    }
+
     // ─── List tasks (paginated) ─────────────────────────────────────────────────
 
     private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
@@ -63,13 +87,23 @@ public class TaskController {
             @RequestParam(defaultValue = "createdAt") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction direction,
             @RequestParam(required = false) String scope,
-            @RequestParam(required = false) String status
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String statusGroup,
+            @RequestParam(required = false) String priority,
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) String dateRange,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) UUID projectId
     ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 100));
         String safeSort = (sort != null && ALLOWED_SORT_FIELDS.contains(sort)) ? sort : "createdAt";
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, safeSort));
         boolean superAdmin = isSuperAdmin(jwt);
+
+        if (projectId != null) {
+            assertProjectAccess(projectId, "ticket.view", "network.view");
+        }
 
         com.company.ftthgis.domain.task.entity.TaskStatus parsedStatus = null;
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim())) {
@@ -80,7 +114,24 @@ public class TaskController {
             }
         }
 
-        // scope filter: if provided, filter by that scope (and optional status)
+        com.company.ftthgis.domain.task.entity.TaskPriority parsedPriority = null;
+        if (priority != null && !priority.isBlank() && !"ALL".equalsIgnoreCase(priority.trim())) {
+            try {
+                parsedPriority = com.company.ftthgis.domain.task.entity.TaskPriority.valueOf(priority.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                // ignore unknown priority value
+            }
+        }
+
+        java.time.LocalDateTime since = resolveDateRangeSince(dateRange);
+        boolean hasAdvancedFilter = projectId != null
+                || (statusGroup != null && !statusGroup.isBlank() && !"ALL".equalsIgnoreCase(statusGroup))
+                || parsedPriority != null
+                || (source != null && !source.isBlank() && !"ALL".equalsIgnoreCase(source))
+                || since != null
+                || (search != null && !search.isBlank());
+
+        // scope filter: if provided, filter by that scope (and optional projectId/status/priority/source/date/search)
         if (scope != null && !scope.isBlank()) {
             try {
                 TaskScope taskScope = TaskScope.valueOf(scope.toUpperCase());
@@ -89,6 +140,10 @@ public class TaskController {
                     return ResponseEntity.ok(taskService.findCrossTenantSupportTickets(pageable));
                 }
                 applyTenantFilter(jwt);
+                if (hasAdvancedFilter) {
+                    return ResponseEntity.ok(taskService.findFilteredTasks(
+                            taskScope, projectId, statusGroup, parsedStatus, parsedPriority, source, since, search, pageable));
+                }
                 if (parsedStatus != null) {
                     return ResponseEntity.ok(taskService.findByScopeAndStatus(taskScope, parsedStatus, pageable));
                 }
@@ -99,6 +154,10 @@ public class TaskController {
         }
 
         applyTenantFilter(jwt);
+        if (hasAdvancedFilter && !superAdmin) {
+            return ResponseEntity.ok(taskService.findFilteredTasks(
+                    null, projectId, statusGroup, parsedStatus, parsedPriority, source, since, search, pageable));
+        }
         // Super Admin default: show PLATFORM_INTERNAL + TENANT_TO_PLATFORM combined
         if (superAdmin) {
             return ResponseEntity.ok(taskService.findByScopeIn(
@@ -110,11 +169,48 @@ public class TaskController {
         return ResponseEntity.ok(taskService.findAll(pageable));
     }
 
+    @GetMapping("/project-summary")
+    @PreAuthorize("hasAuthority('ticket.view') or @tenantSecurity.hasEffectivePermission('ticket.view')")
+    public ResponseEntity<Map<String, Long>> projectSummary(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam UUID projectId
+    ) {
+        assertProjectAccess(projectId, "ticket.view", "network.view");
+        applyTenantFilter(jwt);
+        UUID orgId = extractOrgId(jwt);
+        return ResponseEntity.ok(taskService.getProjectTicketsSummary(orgId, projectId));
+    }
+
+    @PostMapping("/archive-resolved")
+    @PreAuthorize("hasAuthority('ticket.update') or hasAuthority('ticket.delete') or @tenantSecurity.hasEffectivePermission('ticket.update')")
+    public ResponseEntity<Map<String, Object>> archiveResolved(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam UUID projectId,
+            @RequestParam(defaultValue = "30") int olderThanDays
+    ) {
+        assertProjectAccess(projectId, "ticket.update", "ticket.delete", "network.manage");
+        applyTenantFilter(jwt);
+        UUID orgId = extractOrgId(jwt);
+        String actor = jwt != null && jwt.getSubject() != null ? jwt.getSubject() : "tenant-admin";
+        int archived = taskService.archiveResolvedTickets(orgId, projectId, olderThanDays, actor);
+        return ResponseEntity.ok(Map.of(
+                "archivedCount", archived,
+                "projectId", projectId.toString(),
+                "olderThanDays", olderThanDays
+        ));
+    }
+
     @GetMapping("/geojson")
     @PreAuthorize("hasAuthority('ticket.view') or @tenantSecurity.hasEffectivePermission('ticket.view')")
-    public ResponseEntity<Map<String, Object>> getGeoJson(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<Map<String, Object>> getGeoJson(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) UUID projectId
+    ) {
+        if (projectId != null) {
+            assertProjectAccess(projectId, "ticket.view", "network.view");
+        }
         applyTenantFilter(jwt);
-        java.util.List<Task> tasks = taskService.findAllWithLocation();
+        java.util.List<Task> tasks = taskService.findAllWithLocation(projectId);
 
         java.util.List<Map<String, Object>> features = tasks.stream().map(task -> {
             Map<String, Object> feature = new java.util.HashMap<>();
@@ -217,6 +313,9 @@ public class TaskController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateTaskRequest request
     ) {
+        if (request.projectId() != null) {
+            assertProjectAccess(request.projectId(), "ticket.create", "network.manage");
+        }
         String reporterId = jwt.getSubject();
         UUID orgId = extractOrgId(jwt);
         boolean superAdmin = isSuperAdmin(jwt);

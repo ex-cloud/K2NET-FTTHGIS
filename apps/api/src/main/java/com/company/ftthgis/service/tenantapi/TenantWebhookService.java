@@ -206,7 +206,7 @@ public class TenantWebhookService {
         TenantWebhook webhook = webhookRepository.findByIdAndOrganizationIdNative(org.getId(), webhookId)
                 .orElseThrow(() -> new IllegalArgumentException("Webhook tidak ditemukan."));
 
-        List<TenantWebhookDelivery> deliveries = deliveryRepository.findRecentByWebhookIdNative(webhook.getId(), 50);
+        List<TenantWebhookDelivery> deliveries = deliveryRepository.findRecentByWebhookIdNative(org.getId(), webhook.getId(), 50);
         return deliveries.stream().map(this::mapDeliveryToDto).toList();
     }
 

@@ -356,7 +356,7 @@ class Fase4MultiTenantIsolationSecurityTest {
         NetworkAnalyticsController netAnalytics = new NetworkAnalyticsController(mock(ODCRepository.class), null);
         OrganizationContext.clear();
         TenantContext.clear();
-        assertThatThrownBy(netAnalytics::getStats).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> netAnalytics.getStats(null)).isInstanceOf(AccessDeniedException.class);
 
         OltTelemetryService oltService = new OltTelemetryService(mock(OLTRepository.class), null, new ObjectMapper());
         assertThatThrownBy(oltService::getOltTelemetrySummary).isInstanceOf(AccessDeniedException.class);

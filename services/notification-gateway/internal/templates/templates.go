@@ -598,7 +598,7 @@ func RenderSecurityBreakGlassEmail(data SecurityBreakGlassEmailData) (string, st
 
 	tenantSlug := strings.TrimSpace(data.TenantSlug)
 	if tenantSlug == "" {
-		tenantSlug = "ops"
+		tenantSlug = "system"
 	}
 
 	orgName := strings.TrimSpace(data.OrgName)

@@ -42,7 +42,11 @@ public class CableManagementController {
     @GetMapping("/{code}")
     @PreAuthorize("hasAuthority('network.view')")
     public ResponseEntity<FiberCableDto> getByCode(@PathVariable String code) {
-        return ResponseEntity.ok(fiberCableService.getCableByCode(code));
+        FiberCableDto dto = fiberCableService.getCableByCode(code);
+        if (dto.getProjectId() != null && !spatialSecurityEvaluator.hasProjectPermission(dto.getProjectId(), "network.view")) {
+            throw new AccessDeniedException("Not authorized to view target fiber cable");
+        }
+        return ResponseEntity.ok(dto);
     }
 
     @PostMapping

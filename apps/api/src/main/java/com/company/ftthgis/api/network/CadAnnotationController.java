@@ -20,21 +20,34 @@ public class CadAnnotationController {
 
     private final CadAnnotationService annotationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private void assertProjectAccess(UUID projectId, String permission) {
+        if (projectId == null || spatialSecurityEvaluator == null) return;
+        if (!spatialSecurityEvaluator.hasProjectPermission(projectId, permission)) {
+            throw new org.springframework.security.access.AccessDeniedException("Not authorized to access CAD annotations for target project");
+        }
+    }
+
     @GetMapping
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<List<CadAnnotationDto>> list(@RequestParam UUID projectId) {
+        assertProjectAccess(projectId, "network.view");
         return ResponseEntity.ok(annotationService.listByProject(projectId));
     }
 
     @PostMapping
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<CadAnnotationDto> create(@RequestBody CadAnnotationDto dto) {
+        assertProjectAccess(dto != null ? dto.getProjectId() : null, "network.manage");
         return ResponseEntity.status(HttpStatus.CREATED).body(annotationService.create(dto));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<CadAnnotationDto> update(@PathVariable UUID id, @RequestBody CadAnnotationDto dto) {
+        assertProjectAccess(dto != null ? dto.getProjectId() : null, "network.manage");
         return ResponseEntity.ok(annotationService.update(id, dto));
     }
 
@@ -50,6 +63,7 @@ public class CadAnnotationController {
     public ResponseEntity<Map<String, Object>> uploadPhoto(
             @RequestParam UUID projectId,
             @RequestParam("file") MultipartFile file) {
+        assertProjectAccess(projectId, "network.manage");
         return ResponseEntity.status(HttpStatus.CREATED).body(annotationService.uploadPhoto(projectId, file));
     }
 

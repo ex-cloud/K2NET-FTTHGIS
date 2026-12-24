@@ -32,6 +32,11 @@ public final class SelfCareDtos {
             boolean onlinePaymentConfigured,
             String paymentProvider,
             boolean hasSelfCareFeature,
+            boolean suppressTicketsDuringActiveOutage,
+            int sessionRetentionDays,
+            int botLogRetentionDays,
+            int resolvedTicketArchiveDays,
+            boolean autoArchiveResolvedTickets,
             LocalDateTime updatedAt
     ) {}
 
@@ -46,7 +51,12 @@ public final class SelfCareDtos {
             Integer magicLinkTtlHours,
             String welcomeMessage,
             String supportHotline,
-            String customPortalBanner
+            String customPortalBanner,
+            Boolean suppressTicketsDuringActiveOutage,
+            Integer sessionRetentionDays,
+            Integer botLogRetentionDays,
+            Integer resolvedTicketArchiveDays,
+            Boolean autoArchiveResolvedTickets
     ) {}
 
     public record SelfCareSummaryDto(
@@ -69,7 +79,9 @@ public final class SelfCareDtos {
             String code,
             String name,
             String phone,
-            String status
+            String status,
+            UUID projectId,
+            String projectName
     ) {}
 
     public record PortalSessionDto(
@@ -78,6 +90,9 @@ public final class SelfCareDtos {
             String customerCode,
             String customerName,
             String maskedPhone,
+            UUID projectId,
+            String projectName,
+            String odpCode,
             String tokenPrefix,
             String authMethod,
             String issuedBy,
@@ -107,6 +122,9 @@ public final class SelfCareDtos {
             UUID customerId,
             String customerCode,
             String customerName,
+            UUID projectId,
+            String projectName,
+            String odpCode,
             String waMessageId,
             String channel,
             String senderPhoneMasked,
@@ -114,6 +132,7 @@ public final class SelfCareDtos {
             String inboundPreview,
             String replyPreview,
             UUID linkedTaskId,
+            UUID linkedTaskProjectId,
             int processingMs,
             String status,
             String errorMessage,
@@ -188,8 +207,16 @@ public final class SelfCareDtos {
             String rootAssetCode,
             String rootAssetType,
             String description,
-            LocalDateTime startedAt
-    ) {}
+            LocalDateTime startedAt,
+            int reportedCustomerCount
+    ) {
+        public PublicOutageItemDto(
+                UUID id, String title, String severity, String status,
+                String rootAssetCode, String rootAssetType, String description, LocalDateTime startedAt
+        ) {
+            this(id, title, severity, status, rootAssetCode, rootAssetType, description, startedAt, 0);
+        }
+    }
 
     public record PublicMaintenanceItemDto(
             UUID id,
@@ -258,8 +285,19 @@ public final class SelfCareDtos {
             String status,
             String priority,
             LocalDateTime createdAt,
-            LocalDateTime resolvedAt
-    ) {}
+            LocalDateTime resolvedAt,
+            boolean suppressedByOutage,
+            UUID linkedOutageId,
+            String linkedOutageTitle,
+            int reportedCustomerCount
+    ) {
+        public PublicSubscriberTicketDto(
+                UUID id, String ticketRef, String title, String description,
+                String status, String priority, LocalDateTime createdAt, LocalDateTime resolvedAt
+        ) {
+            this(id, ticketRef, title, description, status, priority, createdAt, resolvedAt, false, null, null, 0);
+        }
+    }
 
     public record CreatePublicTicketRequest(
             String title,

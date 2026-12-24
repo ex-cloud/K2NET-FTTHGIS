@@ -268,11 +268,13 @@ export function DispatcherPage() {
         sort: "createdAt",
         direction: "DESC",
       });
+      if (projectId) qs.set("projectId", projectId);
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
       return apiClient<{ content: DispatchedTask[] } | DispatchedTask[]>(
         `/api/v1/tasks?${qs.toString()}`
       );
     },
+    enabled: Boolean(projectId),
     staleTime: 20 * 1000,
   });
 

@@ -41,7 +41,10 @@ const MOVEMENT_TYPES = [
 ] as const;
 
 function escapeCsvCell(value: unknown): string {
-  const s = value == null ? "" : String(value);
+  let s = value == null ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(s.trimStart())) {
+    s = `'${s}`;
+  }
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 

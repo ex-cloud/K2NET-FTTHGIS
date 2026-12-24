@@ -635,6 +635,8 @@ public class OutageSlaService {
         );
         return Task.builder()
                 .organization(outage.getOrganization())
+                .projectId(outage.getProject() != null ? outage.getProject().getId() : null)
+                .ticketSource("OUTAGE")
                 .type(TaskType.TICKET)
                 .status(TaskStatus.TODO)
                 .priority(prio)

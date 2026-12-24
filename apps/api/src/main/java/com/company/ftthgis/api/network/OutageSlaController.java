@@ -25,6 +25,17 @@ public class OutageSlaController {
 
     private final OutageSlaService outageSlaService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private void assertProjectAccess(UUID projectId, String... permissions) {
+        if (projectId == null || spatialSecurityEvaluator == null) return;
+        for (String perm : permissions) {
+            if (spatialSecurityEvaluator.hasProjectPermission(projectId, perm)) return;
+        }
+        throw new org.springframework.security.access.AccessDeniedException("Not authorized to access target project");
+    }
+
     public record SimulateImpactRequest(UUID projectId, String rootAssetType, UUID rootAssetId) {}
 
     public record CreateOutageRequest(
@@ -44,12 +55,14 @@ public class OutageSlaController {
     public ResponseEntity<List<Map<String, Object>>> listAssetCandidates(
             @RequestParam UUID projectId,
             @RequestParam String assetType) {
+        assertProjectAccess(projectId, "outage.view", "network.view");
         return ResponseEntity.ok(outageSlaService.listAssetCandidates(projectId, assetType));
     }
 
     @PostMapping("/simulate-impact")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('outage.view') or @tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<OutageImpactSimulationDto> simulateImpact(@RequestBody SimulateImpactRequest req) {
+        assertProjectAccess(req != null ? req.projectId() : null, "outage.view", "network.view");
         return ResponseEntity.ok(outageSlaService.simulateImpact(req.projectId(), req.rootAssetType(), req.rootAssetId()));
     }
 
@@ -59,12 +72,14 @@ public class OutageSlaController {
             @RequestParam(required = false) UUID projectId,
             @RequestParam(required = false) String status,
             @PageableDefault(size = 20) Pageable pageable) {
+        assertProjectAccess(projectId, "outage.view", "network.view");
         return ResponseEntity.ok(outageSlaService.listOutages(projectId, status, pageable));
     }
 
     @PostMapping
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('outage.manage') or @tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<NetworkOutageDto> createOutage(@RequestBody CreateOutageRequest req) {
+        assertProjectAccess(req != null ? req.projectId() : null, "outage.manage", "network.manage");
         return ResponseEntity.status(HttpStatus.CREATED).body(outageSlaService.createOutage(
                 req.projectId(), req.rootAssetType(), req.rootAssetId(),
                 req.title(), req.description(), req.severity(), req.autoCreateTicket()));
@@ -95,6 +110,7 @@ public class OutageSlaController {
     public ResponseEntity<CorporateSlaSummaryDto> getSlaSummary(
             @RequestParam UUID projectId,
             @RequestParam(required = false) String period) {
+        assertProjectAccess(projectId, "outage.view", "network.view");
         return ResponseEntity.ok(outageSlaService.getCorporateSlaSummary(projectId, period));
     }
 
@@ -103,12 +119,14 @@ public class OutageSlaController {
     public ResponseEntity<Page<PlannedMaintenanceDto>> listMaintenances(
             @RequestParam(required = false) UUID projectId,
             @PageableDefault(size = 20) Pageable pageable) {
+        assertProjectAccess(projectId, "outage.view", "network.view");
         return ResponseEntity.ok(outageSlaService.listMaintenances(projectId, pageable));
     }
 
     @PostMapping("/maintenances")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('outage.manage') or @tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<PlannedMaintenanceDto> createMaintenance(@RequestBody PlannedMaintenanceDto dto) {
+        assertProjectAccess(dto != null ? dto.getProjectId() : null, "outage.manage", "network.manage");
         return ResponseEntity.status(HttpStatus.CREATED).body(outageSlaService.createMaintenance(dto));
     }
 

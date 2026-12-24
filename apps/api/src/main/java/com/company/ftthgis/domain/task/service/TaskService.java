@@ -75,6 +75,16 @@ public class TaskService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final ApplicationEventPublisher eventPublisher;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.tenant.repository.ProjectRepository projectRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private static final java.util.Set<String> VALID_TICKET_SOURCES = java.util.Set.of(
+            "MANUAL", "SELF_CARE_PORTAL", "WA_BOT", "OUTAGE", "OTDR", "PSB", "SYSTEM"
+    );
+
     // ─── Read operations ────────────────────────────────────────────────────────
 
     /**
@@ -153,6 +163,112 @@ public class TaskService {
         return taskRepository.findAllWithLocation();
     }
 
+    public List<Task> findAllWithLocation(UUID projectId) {
+        if (projectId != null) {
+            return taskRepository.findAllWithLocationByProjectId(projectId);
+        }
+        return taskRepository.findAllWithLocation();
+    }
+
+    /**
+     * Multi-dimensional server-side filtered task listing (V121 / ADR-0044).
+     * Strictly scoped by organization filter + optional projectId, statusGroup/status, priority, source, dateRange, search.
+     */
+    public Page<Task> findFilteredTasks(
+            TaskScope scope,
+            UUID projectId,
+            String statusGroup,
+            TaskStatus exactStatus,
+            TaskPriority priority,
+            String source,
+            LocalDateTime since,
+            String search,
+            Pageable pageable
+    ) {
+        Specification<Task> spec = (root, query, cb) -> {
+            List<Predicate> preds = new ArrayList<>();
+            if (scope != null) {
+                preds.add(cb.equal(root.get("scope"), scope));
+            }
+            if (projectId != null) {
+                preds.add(cb.equal(root.get("projectId"), projectId));
+            }
+            if (exactStatus != null) {
+                preds.add(cb.equal(root.get("status"), exactStatus));
+            } else if (statusGroup != null && !statusGroup.isBlank() && !"ALL".equalsIgnoreCase(statusGroup)) {
+                if ("ACTIVE".equalsIgnoreCase(statusGroup) || "OPEN".equalsIgnoreCase(statusGroup)) {
+                    preds.add(cb.not(root.get("status").in(TERMINAL_STATUSES)));
+                } else if ("RESOLVED".equalsIgnoreCase(statusGroup) || "CLOSED".equalsIgnoreCase(statusGroup)) {
+                    preds.add(root.get("status").in(TERMINAL_STATUSES));
+                }
+            }
+            if (priority != null) {
+                preds.add(cb.equal(root.get("priority"), priority));
+            }
+            if (source != null && !source.isBlank() && !"ALL".equalsIgnoreCase(source)) {
+                String cleanSource = source.trim().toUpperCase();
+                if ("SELF_CARE".equals(cleanSource)) {
+                    preds.add(root.get("ticketSource").in(List.of("SELF_CARE_PORTAL", "WA_BOT")));
+                } else if ("OUTAGE_OTDR".equals(cleanSource)) {
+                    preds.add(root.get("ticketSource").in(List.of("OUTAGE", "OTDR")));
+                } else {
+                    preds.add(cb.equal(root.get("ticketSource"), cleanSource));
+                }
+            }
+            if (since != null) {
+                preds.add(cb.greaterThanOrEqualTo(root.get("createdAt"), since));
+            }
+            if (search != null && !search.isBlank()) {
+                String like = "%" + search.trim().toLowerCase() + "%";
+                preds.add(cb.or(
+                        cb.like(cb.lower(root.get("title")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("description"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("obsidianRef"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("referenceId"), "")), like)
+                ));
+            }
+            return cb.and(preds.toArray(new Predicate[0]));
+        };
+        return taskRepository.findAll(spec, pageable);
+    }
+
+    /** Project-scoped KPI counts for Layer-2 Trouble Ticket Management (V121). */
+    public Map<String, Long> getProjectTicketsSummary(UUID orgId, UUID projectId) {
+        long total = taskRepository.countProjectTickets(orgId, projectId);
+        long open = taskRepository.countProjectTicketsByStatusIn(
+                orgId, projectId, List.of(TaskStatus.BACKLOG, TaskStatus.TODO, TaskStatus.WAITING_ON_CLIENT));
+        long inProgress = taskRepository.countProjectTicketsByStatusIn(
+                orgId, projectId, List.of(TaskStatus.IN_PROGRESS));
+        long resolved = taskRepository.countProjectTicketsByStatusIn(
+                orgId, projectId, TERMINAL_STATUSES);
+        Map<String, Long> res = new HashMap<>();
+        res.put("total", total);
+        res.put("open", open);
+        res.put("inProgress", inProgress);
+        res.put("resolved", resolved);
+        return res;
+    }
+
+    /** Soft-archive resolved/closed tickets older than N days (preserves SLA & Envers audit history). */
+    @Transactional
+    @AuditRequired(
+            action = "TICKETS_ARCHIVED_RESOLVED",
+            resourceType = "TASK",
+            logGroup = "OPERATIONS",
+            category = "TASK",
+            severity = "INFO"
+    )
+    public int archiveResolvedTickets(UUID orgId, UUID projectId, int olderThanDays, String actor) {
+        int safeDays = Math.max(1, Math.min(olderThanDays, 3650));
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime cutoff = now.minusDays(safeDays);
+        int archived = taskRepository.archiveResolvedTicketsBefore(
+                orgId, projectId, cutoff, now, actor != null ? actor : "system-janitor");
+        log.info("[TaskService] Soft-archived {} resolved tickets orgId={} projectId={} olderThanDays={}",
+                archived, orgId, projectId, safeDays);
+        return archived;
+    }
+
     public Task findById(UUID id) {
         Task task = taskRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Task tidak ditemukan: " + id));
@@ -164,6 +280,13 @@ public class TaskService {
                 log.warn("🚫 Cross-tenant Task BOLA blocked: taskId={}, taskOrg={}, callerOrg={}", id, taskOrgId, callerOrgId);
                 throw new EntityNotFoundException("Task tidak ditemukan: " + id);
             }
+        }
+        if (task.getProjectId() != null && task.getScope() == TaskScope.TENANT_INTERNAL
+                && spatialSecurityEvaluator != null
+                && !spatialSecurityEvaluator.isCurrentUserPlatformAdmin()
+                && !spatialSecurityEvaluator.hasProjectPermission(task.getProjectId(), "ticket.view")
+                && !spatialSecurityEvaluator.hasProjectPermission(task.getProjectId(), "network.view")) {
+            throw new AccessDeniedException("Not authorized to access task in target project");
         }
         return task;
     }
@@ -257,6 +380,29 @@ public class TaskService {
         // Only a genuine tenant caller (with a real organization_id JWT claim) may do so.
         TaskScope resolvedScope = resolveScope(request.scope(), isSuperAdmin);
 
+        UUID resolvedProjectId = request.projectId();
+        if (resolvedProjectId == null && "PROJECT".equalsIgnoreCase(request.referenceType())
+                && request.referenceId() != null && !request.referenceId().isBlank()) {
+            try {
+                resolvedProjectId = UUID.fromString(request.referenceId().trim());
+            } catch (IllegalArgumentException ignored) {
+                resolvedProjectId = null;
+            }
+        }
+        // Verify projectId belongs to caller organization (prevents cross-tenant project_id spoofing)
+        if (resolvedProjectId != null && projectRepository != null) {
+            UUID pid = resolvedProjectId;
+            boolean belongsToOrg = projectRepository.findById(pid)
+                    .map(p -> p.getOrganization() != null && organizationId.equals(p.getOrganization().getId()))
+                    .orElse(false);
+            if (!belongsToOrg) {
+                throw new AccessDeniedException("Target project does not belong to the active organization");
+            }
+        }
+
+        String rawSource = request.ticketSource() != null ? request.ticketSource().trim().toUpperCase() : "MANUAL";
+        String resolvedSource = VALID_TICKET_SOURCES.contains(rawSource) ? rawSource : "MANUAL";
+
         Task task = Task.builder()
                 .type(request.type())
                 .status(TaskStatus.TODO)
@@ -266,6 +412,8 @@ public class TaskService {
                 .reporterId(reporterId)
                 .assigneeId(request.assigneeId())
                 .organization(org)
+                .projectId(resolvedProjectId)
+                .ticketSource(resolvedSource)
                 .referenceType(request.referenceType())
                 .referenceId(request.referenceId())
                 .parentTaskId(request.parentTaskId())

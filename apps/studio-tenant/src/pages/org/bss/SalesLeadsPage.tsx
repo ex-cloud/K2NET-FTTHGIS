@@ -21,6 +21,7 @@ import { CheckCircle2, ClipboardCheck, Home, SearchCheck, TrendingUp } from "luc
 import { toast } from "sonner";
 import { apiClient } from "../../../lib/api-client";
 import { usePermissions } from "../../../hooks/use-permissions";
+import { useProjects } from "../../../hooks/useProjects";
 import type { HomepassRecord } from "../../project/inventory/HomepassModals";
 
 function buildLeadColumns(opts: {
@@ -104,15 +105,21 @@ export function SalesLeadsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
+  const { projects } = useProjects();
   const canDispatch = canAccess("sales.feasibility.check") || canAccess("network.osp.manage") || canAccess("network.manage");
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const [projectFilter, setProjectFilter] = React.useState("ALL");
   const [compactView, setCompactView] = React.useState(false);
 
   const { data: pageData, isLoading, isFetching, refetch } = useQuery<{ content?: HomepassRecord[] }>({
-    queryKey: ["bss-global-homepasses"],
-    queryFn: () => apiClient<{ content?: HomepassRecord[] }>("/api/v1/network/homepasses?size=200"),
+    queryKey: ["bss-global-homepasses", projectFilter],
+    queryFn: () => {
+      const qs = new URLSearchParams({ size: "200" });
+      if (projectFilter !== "ALL") qs.set("projectId", projectFilter);
+      return apiClient<{ content?: HomepassRecord[] }>(`/api/v1/network/homepasses?${qs.toString()}`);
+    },
     staleTime: 20 * 1000,
   });
 
@@ -209,18 +216,31 @@ export function SalesLeadsPage() {
           onRefresh={() => void refetch()}
           isRefreshing={isFetching}
           filters={
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-7 w-[140px] text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL" className="text-xs">{t("common.all")}</SelectItem>
-                <SelectItem value="LEAD" className="text-xs">LEAD</SelectItem>
-                <SelectItem value="SURVEYED" className="text-xs">SURVEYED</SelectItem>
-                <SelectItem value="COVERED" className="text-xs">COVERED</SelectItem>
-                <SelectItem value="CONVERTED" className="text-xs">CONVERTED</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Select value={projectFilter} onValueChange={setProjectFilter}>
+                <SelectTrigger className="h-7 w-[150px] text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL" className="text-xs">{t("billing.sc_filter_all_projects")}</SelectItem>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id} className="text-xs">{p.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="h-7 w-[140px] text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL" className="text-xs">{t("common.all")}</SelectItem>
+                  <SelectItem value="LEAD" className="text-xs">LEAD</SelectItem>
+                  <SelectItem value="SURVEYED" className="text-xs">SURVEYED</SelectItem>
+                  <SelectItem value="COVERED" className="text-xs">COVERED</SelectItem>
+                  <SelectItem value="CONVERTED" className="text-xs">CONVERTED</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           }
         />
       }

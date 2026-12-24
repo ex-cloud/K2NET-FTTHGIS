@@ -25,10 +25,22 @@ public class RadiusController {
 
     private final RadiusService radiusService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private void assertProjectAccess(UUID projectId, String... permissions) {
+        if (projectId == null || spatialSecurityEvaluator == null) return;
+        for (String perm : permissions) {
+            if (spatialSecurityEvaluator.hasProjectPermission(projectId, perm)) return;
+        }
+        throw new org.springframework.security.access.AccessDeniedException("Not authorized to access RADIUS data for target project");
+    }
+
     @GetMapping("/summary")
     @PreAuthorize("hasAuthority('radius.view') or hasAuthority('network.view')")
     public ResponseEntity<Map<String, Object>> getSummary(
             @RequestParam(required = false) UUID projectId) {
+        assertProjectAccess(projectId, "radius.view", "network.view");
         return ResponseEntity.ok(radiusService.getRadiusSummary(projectId));
     }
 
@@ -36,6 +48,7 @@ public class RadiusController {
     @PreAuthorize("hasAuthority('radius.view') or hasAuthority('network.view')")
     public ResponseEntity<List<RadiusNasDeviceDto>> listNas(
             @RequestParam(required = false) UUID projectId) {
+        assertProjectAccess(projectId, "radius.view", "network.view");
         return ResponseEntity.ok(radiusService.listNasDevices(projectId));
     }
 
@@ -43,6 +56,7 @@ public class RadiusController {
     @PreAuthorize("hasAuthority('radius.manage') or hasAuthority('network.manage')")
     @RequireSudoMode
     public ResponseEntity<RadiusNasDeviceDto> createNas(@RequestBody RadiusNasDeviceDto request) {
+        assertProjectAccess(request != null ? request.getProjectId() : null, "radius.manage", "network.manage");
         return ResponseEntity.status(HttpStatus.CREATED).body(radiusService.createNasDevice(request));
     }
 
@@ -76,6 +90,7 @@ public class RadiusController {
             @RequestParam(required = false) UUID projectId,
             @RequestParam(defaultValue = "false") boolean activeOnly,
             @RequestParam(required = false) String search) {
+        assertProjectAccess(projectId, "radius.view", "network.view");
         return ResponseEntity.ok(radiusService.listSessions(projectId, activeOnly, search));
     }
 
@@ -84,6 +99,7 @@ public class RadiusController {
     public ResponseEntity<Page<RadiusCoaLogDto>> listCoaLogs(
             @RequestParam(required = false) UUID projectId,
             @PageableDefault(size = 30) Pageable pageable) {
+        assertProjectAccess(projectId, "radius.view", "network.view");
         return ResponseEntity.ok(radiusService.listCoaLogs(projectId, pageable));
     }
 

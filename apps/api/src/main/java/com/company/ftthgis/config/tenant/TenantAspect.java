@@ -22,11 +22,11 @@ public class TenantAspect {
     @Before("repositoryMethods()")
     public void enableTenantFilter() {
         String tenantId = TenantContext.getTenantId();
-        
-        if (tenantId != null) {
-            Session session = entityManager.unwrap(Session.class);
-            // Must check if it's already enabled to avoid redundant work, though Hibernate handles it fine.
-            session.enableFilter("tenantFilter").setParameter("projectId", tenantId);
+        Session session = entityManager.unwrap(Session.class);
+        if (tenantId != null && !tenantId.isBlank()) {
+            session.enableFilter("tenantFilter").setParameter("projectId", tenantId.trim());
+        } else if (session.getEnabledFilter("tenantFilter") != null) {
+            session.disableFilter("tenantFilter");
         }
     }
 }

@@ -211,7 +211,9 @@ public class OtdrFaultService {
                 null,
                 null,
                 coords,
-                TaskScope.TENANT_INTERNAL
+                TaskScope.TENANT_INTERNAL,
+                trace.getProject() != null ? trace.getProject().getId() : null,
+                "OTDR"
         );
         Task created = taskService.create(req, reporterId != null ? reporterId : "noc-system", orgId, false);
         trace.setLinkedTaskId(created.getId());

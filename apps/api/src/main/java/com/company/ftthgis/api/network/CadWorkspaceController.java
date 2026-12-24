@@ -33,6 +33,16 @@ public class CadWorkspaceController {
     private final CadWorkspaceValidatorService cadWorkspaceValidatorService;
     private final CadZoneService cadZoneService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    private void assertProjectAccess(UUID projectId, String permission) {
+        if (projectId == null || spatialSecurityEvaluator == null) return;
+        if (!spatialSecurityEvaluator.hasProjectPermission(projectId, permission)) {
+            throw new org.springframework.security.access.AccessDeniedException("Not authorized to access CAD resources for target project");
+        }
+    }
+
     @GetMapping("/sudo-policy")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<Map<String, Boolean>> getCadSudoPolicy() {
@@ -42,6 +52,7 @@ public class CadWorkspaceController {
     @GetMapping("/workspaces/summary")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<Map<String, Object>> getSummary(@RequestParam UUID projectId) {
+        assertProjectAccess(projectId, "network.view");
         return ResponseEntity.ok(cadWorkspaceService.getProjectSummary(projectId));
     }
 
@@ -53,18 +64,22 @@ public class CadWorkspaceController {
             @RequestParam(required = false) String designStage,
             @RequestParam(required = false) String search,
             @PageableDefault(size = 50) Pageable pageable) {
+        assertProjectAccess(projectId, "network.view");
         return ResponseEntity.ok(cadWorkspaceService.listWorkspaces(projectId, status, designStage, search, pageable));
     }
 
     @GetMapping("/workspaces/{id}")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<CadDesignWorkspaceDto> getWorkspace(@PathVariable UUID id) {
-        return ResponseEntity.ok(cadWorkspaceService.getWorkspace(id));
+        CadDesignWorkspaceDto ws = cadWorkspaceService.getWorkspace(id);
+        assertProjectAccess(ws.getProjectId(), "network.view");
+        return ResponseEntity.ok(ws);
     }
 
     @PostMapping("/workspaces")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
     public ResponseEntity<CadDesignWorkspaceDto> createWorkspace(@RequestBody CadDesignWorkspaceDto dto) {
+        assertProjectAccess(dto != null ? dto.getProjectId() : null, "network.manage");
         return ResponseEntity.status(HttpStatus.CREATED).body(cadWorkspaceService.createWorkspace(dto));
     }
 
@@ -168,6 +183,7 @@ public class CadWorkspaceController {
             @RequestParam UUID projectId,
             @RequestParam String assetType,
             @RequestParam UUID assetId) {
+        assertProjectAccess(projectId, "network.view");
         return ResponseEntity.ok(cadSpatialAutomationService.getLiveAssetGeometry(projectId, assetType, assetId));
     }
 
@@ -184,12 +200,14 @@ public class CadWorkspaceController {
     public ResponseEntity<CadSpatialAutomationDto.GeocodeResponse> geocodeAddress(
             @RequestParam UUID projectId,
             @RequestParam String q) {
+        assertProjectAccess(projectId, "network.view");
         return ResponseEntity.ok(cadSpatialAutomationService.geocodeAddress(projectId, q));
     }
 
     @GetMapping("/zones")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
     public ResponseEntity<List<CadZoneDto>> listZones(@RequestParam UUID projectId) {
+        assertProjectAccess(projectId, "network.view");
         return ResponseEntity.ok(cadZoneService.listByProject(projectId));
     }
 

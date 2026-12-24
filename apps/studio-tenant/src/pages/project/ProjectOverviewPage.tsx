@@ -70,7 +70,8 @@ export function ProjectOverviewPage() {
   const { data: stats } = useQuery<NetworkStats>({
     queryKey: ["network-analytics-stats", projectId],
     queryFn: async () => {
-      return apiClient<NetworkStats>("/api/v1/network/analytics/stats", {
+      const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+      return apiClient<NetworkStats>(`/api/v1/network/analytics/stats${qs}`, {
         headers: { "X-Project-ID": projectId },
       });
     },

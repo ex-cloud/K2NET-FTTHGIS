@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import { apiClient } from "../../../lib/api-client";
 import { usePermissions } from "../../../hooks/use-permissions";
+import { useProjects } from "../../../hooks/useProjects";
 import {
   RegisterOntModal,
   OntLifecycleModal,
@@ -48,6 +49,7 @@ export function WarehouseOntSerialsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { canAccess } = usePermissions();
+  const { projects } = useProjects();
   const canManage = canAccess("warehouse.manage") || canAccess("inventory.edit");
 
   const [searchQuery, setSearchQuery] = React.useState(() => {
@@ -55,6 +57,7 @@ export function WarehouseOntSerialsPage() {
     return params.get("sku") || "";
   });
   const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const [projectFilter, setProjectFilter] = React.useState("ALL");
   const [compactView, setCompactView] = React.useState(false);
 
   const [registerOpen, setRegisterOpen] = React.useState(false);
@@ -97,14 +100,15 @@ export function WarehouseOntSerialsPage() {
   const onts = React.useMemo(() => {
     const raw = ontsPage?.content || [];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return raw;
-    return raw.filter((o) =>
-      [o.serialNumber, o.macAddress || "", o.itemSku || "", o.vendor, o.model, o.customerName || "", o.assignedTechnician || "", o.status]
+    return raw.filter((o) => {
+      if (projectFilter !== "ALL" && o.projectId !== projectFilter) return false;
+      if (!q) return true;
+      return [o.serialNumber, o.macAddress || "", o.itemSku || "", o.vendor, o.model, o.customerName || "", o.assignedTechnician || "", o.status]
         .join(" ")
         .toLowerCase()
-        .includes(q)
-    );
-  }, [ontsPage, searchQuery]);
+        .includes(q);
+    });
+  }, [ontsPage, searchQuery, projectFilter]);
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["warehouse-onts"] });
@@ -307,12 +311,23 @@ export function WarehouseOntSerialsPage() {
             onRefresh={() => void refetch()}
             isRefreshing={isFetching}
             filters={
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="h-7 w-44 text-xs font-mono"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {STATUS_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Select value={projectFilter} onValueChange={setProjectFilter}>
+                  <SelectTrigger className="h-7 w-[150px] text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL" className="text-xs">{t("billing.sc_filter_all_projects")}</SelectItem>
+                    {projects.map((p) => (
+                      <SelectItem key={p.id} value={p.id} className="text-xs">{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="h-7 w-44 text-xs font-mono"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {STATUS_FILTERS.map((s) => <SelectItem key={s} value={s} className="text-xs font-mono">{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
             }
             primaryAction={
               canManage ? (

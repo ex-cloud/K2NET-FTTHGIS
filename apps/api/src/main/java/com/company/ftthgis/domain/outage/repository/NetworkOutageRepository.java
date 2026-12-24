@@ -30,4 +30,9 @@ public interface NetworkOutageRepository extends JpaRepository<NetworkOutage, UU
             @Param("projectId") UUID projectId,
             @Param("periodStart") LocalDateTime periodStart,
             @Param("periodEnd") LocalDateTime periodEnd);
+
+    /** Atomic Me-Too counter increment during Mass-Outage Suppression (zero race condition, V121). */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = false, flushAutomatically = false)
+    @Query("UPDATE NetworkOutage o SET o.reportedCustomerCount = COALESCE(o.reportedCustomerCount, 0) + 1 WHERE o.id = :outageId")
+    int incrementReportedCustomerCount(@Param("outageId") UUID outageId);
 }

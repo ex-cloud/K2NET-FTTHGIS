@@ -614,7 +614,8 @@ func (d *AlertDispatcher) resolveSecurityRecipients(ctx context.Context, tenantS
 
 	slug := strings.TrimSpace(tenantSlug)
 	if slug == "" {
-		slug = "ops"
+		// Fail-close (MED-POLY-02): never route unscoped alerts to a hardcoded tenant slug
+		return nil, nil
 	}
 
 	query := `

@@ -64,6 +64,10 @@ public class NetworkOutage extends OrganizationAwareEntity {
     @Builder.Default
     private Integer affectedCorporateCount = 0;
 
+    @Column(name = "reported_customer_count", nullable = false)
+    @Builder.Default
+    private Integer reportedCustomerCount = 0;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "affected_customer_ids_json", columnDefinition = "jsonb", nullable = false)
     @Builder.Default

@@ -81,6 +81,15 @@ public class Task extends OrganizationAwareEntity {
     @Builder.Default
     private TaskScope scope = TaskScope.PLATFORM_INTERNAL;
 
+    /** Owning project UUID for strict Layer-2 multi-project isolation (V121 / ADR-0044). */
+    @Column(name = "project_id")
+    private UUID projectId;
+
+    /** Origin channel of the ticket: MANUAL, SELF_CARE_PORTAL, WA_BOT, OUTAGE, OTDR, PSB, SYSTEM. */
+    @Column(name = "ticket_source", nullable = false, length = 32)
+    @Builder.Default
+    private String ticketSource = "MANUAL";
+
     // ── Content ───────────────────────────────────────────────────────────────
 
     @Column(name = "title", nullable = false, length = 500)

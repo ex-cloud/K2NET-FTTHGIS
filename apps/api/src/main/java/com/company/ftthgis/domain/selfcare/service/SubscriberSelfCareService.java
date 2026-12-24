@@ -43,9 +43,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -102,6 +105,9 @@ public class SubscriberSelfCareService {
     @Autowired(required = false)
     private StringRedisTemplate redisTemplate;
 
+    @Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
+
     @Value("${app.tenant-base-domain:kdua.net}")
     private String tenantBaseDomain;
 
@@ -157,6 +163,21 @@ public class SubscriberSelfCareService {
         if (req.customPortalBanner() != null) {
             cfg.setCustomPortalBanner(trimToNull(req.customPortalBanner(), 280));
         }
+        if (req.suppressTicketsDuringActiveOutage() != null) {
+            cfg.setSuppressTicketsDuringActiveOutage(req.suppressTicketsDuringActiveOutage());
+        }
+        if (req.sessionRetentionDays() != null) {
+            cfg.setSessionRetentionDays(Math.max(7, Math.min(90, req.sessionRetentionDays())));
+        }
+        if (req.botLogRetentionDays() != null) {
+            cfg.setBotLogRetentionDays(Math.max(14, Math.min(180, req.botLogRetentionDays())));
+        }
+        if (req.resolvedTicketArchiveDays() != null) {
+            cfg.setResolvedTicketArchiveDays(Math.max(30, Math.min(365, req.resolvedTicketArchiveDays())));
+        }
+        if (req.autoArchiveResolvedTickets() != null) {
+            cfg.setAutoArchiveResolvedTickets(req.autoArchiveResolvedTickets());
+        }
 
         TenantSelfCareConfig saved = selfCareConfigRepository.save(cfg);
         TenantPaymentConfig payCfg = paymentConfigService.resolveEffectiveConfig(org);
@@ -207,21 +228,102 @@ public class SubscriberSelfCareService {
     public List<CustomerOptionDto> listCustomerOptions() {
         Organization org = requireCurrentOrg();
         return customerRepository.findByOrganizationIdOrderByNameAsc(org.getId()).stream()
-                .map(c -> new CustomerOptionDto(
-                        c.getId(),
-                        c.getCode(),
-                        c.getName() != null ? c.getName() : c.getCode(),
-                        c.getPhone(),
-                        c.getStatus() != null ? c.getStatus() : "ACTIVE"
-                ))
+                .map(c -> {
+                    var proj = resolveCustomerProject(c);
+                    return new CustomerOptionDto(
+                            c.getId(),
+                            c.getCode(),
+                            c.getName() != null ? c.getName() : c.getCode(),
+                            c.getPhone(),
+                            c.getStatus() != null ? c.getStatus() : "ACTIVE",
+                            proj != null ? proj.getId() : null,
+                            proj != null ? proj.getName() : null
+                    );
+                })
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public Page<PortalSessionDto> listSessions(Pageable pageable) {
+        return listSessionsFiltered(null, null, null, null, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PortalSessionDto> listSessionsFiltered(
+            UUID projectId,
+            String status,
+            String authMethod,
+            String dateRange,
+            String search,
+            Pageable pageable) {
         Organization org = requireCurrentOrg();
-        return sessionRepository.findByOrganizationIdOrderByCreatedAtDesc(org.getId(), pageable)
-                .map(this::toSessionDto);
+        if (projectId != null && spatialSecurityEvaluator != null
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "selfcare.view")) {
+            throw new AccessDeniedException("Not authorized to view sessions for target project.");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime since = resolveDateRangeSince(dateRange);
+        Specification<SubscriberPortalSession> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> preds = new ArrayList<>();
+            preds.add(cb.equal(root.get("organization").get("id"), org.getId()));
+            var custJoin = root.join("customer", jakarta.persistence.criteria.JoinType.LEFT);
+            if (projectId != null) {
+                var zoneJoin = custJoin.join("zone", jakarta.persistence.criteria.JoinType.LEFT);
+                preds.add(cb.or(
+                        cb.equal(custJoin.get("project").get("id"), projectId),
+                        cb.equal(zoneJoin.get("project").get("id"), projectId)
+                ));
+            }
+            if (StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status)) {
+                String st = status.trim().toUpperCase(Locale.ROOT);
+                if ("ACTIVE".equals(st)) {
+                    preds.add(cb.isNull(root.get("revokedAt")));
+                    preds.add(cb.greaterThan(root.get("expiresAt"), now));
+                } else if ("REVOKED".equals(st)) {
+                    preds.add(cb.isNotNull(root.get("revokedAt")));
+                } else if ("EXPIRED".equals(st)) {
+                    preds.add(cb.isNull(root.get("revokedAt")));
+                    preds.add(cb.lessThanOrEqualTo(root.get("expiresAt"), now));
+                }
+            }
+            if (StringUtils.hasText(authMethod) && !"ALL".equalsIgnoreCase(authMethod)) {
+                preds.add(cb.equal(cb.upper(root.get("authMethod")), authMethod.trim().toUpperCase(Locale.ROOT)));
+            }
+            if (since != null) {
+                preds.add(cb.greaterThanOrEqualTo(root.get("createdAt"), since));
+            }
+            if (StringUtils.hasText(search)) {
+                String like = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                preds.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(custJoin.get("name"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(custJoin.get("code"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(custJoin.get("phone"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("tokenPrefix"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("issuedBy"), "")), like)
+                ));
+            }
+            if (query != null && query.getResultType() != Long.class && query.getResultType() != long.class) {
+                query.orderBy(cb.desc(root.get("createdAt")));
+            }
+            return cb.and(preds.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+        return sessionRepository.findAll(spec, pageable).map(this::toSessionDto);
+    }
+
+    @AuditRequired(
+            action = "SELF_CARE_INACTIVE_SESSIONS_PURGED",
+            resourceType = "SUBSCRIBER_PORTAL_SESSION",
+            logGroup = "BSS",
+            scope = "ORGANIZATION",
+            category = "SECURITY"
+    )
+    public int purgeInactiveSessions() {
+        Organization org = requireCurrentOrg();
+        assertSelfCareUnlocked(org);
+        int purged = sessionRepository.purgeAllInactiveSessions(org.getId(), LocalDateTime.now());
+        log.info("[SelfCare] Purged {} inactive (REVOKED/EXPIRED) sessions for org={}", purged, org.getSlug());
+        return purged;
     }
 
     @AuditRequired(
@@ -295,9 +397,108 @@ public class SubscriberSelfCareService {
 
     @Transactional(readOnly = true)
     public Page<WaBotLogDto> listBotLogs(Pageable pageable) {
+        return listBotLogsFiltered(null, null, null, null, null, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<WaBotLogDto> listBotLogsFiltered(
+            UUID projectId,
+            String status,
+            String command,
+            String channel,
+            String dateRange,
+            String search,
+            Pageable pageable) {
         Organization org = requireCurrentOrg();
-        return botLogRepository.findByOrganizationIdOrderByCreatedAtDesc(org.getId(), pageable)
-                .map(this::toBotLogDto);
+        if (projectId != null && spatialSecurityEvaluator != null
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "selfcare.view")) {
+            throw new AccessDeniedException("Not authorized to view WA bot logs for target project.");
+        }
+        LocalDateTime since = resolveDateRangeSince(dateRange);
+        Specification<WaBotInteractionLog> spec = buildBotLogsSpec(
+                org.getId(), projectId, status, command, channel, since, search);
+        return botLogRepository.findAll(spec, pageable).map(this::toBotLogDto);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportBotLogsCsv(
+            UUID projectId,
+            String status,
+            String command,
+            String channel,
+            String dateRange,
+            String search) {
+        Organization org = requireCurrentOrg();
+        if (projectId != null && spatialSecurityEvaluator != null
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "selfcare.view")) {
+            throw new AccessDeniedException("Not authorized to export WA bot logs for target project.");
+        }
+        LocalDateTime since = resolveDateRangeSince(dateRange);
+        var spec = buildBotLogsSpec(org.getId(), projectId, status, command, channel, since, search);
+        List<WaBotLogDto> rows = botLogRepository.findAll(
+                spec, PageRequest.of(0, 5000)).map(this::toBotLogDto).getContent();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Timestamp,Channel,SubscriberCode,SubscriberName,Project,ODP,PhoneMasked,Command,Status,ProcessingMs,LinkedTaskId,InboundPreview,ReplyPreview\n");
+        for (WaBotLogDto r : rows) {
+            sb.append(csvCell(r.createdAt() != null ? r.createdAt().toString() : "")).append(',')
+              .append(csvCell(r.channel())).append(',')
+              .append(csvCell(r.customerCode())).append(',')
+              .append(csvCell(r.customerName())).append(',')
+              .append(csvCell(r.projectName())).append(',')
+              .append(csvCell(r.odpCode())).append(',')
+              .append(csvCell(r.senderPhoneMasked())).append(',')
+              .append(csvCell(r.commandKey())).append(',')
+              .append(csvCell(r.status())).append(',')
+              .append(r.processingMs()).append(',')
+              .append(csvCell(r.linkedTaskId() != null ? r.linkedTaskId().toString() : "")).append(',')
+              .append(csvCell(r.inboundPreview())).append(',')
+              .append(csvCell(r.replyPreview())).append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private Specification<WaBotInteractionLog> buildBotLogsSpec(
+            UUID orgId, UUID projectId, String status, String command, String channel, LocalDateTime since, String search) {
+        return (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> preds = new ArrayList<>();
+            preds.add(cb.equal(root.get("organization").get("id"), orgId));
+            var custJoin = root.join("customer", jakarta.persistence.criteria.JoinType.LEFT);
+            if (projectId != null) {
+                var zoneJoin = custJoin.join("zone", jakarta.persistence.criteria.JoinType.LEFT);
+                preds.add(cb.or(
+                        cb.equal(custJoin.get("project").get("id"), projectId),
+                        cb.equal(zoneJoin.get("project").get("id"), projectId)
+                ));
+            }
+            if (StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status)) {
+                preds.add(cb.equal(cb.upper(root.get("status")), status.trim().toUpperCase(Locale.ROOT)));
+            }
+            if (StringUtils.hasText(command) && !"ALL".equalsIgnoreCase(command)) {
+                preds.add(cb.equal(cb.upper(root.get("commandKey")), command.trim().toUpperCase(Locale.ROOT)));
+            }
+            if (StringUtils.hasText(channel) && !"ALL".equalsIgnoreCase(channel)) {
+                preds.add(cb.equal(cb.upper(root.get("channel")), channel.trim().toUpperCase(Locale.ROOT)));
+            }
+            if (since != null) {
+                preds.add(cb.greaterThanOrEqualTo(root.get("createdAt"), since));
+            }
+            if (StringUtils.hasText(search)) {
+                String like = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                preds.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(custJoin.get("name"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(custJoin.get("code"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("senderPhoneMasked"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("commandKey"), "")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("inboundPreview"), "")), like)
+                ));
+            }
+            if (query != null && query.getResultType() != Long.class && query.getResultType() != long.class) {
+                query.orderBy(cb.desc(root.get("createdAt")));
+            }
+            return cb.and(preds.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
     }
 
     @AuditRequired(
@@ -702,6 +903,33 @@ public class SubscriberSelfCareService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ticket title is required.");
         }
 
+        // Smart Mass-Outage Suppression (Anti-Ticket-Storm, V121 / ADR-0044):
+        // If an active cluster outage already covers this subscriber, increment its atomic counter
+        // and return structured outage status instead of flooding NOC with duplicate tickets.
+        if (Boolean.TRUE.equals(cfg.getSuppressTicketsDuringActiveOutage())) {
+            List<PublicOutageItemDto> activeOutages = findCustomerActiveOutages(org.getId(), customer);
+            if (!activeOutages.isEmpty()) {
+                PublicOutageItemDto topOutage = activeOutages.get(0);
+                outageRepository.incrementReportedCustomerCount(topOutage.id());
+                int newReportedCount = topOutage.reportedCustomerCount() + 1;
+                return new PublicSubscriberTicketDto(
+                        null,
+                        "OUTAGE-" + topOutage.rootAssetCode(),
+                        topOutage.title(),
+                        "Gangguan massal sedang ditangani tim NOC pada node " + topOutage.rootAssetCode()
+                                + " (" + topOutage.status() + "). Laporan Anda telah tercatat tanpa perlu tiket terpisah.",
+                        topOutage.status(),
+                        topOutage.severity(),
+                        topOutage.startedAt(),
+                        null,
+                        true,
+                        topOutage.id(),
+                        topOutage.title(),
+                        newReportedCount
+                );
+            }
+        }
+
         Task created = createSubscriberTicketInternal(
                 org,
                 customer,
@@ -762,6 +990,20 @@ public class SubscriberSelfCareService {
                         status = "BLOCKED";
                     } else if (!StringUtils.hasText(parsed.argument())) {
                         reply = "📝 Format laporan gangguan:\nKetik *TIKET <keluhan Anda>*\nContoh: *TIKET Lampu LOS merah sejak pagi*";
+                    } else if (Boolean.TRUE.equals(cfg.getSuppressTicketsDuringActiveOutage())
+                            && !findCustomerActiveOutages(org.getId(), customer).isEmpty()) {
+                        PublicOutageItemDto topOutage = findCustomerActiveOutages(org.getId(), customer).get(0);
+                        outageRepository.incrementReportedCustomerCount(topOutage.id());
+                        status = "OUTAGE_SUPPRESSED";
+                        reply = String.format(
+                                "🔴 *Gangguan Massal Terdeteksi di Area Anda*\nInsiden: *%s* [%s · %s]\nNode: *%s*\n\nTim NOC %s sedang menangani pemulihan klaster ini. Laporan dampak Anda sudah kami catat otomatis (total *%d* pelapor) sehingga Anda tidak perlu membuka tiket baru.",
+                                topOutage.title(),
+                                topOutage.severity(),
+                                topOutage.status(),
+                                topOutage.rootAssetCode(),
+                                org.getName(),
+                                topOutage.reportedCustomerCount() + 1
+                        );
                     } else {
                         Task task = createSubscriberTicketInternal(
                                 org, customer, cfg,
@@ -966,8 +1208,13 @@ public class SubscriberSelfCareService {
                 descBody
         );
 
+        var customerProject = resolveCustomerProject(customer);
+        String resolvedTicketSource = "WA_BOT".equalsIgnoreCase(source) ? "WA_BOT" : "SELF_CARE_PORTAL";
+
         Task task = Task.builder()
                 .organization(org)
+                .projectId(customerProject != null ? customerProject.getId() : null)
+                .ticketSource(resolvedTicketSource)
                 .type(TaskType.TICKET)
                 .status(TaskStatus.TODO)
                 .priority(priority)
@@ -1006,7 +1253,8 @@ public class SubscriberSelfCareService {
                         outage.getRootAssetCode(),
                         outage.getRootAssetType(),
                         outage.getDescription(),
-                        outage.getStartedAt()
+                        outage.getStartedAt(),
+                        outage.getReportedCustomerCount() != null ? outage.getReportedCustomerCount() : 0
                 ));
             }
         }
@@ -1283,12 +1531,19 @@ public class SubscriberSelfCareService {
                 pgConfigured,
                 payCfg.getProvider(),
                 hasSelfCareEntitlement(org),
+                Boolean.TRUE.equals(cfg.getSuppressTicketsDuringActiveOutage()),
+                cfg.getSessionRetentionDays() != null ? cfg.getSessionRetentionDays() : 30,
+                cfg.getBotLogRetentionDays() != null ? cfg.getBotLogRetentionDays() : 30,
+                cfg.getResolvedTicketArchiveDays() != null ? cfg.getResolvedTicketArchiveDays() : 90,
+                Boolean.TRUE.equals(cfg.getAutoArchiveResolvedTickets()),
                 cfg.getUpdatedAt()
         );
     }
 
     private PortalSessionDto toSessionDto(SubscriberPortalSession s) {
         Customer c = s.getCustomer();
+        var proj = resolveCustomerProject(c);
+        String odpCode = (c != null && c.getOdp() != null) ? c.getOdp().getCode() : null;
         String status = s.getRevokedAt() != null
                 ? "REVOKED"
                 : (s.getExpiresAt().isBefore(LocalDateTime.now()) ? "EXPIRED" : "ACTIVE");
@@ -1298,6 +1553,9 @@ public class SubscriberSelfCareService {
                 c != null ? c.getCode() : "-",
                 c != null && c.getName() != null ? c.getName() : "-",
                 c != null ? maskPhone(c.getPhone()) : null,
+                proj != null ? proj.getId() : null,
+                proj != null ? proj.getName() : null,
+                odpCode,
                 s.getTokenPrefix(),
                 s.getAuthMethod(),
                 s.getIssuedBy(),
@@ -1312,11 +1570,16 @@ public class SubscriberSelfCareService {
 
     private WaBotLogDto toBotLogDto(WaBotInteractionLog l) {
         Customer c = l.getCustomer();
+        var proj = resolveCustomerProject(c);
+        String odpCode = (c != null && c.getOdp() != null) ? c.getOdp().getCode() : null;
         return new WaBotLogDto(
                 l.getId(),
                 c != null ? c.getId() : null,
                 c != null ? c.getCode() : null,
                 c != null ? c.getName() : null,
+                proj != null ? proj.getId() : null,
+                proj != null ? proj.getName() : null,
+                odpCode,
                 l.getWaMessageId(),
                 l.getChannel(),
                 l.getSenderPhoneMasked(),
@@ -1324,11 +1587,43 @@ public class SubscriberSelfCareService {
                 l.getInboundPreview(),
                 l.getReplyPreview(),
                 l.getLinkedTaskId(),
+                proj != null ? proj.getId() : null,
                 l.getProcessingMs() != null ? l.getProcessingMs() : 0,
                 l.getStatus(),
                 l.getErrorMessage(),
                 l.getCreatedAt()
         );
+    }
+
+    private com.company.ftthgis.domain.tenant.entity.Project resolveCustomerProject(Customer c) {
+        if (c == null) return null;
+        if (c.getProject() != null) return c.getProject();
+        if (c.getZone() != null && c.getZone().getProject() != null) return c.getZone().getProject();
+        return null;
+    }
+
+    private LocalDateTime resolveDateRangeSince(String dateRange) {
+        if (!StringUtils.hasText(dateRange) || "ALL".equalsIgnoreCase(dateRange)) {
+            return null;
+        }
+        return switch (dateRange.trim().toLowerCase(Locale.ROOT)) {
+            case "24h" -> LocalDateTime.now().minusHours(24);
+            case "7d" -> LocalDateTime.now().minusDays(7);
+            case "30d" -> LocalDateTime.now().minusDays(30);
+            case "90d" -> LocalDateTime.now().minusDays(90);
+            default -> null;
+        };
+    }
+
+    /** Neutralizes spreadsheet formula injection (CWE-1236) and escapes CSV quotes/newlines. */
+    private static String csvCell(String raw) {
+        if (raw == null) return "\"\"";
+        String cleaned = raw.replace("\r", " ").replace("\n", " ");
+        String trimmedStart = cleaned.stripLeading();
+        if (!trimmedStart.isEmpty() && "=+-@\t\r".indexOf(trimmedStart.charAt(0)) >= 0) {
+            cleaned = "'" + cleaned;
+        }
+        return "\"" + cleaned.replace("\"", "\"\"") + "\"";
     }
 
     private PublicSubscriberTicketDto toPublicTicketDto(Task t) {

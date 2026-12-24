@@ -45,7 +45,11 @@ public class ODPManagementController {
     @GetMapping("/{code}")
     @PreAuthorize("hasAuthority('network.view')")
     public ResponseEntity<ODPDto> getByCode(@PathVariable String code) {
-        return ResponseEntity.ok(odpService.getOdpByCode(code));
+        ODPDto dto = odpService.getOdpByCode(code);
+        if (dto.getProjectId() != null && !spatialSecurityEvaluator.hasProjectPermission(dto.getProjectId(), "network.view")) {
+            throw new AccessDeniedException("Not authorized to view target ODP");
+        }
+        return ResponseEntity.ok(dto);
     }
 
     @PostMapping

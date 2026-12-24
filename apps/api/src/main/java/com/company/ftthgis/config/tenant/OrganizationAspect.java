@@ -22,7 +22,18 @@ public class OrganizationAspect {
     @PersistenceContext
     private EntityManager entityManager;
 
-    @Pointcut("execution(* com.company.ftthgis.domain.network.repository.*.*(..))")
+    @Pointcut(
+        "execution(* com.company.ftthgis.domain.network.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.bss.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.outage.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.iot.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.cad.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.edge.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.radius.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.warehouse.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.ipam.repository.*.*(..)) || " +
+        "execution(* com.company.ftthgis.domain.commercial.repository.*.*(..))"
+    )
     public void tenantOperationalRepositories() {
     }
 

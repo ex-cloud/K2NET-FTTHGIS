@@ -70,6 +70,26 @@ public class TenantSelfCareConfig extends OrganizationAwareEntity {
     @Builder.Default
     private String waBotCommandsJson = "[\"MENU\",\"TAGIHAN\",\"BAYAR\",\"GANGGUAN\",\"TIKET\",\"STATUS\"]";
 
+    @Column(name = "suppress_tickets_during_active_outage", nullable = false)
+    @Builder.Default
+    private Boolean suppressTicketsDuringActiveOutage = Boolean.TRUE;
+
+    @Column(name = "session_retention_days", nullable = false)
+    @Builder.Default
+    private Integer sessionRetentionDays = 30;
+
+    @Column(name = "bot_log_retention_days", nullable = false)
+    @Builder.Default
+    private Integer botLogRetentionDays = 30;
+
+    @Column(name = "resolved_ticket_archive_days", nullable = false)
+    @Builder.Default
+    private Integer resolvedTicketArchiveDays = 90;
+
+    @Column(name = "auto_archive_resolved_tickets", nullable = false)
+    @Builder.Default
+    private Boolean autoArchiveResolvedTickets = Boolean.FALSE;
+
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default

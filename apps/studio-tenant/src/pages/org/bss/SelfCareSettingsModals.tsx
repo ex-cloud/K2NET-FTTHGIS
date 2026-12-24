@@ -44,6 +44,11 @@ export function SelfCareSettingsModal({
   const [hotline, setHotline] = React.useState("");
   const [banner, setBanner] = React.useState("");
   const [welcome, setWelcome] = React.useState("");
+  const [suppressOutage, setSuppressOutage] = React.useState(true);
+  const [sessionRetDays, setSessionRetDays] = React.useState("30");
+  const [botLogRetDays, setBotLogRetDays] = React.useState("30");
+  const [ticketArchiveDays, setTicketArchiveDays] = React.useState("90");
+  const [autoArchiveTickets, setAutoArchiveTickets] = React.useState(false);
 
   React.useEffect(() => {
     if (open && config) {
@@ -58,6 +63,11 @@ export function SelfCareSettingsModal({
       setHotline(config.supportHotline || "");
       setBanner(config.customPortalBanner || "");
       setWelcome(config.welcomeMessage || "");
+      setSuppressOutage(config.suppressTicketsDuringActiveOutage ?? true);
+      setSessionRetDays(String(config.sessionRetentionDays ?? 30));
+      setBotLogRetDays(String(config.botLogRetentionDays ?? 30));
+      setTicketArchiveDays(String(config.resolvedTicketArchiveDays ?? 90));
+      setAutoArchiveTickets(Boolean(config.autoArchiveResolvedTickets));
     }
   }, [open, config]);
 
@@ -77,6 +87,11 @@ export function SelfCareSettingsModal({
           supportHotline: hotline,
           customPortalBanner: banner,
           welcomeMessage: welcome,
+          suppressTicketsDuringActiveOutage: suppressOutage,
+          sessionRetentionDays: Number(sessionRetDays) || 30,
+          botLogRetentionDays: Number(botLogRetDays) || 30,
+          resolvedTicketArchiveDays: Number(ticketArchiveDays) || 90,
+          autoArchiveResolvedTickets: autoArchiveTickets,
         }),
       }),
     onSuccess: () => {
@@ -156,6 +171,34 @@ export function SelfCareSettingsModal({
             <label className="flex items-center gap-2 cursor-pointer">
               <Checkbox checked={allowOnlinePayment} disabled={!canManage} onCheckedChange={(v) => setAllowOnlinePayment(Boolean(v))} />
               <span>{t("billing.sc_cfg_allow_online_pay")}</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <Checkbox checked={suppressOutage} disabled={!canManage} onCheckedChange={(v) => setSuppressOutage(Boolean(v))} />
+              <span>{t("billing.sc_cfg_suppress_outage")}</span>
+            </label>
+          </div>
+
+          <div className="rounded-md border border-border/70 bg-muted/20 p-3 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("billing.sc_cfg_retention_title")}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">{t("billing.sc_cfg_session_retention")}</Label>
+                <Input type="number" min={7} max={90} disabled={!canManage} value={sessionRetDays} onChange={(e) => setSessionRetDays(e.target.value)} className="h-8 text-xs font-mono" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">{t("billing.sc_cfg_log_retention")}</Label>
+                <Input type="number" min={14} max={180} disabled={!canManage} value={botLogRetDays} onChange={(e) => setBotLogRetDays(e.target.value)} className="h-8 text-xs font-mono" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">{t("billing.sc_cfg_ticket_archive_days")}</Label>
+                <Input type="number" min={30} max={365} disabled={!canManage} value={ticketArchiveDays} onChange={(e) => setTicketArchiveDays(e.target.value)} className="h-8 text-xs font-mono" />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer text-xs pt-1">
+              <Checkbox checked={autoArchiveTickets} disabled={!canManage} onCheckedChange={(v) => setAutoArchiveTickets(Boolean(v))} />
+              <span>{t("billing.sc_cfg_auto_archive_tickets")}</span>
             </label>
           </div>
 
@@ -287,6 +330,44 @@ export function BotLogDetailModal({
         <DialogFooter>
           <Button size="sm" variant="outline" onClick={onClose}>
             {t("common.close")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function PurgeInactiveSessionsModal({
+  open,
+  onOpenChange,
+  busy,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  busy: boolean;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md bg-card border-border">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+            <AlertTriangle className="size-4 text-destructive" />
+            {t("billing.sc_purge_inactive_title")}
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            {t("billing.sc_purge_inactive_desc")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={onConfirm} className="gap-1.5">
+            {busy && <Loader2 className="size-3.5 animate-spin" />}
+            {t("billing.sc_purge_inactive_confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -2,33 +2,37 @@ package logger
 
 import (
 	"context"
+	"sync"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
-var Log *zap.Logger
+var (
+	Log     *zap.Logger
+	logOnce sync.Once
+)
 
 func InitLogger() {
-	config := zap.NewProductionConfig()
-	config.EncoderConfig.TimeKey = "timestamp"
-	config.EncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
-	
-	// Output to stdout for systemd/loki ingestion
-	var err error
-	Log, err = config.Build()
-	if err != nil {
-		panic("Failed to initialize Zap logger: " + err.Error())
-	}
-	zap.ReplaceGlobals(Log)
+	logOnce.Do(func() {
+		config := zap.NewProductionConfig()
+		config.EncoderConfig.TimeKey = "timestamp"
+		config.EncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
+
+		// Output to stdout for systemd/loki ingestion
+		var err error
+		Log, err = config.Build()
+		if err != nil {
+			panic("Failed to initialize Zap logger: " + err.Error())
+		}
+		zap.ReplaceGlobals(Log)
+	})
 }
 
 // GetContextLogger extracts or decorates fields with X-Correlation-ID
 func GetContextLogger(ctx context.Context) *zap.Logger {
-	if Log == nil {
-		InitLogger()
-	}
-	
+	InitLogger()
+
 	correlationID, ok := ctx.Value("correlation_id").(string)
 	if ok && correlationID != "" {
 		return Log.With(zap.String("correlation_id", correlationID))

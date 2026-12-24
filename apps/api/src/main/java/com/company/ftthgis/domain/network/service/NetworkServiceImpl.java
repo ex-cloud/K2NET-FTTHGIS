@@ -36,10 +36,28 @@ public class NetworkServiceImpl implements NetworkService {
     private final FiberCableRepository fiberCableRepository;
     private final StatusCacheService statusCacheService;
     private final MapEventPublisher mapEventPublisher;
+    private final com.company.ftthgis.domain.tenant.repository.ProjectRepository projectRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
 
     @Override
     @Transactional
     public ODCDto createODC(ODCDto dto) {
+        if (dto == null || dto.getProjectId() == null) {
+            throw new IllegalArgumentException("Project ID is required to create ODC.");
+        }
+        UUID orgId = OrganizationContext.getOrganizationId();
+        if (orgId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Active organization context is required.");
+        }
+        if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.hasProjectPermission(dto.getProjectId(), "network.manage")) {
+            throw new org.springframework.security.access.AccessDeniedException("Not authorized to create ODC in target project.");
+        }
+        var project = projectRepository.findById(dto.getProjectId())
+                .filter(p -> p.getOrganization() != null && orgId.equals(p.getOrganization().getId()))
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("Project not found in active organization."));
+
         ODC odc = new ODC();
         odc.setCode(dto.getCode());
         odc.setName(dto.getName());
@@ -47,6 +65,8 @@ public class NetworkServiceImpl implements NetworkService {
         odc.setCapacity(dto.getCapacity());
         odc.setUsedCapacity(0);
         odc.setStatus(dto.getStatus());
+        odc.setProject(project);
+        odc.setOrganization(project.getOrganization());
 
         ODC saved = odcRepository.save(odc);
         dto.setId(saved.getId());
@@ -67,6 +87,10 @@ public class NetworkServiceImpl implements NetworkService {
             } catch (IllegalArgumentException ignored) {
                 projectId = null;
             }
+        }
+        if (projectId != null && spatialSecurityEvaluator != null
+                && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new org.springframework.security.access.AccessDeniedException("Not authorized to view cables in target project.");
         }
         List<FiberCableProjection> projections = fiberCableRepository.findByBoundingBoxScoped(orgId, projectId, xmin, ymin, xmax, ymax);
         return mapProjectionsToDtos(projections);

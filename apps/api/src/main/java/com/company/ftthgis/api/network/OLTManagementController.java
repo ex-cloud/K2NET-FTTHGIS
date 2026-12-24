@@ -44,7 +44,11 @@ public class OLTManagementController {
     @GetMapping("/{code}")
     @PreAuthorize("hasAuthority('network.view')")
     public ResponseEntity<OLTDto> getByCode(@PathVariable String code) {
-        return ResponseEntity.ok(oltService.getOltByCode(code));
+        OLTDto dto = oltService.getOltByCode(code);
+        if (dto.getProjectId() != null && !spatialSecurityEvaluator.hasProjectPermission(dto.getProjectId(), "network.view")) {
+            throw new AccessDeniedException("Not authorized to view target OLT");
+        }
+        return ResponseEntity.ok(dto);
     }
 
     @PostMapping

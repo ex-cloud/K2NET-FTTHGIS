@@ -41,6 +41,9 @@ public class CoreDeviceService {
 
     @Transactional(readOnly = true)
     public List<CoreDeviceDto> listDevices(String categorySlug, UUID projectId, String search, String status) {
+        if (projectId != null && !spatialSecurityEvaluator.hasProjectPermission(projectId, "network.view")) {
+            throw new AccessDeniedException("Not authorized to view devices in target project");
+        }
         UUID orgId = resolveOrganizationId(projectId);
         if (orgId == null) {
             return List.of();

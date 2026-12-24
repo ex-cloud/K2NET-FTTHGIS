@@ -393,12 +393,15 @@ async def increment_prompt_usage(
     prompt_id: str,
     tenant_ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
-    """Mencatat klik / pemakaian prompt oleh pengguna."""
+    """Mencatat klik / pemakaian prompt oleh pengguna (terisolasi per tenant atau global)."""
     try:
         async with get_db_session() as session:
             await session.execute(
-                text("UPDATE ai_suggested_prompts SET usage_count = usage_count + 1 WHERE id = :id"),
-                {"id": prompt_id},
+                text(
+                    "UPDATE ai_suggested_prompts SET usage_count = usage_count + 1 "
+                    "WHERE id = :id AND (tenant_id = :tenant_id OR tenant_id IS NULL)"
+                ),
+                {"id": prompt_id, "tenant_id": str(tenant_ctx.tenant_id)},
             )
         return {"status": "ok"}
     except Exception as e:
@@ -413,39 +416,49 @@ async def get_trending_topics(
     tenant_ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
-    Agregasi Top Pertanyaan Terbanyak 7 hari terakhir dari ai_query_analytics.
-    Memungkinkan admin melihat apa yang sedang ramai ditanyakan pengguna dan menjadikannya
-    kartu prompt rekomendasi dalam 1 klik.
+    Agregasi Top Pertanyaan Terbanyak N hari terakhir dari ai_query_analytics.
+    Wajib terisolasi penuh ke tenant_ctx.tenant_id (HIGH-POLY-01: anti cross-tenant prompt leak)
+    dan menggunakan parameterized make_interval() (anti SQL interpolation).
     """
     try:
+        tid = str(tenant_ctx.tenant_id)
         async with get_db_session() as session:
-            # 1. Check existing prompt titles to mark if already in library
+            # 1. Check existing prompt titles visible to this tenant (tenant-owned or global)
             existing_prompts_res = await session.execute(
-                text("SELECT LOWER(TRIM(title)) FROM ai_suggested_prompts")
+                text(
+                    "SELECT LOWER(TRIM(title)) FROM ai_suggested_prompts "
+                    "WHERE tenant_id = :tenant_id OR tenant_id IS NULL"
+                ),
+                {"tenant_id": tid},
             )
             existing_titles = {r[0] for r in existing_prompts_res.fetchall()}
 
-            # 2. Count actual total queries in window
+            # 2. Count actual total queries in window strictly scoped to this tenant
             count_res = await session.execute(
-                text("SELECT COUNT(*) FROM ai_query_analytics WHERE created_at >= NOW() - INTERVAL ':days days'".replace(":days", str(days)))
+                text(
+                    "SELECT COUNT(*) FROM ai_query_analytics "
+                    "WHERE tenant_id = :tenant_id AND created_at >= NOW() - make_interval(days => :days)"
+                ),
+                {"tenant_id": tid, "days": days},
             )
             total_count = count_res.scalar() or 0
 
-            # 3. Query analytics table for frequent topics
-            analytics_query = """
-                SELECT 
+            # 3. Query analytics table strictly scoped to this tenant
+            analytics_query = text("""
+                SELECT
                     COALESCE(NULLIF(normalized_topic, ''), SUBSTRING(query_text FROM 1 FOR 60)) AS topic,
                     COUNT(*) AS count,
                     MAX(category_detected) AS category,
                     MIN(query_text) AS sample_query
                 FROM ai_query_analytics
-                WHERE created_at >= NOW() - INTERVAL ':days days'
+                WHERE tenant_id = :tenant_id
+                  AND created_at >= NOW() - make_interval(days => :days)
                 GROUP BY 1
                 ORDER BY count DESC
                 LIMIT 10
-            """.replace(":days", str(days))
+            """)
 
-            res = await session.execute(text(analytics_query))
+            res = await session.execute(analytics_query, {"tenant_id": tid, "days": days})
             rows = res.fetchall()
 
             trending_items = []

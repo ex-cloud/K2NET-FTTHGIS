@@ -28,6 +28,8 @@ export interface CreateTicketPayload {
   referenceType: string;
   referenceId?: string;
   scope: "TENANT_INTERNAL";
+  projectId?: string;
+  ticketSource?: string;
 }
 
 interface CreateTicketModalProps {
@@ -74,6 +76,8 @@ export function CreateTicketModal({
       referenceType: "PROJECT",
       referenceId: projectId || undefined,
       scope: "TENANT_INTERNAL",
+      projectId: projectId || undefined,
+      ticketSource: "MANUAL",
     });
   };
 

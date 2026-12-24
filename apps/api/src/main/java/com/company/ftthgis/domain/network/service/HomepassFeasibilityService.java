@@ -343,7 +343,9 @@ public class HomepassFeasibilityService {
                 null,
                 null,
                 coords,
-                TaskScope.TENANT_INTERNAL
+                TaskScope.TENANT_INTERNAL,
+                hp.getProject() != null ? hp.getProject().getId() : null,
+                "PSB"
         );
         Task created = taskService.create(req, reporterId != null ? reporterId : "sales-psb", orgId, false);
         hp.setStatus("SURVEYED");

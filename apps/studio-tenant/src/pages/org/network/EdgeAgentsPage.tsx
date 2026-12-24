@@ -250,6 +250,7 @@ export function EdgeAgentsPage() {
 
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+  const [projectFilter, setProjectFilter] = React.useState<string>("ALL");
   const [compactView, setCompactView] = React.useState(false);
 
   const [enrollOpen, setEnrollOpen] = React.useState(false);
@@ -270,8 +271,11 @@ export function EdgeAgentsPage() {
   });
 
   const { data: agents = [], isLoading, refetch, isFetching } = useQuery<EdgeAgentRecord[]>({
-    queryKey: ["edge-agents"],
-    queryFn: () => apiClient<EdgeAgentRecord[]>("/api/v1/network/edge-agents"),
+    queryKey: ["edge-agents", projectFilter],
+    queryFn: () => {
+      const qs = projectFilter !== "ALL" ? `?projectId=${encodeURIComponent(projectFilter)}` : "";
+      return apiClient<EdgeAgentRecord[]>(`/api/v1/network/edge-agents${qs}`);
+    },
     refetchInterval: 30000,
   });
 
@@ -389,10 +393,11 @@ export function EdgeAgentsPage() {
             onSearchChange={setSearch}
             searchPlaceholder={t("gis.edge_search_ph")}
             clearSearchLabel={t("common.clear_search")}
-            hasActiveFilters={Boolean(search.trim()) || statusFilter !== "ALL"}
+            hasActiveFilters={Boolean(search.trim()) || statusFilter !== "ALL" || projectFilter !== "ALL"}
             onResetFilters={() => {
               setSearch("");
               setStatusFilter("ALL");
+              setProjectFilter("ALL");
             }}
             resetLabel={t("common.reset")}
             compactView={compactView}
@@ -402,17 +407,29 @@ export function EdgeAgentsPage() {
             isRefreshing={isFetching}
             refreshLabel={t("common.refresh")}
             filters={
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-7 rounded-md border border-border bg-card px-2.5 text-xs text-foreground font-medium"
-              >
-                {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt === "ALL" ? t("gis.edge_filter_all_status") : opt}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                  className="h-7 rounded-md border border-border bg-card px-2.5 text-xs text-foreground font-medium"
+                >
+                  <option value="ALL">{t("billing.sc_filter_all_projects")}</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-7 rounded-md border border-border bg-card px-2.5 text-xs text-foreground font-medium"
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt === "ALL" ? t("gis.edge_filter_all_status") : opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
             }
             primaryAction={
               canManage && featureUnlocked ? (

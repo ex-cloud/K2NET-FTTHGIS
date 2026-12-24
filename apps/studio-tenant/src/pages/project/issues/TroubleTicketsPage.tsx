@@ -1,28 +1,20 @@
 import * as React from "react";
 import { useParams } from "@tanstack/react-router";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@k2net/i18n";
 import {
-  Badge,
   Button,
   DataTable,
-  DataTableColumnHeader,
   EnterpriseCommandCenterShell,
   EnterpriseKpiGrid,
   EnterpriseToolbar,
   RichKpiCard,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
 } from "@k2net/ui";
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
   Clock,
-  Play,
   Plus,
   Ticket,
   Wrench,
@@ -34,41 +26,43 @@ import {
   CreateTicketModal,
   type CreateTicketPayload,
 } from "../../../components/issues/CreateTicketModal";
+import {
+  ArchiveResolvedTicketsModal,
+  buildTicketColumns,
+  TicketPaginationBar,
+  TicketToolbarFilters,
+  type DateRangeFilter,
+  type PriorityFilter,
+  type ProjectTicketSummary,
+  type QueueView,
+  type SourceFilter,
+  type TicketItem,
+  type TicketPageResponse,
+} from "./TroubleTicketsParts";
 
-interface TicketItem {
-  id: string;
-  title: string;
-  type?: string;
-  status: string;
-  priority?: string;
-  description?: string;
-  reporterId?: string;
-  assigneeId?: string;
-  referenceType?: string;
-  referenceId?: string;
-  createdAt?: string;
-}
-
-type StatusFilter = "ALL" | "BACKLOG" | "TODO" | "IN_PROGRESS" | "WAITING_ON_CLIENT" | "RESOLVED" | "CLOSED";
-type PriorityFilter = "ALL" | "URGENT" | "HIGH" | "NORMAL" | "LOW";
-
-function getTicketStatusVariant(
-  status?: string
-): "default" | "secondary" | "outline" | "destructive" {
-  const s = (status || "").toUpperCase();
-  if (s === "RESOLVED" || s === "CLOSED") return "outline";
-  if (s === "IN_PROGRESS") return "default";
-  if (s === "TODO" || s === "BACKLOG") return "destructive";
-  return "secondary";
-}
-
-function getPriorityVariant(
-  priority?: string
-): "default" | "secondary" | "outline" | "destructive" {
-  const p = (priority || "").toUpperCase();
-  if (p === "URGENT") return "destructive";
-  if (p === "HIGH") return "default";
-  return "secondary";
+function buildTicketQueryString(opts: {
+  projectId: string;
+  page: number;
+  queueView: QueueView;
+  priorityFilter: PriorityFilter;
+  sourceFilter: SourceFilter;
+  dateRange: DateRangeFilter;
+  searchQuery: string;
+}): string {
+  const qs = new URLSearchParams({
+    scope: "TENANT_INTERNAL",
+    projectId: opts.projectId,
+    page: String(opts.page),
+    size: "25",
+    sort: "createdAt",
+    direction: "DESC",
+  });
+  if (opts.queueView !== "ALL") qs.set("statusGroup", opts.queueView);
+  if (opts.priorityFilter !== "ALL") qs.set("priority", opts.priorityFilter);
+  if (opts.sourceFilter !== "ALL") qs.set("source", opts.sourceFilter);
+  if (opts.dateRange !== "ALL") qs.set("dateRange", opts.dateRange);
+  if (opts.searchQuery.trim()) qs.set("search", opts.searchQuery.trim());
+  return qs.toString();
 }
 
 export function TroubleTicketsPage() {
@@ -81,205 +75,95 @@ export function TroubleTicketsPage() {
   const projectId = params?.projectId || "";
 
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("ALL");
+  const [queueView, setQueueView] = React.useState<QueueView>("ACTIVE");
   const [priorityFilter, setPriorityFilter] = React.useState<PriorityFilter>("ALL");
+  const [sourceFilter, setSourceFilter] = React.useState<SourceFilter>("ALL");
+  const [dateRange, setDateRange] = React.useState<DateRangeFilter>("ALL");
+  const [page, setPage] = React.useState(0);
   const [compactView, setCompactView] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = React.useState(false);
+  const [archiveDays, setArchiveDays] = React.useState("30");
 
-  const { data: ticketData, isLoading, isFetching, refetch } = useQuery<
-    { content: TicketItem[] } | TicketItem[]
-  >({
-    queryKey: ["project-trouble-tickets", projectId],
-    queryFn: async () =>
-      apiClient<{ content: TicketItem[] } | TicketItem[]>(
-        "/api/v1/tasks?size=100&scope=TENANT_INTERNAL"
+  React.useEffect(() => {
+    setPage(0);
+  }, [projectId, queueView, priorityFilter, sourceFilter, dateRange, searchQuery]);
+
+  const summaryQuery = useQuery<ProjectTicketSummary>({
+    queryKey: ["project-trouble-tickets-summary", projectId],
+    queryFn: () =>
+      apiClient<ProjectTicketSummary>(
+        `/api/v1/tasks/project-summary?projectId=${encodeURIComponent(projectId)}`
       ),
-    staleTime: 30 * 1000,
+    enabled: Boolean(projectId),
+    staleTime: 20 * 1000,
   });
 
-  const tickets = React.useMemo<TicketItem[]>(() => {
-    if (!ticketData) return [];
-    if (Array.isArray(ticketData)) return ticketData;
-    return Array.isArray(ticketData.content) ? ticketData.content : [];
-  }, [ticketData]);
+  const { data: ticketData, isLoading, isFetching, refetch } = useQuery<TicketPageResponse>({
+    queryKey: ["project-trouble-tickets", projectId, queueView, priorityFilter, sourceFilter, dateRange, searchQuery, page],
+    queryFn: () =>
+      apiClient<TicketPageResponse>(
+        `/api/v1/tasks?${buildTicketQueryString({ projectId, page, queueView, priorityFilter, sourceFilter, dateRange, searchQuery })}`
+      ),
+    enabled: Boolean(projectId),
+    staleTime: 20 * 1000,
+  });
 
-  const filteredTickets = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return tickets.filter((item) => {
-      if (statusFilter !== "ALL" && (item.status || "").toUpperCase() !== statusFilter) {
-        return false;
-      }
-      if (priorityFilter !== "ALL" && (item.priority || "").toUpperCase() !== priorityFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        (item.title || "").toLowerCase().includes(q) ||
-        (item.description || "").toLowerCase().includes(q) ||
-        (item.id || "").toLowerCase().includes(q) ||
-        (item.referenceType || "").toLowerCase().includes(q)
-      );
-    });
-  }, [tickets, searchQuery, statusFilter, priorityFilter]);
+  const tickets = Array.isArray(ticketData?.content) ? ticketData.content : [];
+  const stats = summaryQuery.data ?? { total: 0, open: 0, inProgress: 0, resolved: 0 };
 
-  const stats = React.useMemo(() => {
-    const total = tickets.length;
-    const open = tickets.filter((x) => {
-      const s = (x.status || "").toUpperCase();
-      return s === "TODO" || s === "BACKLOG" || s === "WAITING_ON_CLIENT";
-    }).length;
-    const inProgress = tickets.filter((x) => (x.status || "").toUpperCase() === "IN_PROGRESS").length;
-    const resolved = tickets.filter((x) => {
-      const s = (x.status || "").toUpperCase();
-      return s === "RESOLVED" || s === "CLOSED";
-    }).length;
-    return { total, open, inProgress, resolved };
-  }, [tickets]);
+  const invalidateTickets = () => {
+    void queryClient.invalidateQueries({ queryKey: ["project-trouble-tickets", projectId] });
+    void queryClient.invalidateQueries({ queryKey: ["project-trouble-tickets-summary", projectId] });
+  };
 
   const createMutation = useMutation({
-    mutationFn: async (payload: CreateTicketPayload) =>
-      apiClient<TicketItem>("/api/v1/tasks", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
+    mutationFn: (payload: CreateTicketPayload) =>
+      apiClient<TicketItem>("/api/v1/tasks", { method: "POST", body: JSON.stringify(payload) }),
     onSuccess: () => {
       toast.success(t("issues.ticket_created"));
       setCreateOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["project-trouble-tickets", projectId] });
+      invalidateTickets();
     },
-    onError: (err: unknown) => {
-      toast.error((err as Error)?.message || t("common.error_occurred"));
-    },
+    onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
   });
 
   const statusMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) =>
-      apiClient<TicketItem>(`/api/v1/tasks/${id}`, {
-        method: "PUT",
-        body: JSON.stringify({ status }),
-      }),
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      apiClient<TicketItem>(`/api/v1/tasks/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
     onSuccess: (_data, vars) => {
       toast.success(t("issues.ticket_status_updated", { status: vars.status }));
-      queryClient.invalidateQueries({ queryKey: ["project-trouble-tickets", projectId] });
+      invalidateTickets();
     },
-    onError: (err: unknown) => {
-      toast.error((err as Error)?.message || t("common.error_occurred"));
-    },
+    onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
   });
 
-  const columns = React.useMemo<ColumnDef<TicketItem>[]>(
-    () => [
-      {
-        accessorKey: "title",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("issues.ticket_number")} />
-        ),
-        cell: ({ row }) => (
-          <div className="min-w-0 max-w-md">
-            <span className="text-xs font-semibold text-foreground block truncate">
-              {row.original.title}
-            </span>
-            <span className="font-mono text-[10px] text-muted-foreground block truncate">
-              {row.original.id.slice(0, 8).toUpperCase()}
-              {row.original.description ? ` · ${row.original.description}` : ""}
-            </span>
-          </div>
-        ),
-      },
-      {
-        accessorKey: "type",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("issues.issue_type")} />
-        ),
-        cell: ({ row }) => (
-          <Badge variant="outline" className="text-[10px] font-mono uppercase">
-            {row.original.type || "TICKET"}
-          </Badge>
-        ),
-      },
-      {
-        accessorKey: "priority",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("issues.priority")} />
-        ),
-        cell: ({ row }) => (
-          <Badge
-            variant={getPriorityVariant(row.original.priority)}
-            className="text-[10px] font-mono uppercase"
-          >
-            {row.original.priority || "NORMAL"}
-          </Badge>
-        ),
-      },
-      {
-        accessorKey: "status",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("common.status")} />
-        ),
-        cell: ({ row }) => (
-          <Badge
-            variant={getTicketStatusVariant(row.original.status)}
-            className="text-[10px] font-mono uppercase"
-          >
-            {row.original.status}
-          </Badge>
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <div className="text-right">{t("common.actions")}</div>,
-        cell: ({ row }) => {
-          const st = (row.original.status || "").toUpperCase();
-          if (!canUpdate || st === "RESOLVED" || st === "CLOSED") {
-            return <span className="text-xs text-muted-foreground block text-right">—</span>;
-          }
-          return (
-            <div className="flex items-center justify-end gap-1">
-              {st !== "IN_PROGRESS" && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={statusMutation.isPending}
-                  onClick={() =>
-                    statusMutation.mutate({ id: row.original.id, status: "IN_PROGRESS" })
-                  }
-                  className="gap-1"
-                >
-                  <Play className="size-3" />
-                  {t("issues.action_start")}
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                disabled={statusMutation.isPending}
-                onClick={() =>
-                  statusMutation.mutate({ id: row.original.id, status: "RESOLVED" })
-                }
-                className="gap-1"
-              >
-                <CheckCircle2 className="size-3" />
-                {t("issues.action_resolve")}
-              </Button>
-            </div>
-          );
-        },
-      },
-    ],
-    [canUpdate, statusMutation, t]
+  const archiveMutation = useMutation({
+    mutationFn: (olderThanDays: number) =>
+      apiClient<{ archivedCount: number }>(
+        `/api/v1/tasks/archive-resolved?projectId=${encodeURIComponent(projectId)}&olderThanDays=${olderThanDays}`,
+        { method: "POST" }
+      ),
+    onSuccess: (res) => {
+      toast.success(t("issues.archive_resolved_success", { count: res.archivedCount ?? 0 }));
+      setArchiveConfirmOpen(false);
+      invalidateTickets();
+    },
+    onError: (err: unknown) => toast.error((err as Error)?.message || t("common.error_occurred")),
+  });
+
+  const columns = React.useMemo(
+    () => buildTicketColumns(t, canUpdate, statusMutation.isPending, (id, status) => statusMutation.mutate({ id, status })),
+    [t, canUpdate, statusMutation]
   );
 
-  const createButton = canCreate ? (
-    <Button size="sm" onClick={() => setCreateOpen(true)} className="gap-1.5">
-      <Plus className="size-3.5" />
-      <span>{t("issues.create_ticket")}</span>
-    </Button>
-  ) : undefined;
-
-  const hasActiveFilters =
-    Boolean(searchQuery.trim()) || statusFilter !== "ALL" || priorityFilter !== "ALL";
+  const hasActiveFilters = [
+    searchQuery.trim(),
+    queueView !== "ACTIVE",
+    priorityFilter !== "ALL",
+    sourceFilter !== "ALL",
+    dateRange !== "ALL",
+  ].some(Boolean);
 
   return (
     <>
@@ -294,30 +178,10 @@ export function TroubleTicketsPage() {
         ]}
         kpiGrid={
           <EnterpriseKpiGrid columns={4}>
-            <RichKpiCard
-              title={t("issues.kpi_total")}
-              value={isLoading ? "..." : stats.total}
-              description={t("issues.kpi_total_sub")}
-              icon={<Ticket className="size-3.5" />}
-            />
-            <RichKpiCard
-              title={t("issues.kpi_open")}
-              value={isLoading ? "..." : stats.open}
-              description={t("issues.kpi_open_sub")}
-              icon={<Clock className="size-3.5" />}
-            />
-            <RichKpiCard
-              title={t("issues.kpi_in_progress")}
-              value={isLoading ? "..." : stats.inProgress}
-              description={t("issues.kpi_in_progress_sub")}
-              icon={<Wrench className="size-3.5" />}
-            />
-            <RichKpiCard
-              title={t("issues.kpi_resolved")}
-              value={isLoading ? "..." : stats.resolved}
-              description={t("issues.kpi_resolved_sub")}
-              icon={<CheckCircle2 className="size-3.5" />}
-            />
+            <RichKpiCard title={t("issues.kpi_total")} value={summaryQuery.isLoading ? "..." : stats.total} description={t("issues.kpi_total_sub")} icon={<Ticket className="size-3.5" />} />
+            <RichKpiCard title={t("issues.kpi_open")} value={summaryQuery.isLoading ? "..." : stats.open} description={t("issues.kpi_open_sub")} icon={<Clock className="size-3.5" />} />
+            <RichKpiCard title={t("issues.kpi_in_progress")} value={summaryQuery.isLoading ? "..." : stats.inProgress} description={t("issues.kpi_in_progress_sub")} icon={<Wrench className="size-3.5" />} />
+            <RichKpiCard title={t("issues.kpi_resolved")} value={summaryQuery.isLoading ? "..." : stats.resolved} description={t("issues.kpi_resolved_sub")} icon={<CheckCircle2 className="size-3.5" />} />
           </EnterpriseKpiGrid>
         }
         toolbar={
@@ -329,81 +193,86 @@ export function TroubleTicketsPage() {
             hasActiveFilters={hasActiveFilters}
             onResetFilters={() => {
               setSearchQuery("");
-              setStatusFilter("ALL");
+              setQueueView("ACTIVE");
               setPriorityFilter("ALL");
+              setSourceFilter("ALL");
+              setDateRange("ALL");
             }}
             resetLabel={t("common.reset")}
             compactView={compactView}
             onToggleCompactView={() => setCompactView((prev) => !prev)}
-            compactViewLabel={
-              compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")
-            }
-            onRefresh={() => void refetch()}
-            isRefreshing={isFetching}
+            compactViewLabel={compactView ? t("common.show_kpi_strip") : t("common.hide_kpi_strip")}
+            onRefresh={() => {
+              void refetch();
+              void summaryQuery.refetch();
+            }}
+            isRefreshing={isFetching || summaryQuery.isFetching}
             refreshLabel={t("common.refresh")}
             filters={
+              <TicketToolbarFilters
+                t={t}
+                queueView={queueView}
+                onChangeQueueView={setQueueView}
+                sourceFilter={sourceFilter}
+                onChangeSource={setSourceFilter}
+                priorityFilter={priorityFilter}
+                onChangePriority={setPriorityFilter}
+                dateRange={dateRange}
+                onChangeDateRange={setDateRange}
+              />
+            }
+            primaryAction={
               <div className="flex items-center gap-1.5">
-                <Select
-                  value={statusFilter}
-                  onValueChange={(v) => setStatusFilter(v as StatusFilter)}
-                >
-                  <SelectTrigger className="h-7 w-[140px] text-xs bg-card border-border/80">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-border text-foreground text-xs">
-                    <SelectItem value="ALL">{t("issues.all_statuses")}</SelectItem>
-                    <SelectItem value="TODO">{t("issues.status_open")}</SelectItem>
-                    <SelectItem value="BACKLOG">{t("issues.status_backlog")}</SelectItem>
-                    <SelectItem value="IN_PROGRESS">{t("issues.status_in_progress")}</SelectItem>
-                    <SelectItem value="WAITING_ON_CLIENT">{t("issues.status_waiting")}</SelectItem>
-                    <SelectItem value="RESOLVED">{t("issues.status_resolved")}</SelectItem>
-                    <SelectItem value="CLOSED">{t("issues.status_closed")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={priorityFilter}
-                  onValueChange={(v) => setPriorityFilter(v as PriorityFilter)}
-                >
-                  <SelectTrigger className="h-7 w-[130px] text-xs bg-card border-border/80">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-border text-foreground text-xs">
-                    <SelectItem value="ALL">{t("issues.all_priorities")}</SelectItem>
-                    <SelectItem value="URGENT">{t("issues.priority_urgent")}</SelectItem>
-                    <SelectItem value="HIGH">{t("issues.priority_high")}</SelectItem>
-                    <SelectItem value="NORMAL">{t("issues.priority_normal")}</SelectItem>
-                    <SelectItem value="LOW">{t("issues.priority_low")}</SelectItem>
-                  </SelectContent>
-                </Select>
+                {canUpdate && stats.resolved > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => setArchiveConfirmOpen(true)} className="gap-1.5">
+                    <Archive className="size-3.5" />
+                    <span>{t("issues.archive_resolved_btn")}</span>
+                  </Button>
+                )}
+                {canCreate && (
+                  <Button size="sm" onClick={() => setCreateOpen(true)} className="gap-1.5">
+                    <Plus className="size-3.5" />
+                    <span>{t("issues.create_ticket")}</span>
+                  </Button>
+                )}
               </div>
             }
-            primaryAction={createButton}
           />
         }
       >
         <DataTable
           columns={columns}
-          data={filteredTickets}
+          data={tickets}
           isLoading={isLoading}
           density="compact"
-          showPagination={filteredTickets.length > 15}
-          pageSize={15}
+          showPagination={false}
+          pageSize={25}
           containerClassName="border-0 rounded-none shadow-none bg-transparent"
           emptyState={{
             icon: <AlertTriangle className="size-6 text-muted-foreground/60" />,
             title: t("common.no_results"),
             description: t("issues.tickets_subtitle"),
-            action: createButton,
           }}
+        />
+        <TicketPaginationBar
+          t={t}
+          page={page}
+          totalPages={ticketData?.totalPages ?? 0}
+          totalElements={ticketData?.totalElements ?? 0}
+          isFetching={isFetching}
+          onPrev={() => setPage((p) => Math.max(0, p - 1))}
+          onNext={() => setPage((p) => p + 1)}
         />
       </EnterpriseCommandCenterShell>
 
-      <CreateTicketModal
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        projectId={projectId}
-        isSubmitting={createMutation.isPending}
-        onSubmit={(payload) => createMutation.mutate(payload)}
+      <CreateTicketModal open={createOpen} onOpenChange={setCreateOpen} projectId={projectId} isSubmitting={createMutation.isPending} onSubmit={(payload) => createMutation.mutate(payload)} />
+      <ArchiveResolvedTicketsModal
+        open={archiveConfirmOpen}
+        onOpenChange={setArchiveConfirmOpen}
+        archiveDays={archiveDays}
+        onChangeDays={setArchiveDays}
+        isPending={archiveMutation.isPending}
+        onConfirm={() => archiveMutation.mutate(Number(archiveDays) || 30)}
       />
     </>
   );

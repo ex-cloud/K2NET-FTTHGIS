@@ -409,7 +409,7 @@ export function PublicTicketsTab({
       ) : (
         <div className="space-y-2.5">
           {tickets.map((tk) => (
-            <Card key={tk.id} className="border-border/70 bg-card">
+            <Card key={tk.id || tk.ticketRef} className="border-border/70 bg-card">
               <CardContent className="p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">

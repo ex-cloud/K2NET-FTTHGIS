@@ -45,7 +45,11 @@ public class CustomerManagementController {
     @GetMapping("/{code}")
     @PreAuthorize("hasAuthority('network.view')")
     public ResponseEntity<CustomerDto> getByCode(@PathVariable String code) {
-        return ResponseEntity.ok(customerService.getCustomerByCode(code));
+        CustomerDto dto = customerService.getCustomerByCode(code);
+        if (dto.getProjectId() != null && !spatialSecurityEvaluator.hasProjectPermission(dto.getProjectId(), "network.view")) {
+            throw new AccessDeniedException("Not authorized to view target subscriber");
+        }
+        return ResponseEntity.ok(dto);
     }
 
     @PostMapping

@@ -210,7 +210,7 @@ class TenantWebhookServiceTest {
                 .deliveredAt(LocalDateTime.now())
                 .build();
 
-        when(deliveryRepository.findRecentByWebhookIdNative(webhookId, 50)).thenReturn(List.of(delivery));
+        when(deliveryRepository.findRecentByWebhookIdNative(orgId, webhookId, 50)).thenReturn(List.of(delivery));
 
         List<WebhookDeliveryResponseDto> deliveries = webhookService.listDeliveries("cicadas", webhookId);
 

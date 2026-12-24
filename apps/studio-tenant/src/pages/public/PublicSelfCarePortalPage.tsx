@@ -321,7 +321,7 @@ export function PublicSelfCarePortalPage() {
   const handleCreateTicket = async (payload: { title: string; description: string; priority: string }) => {
     setCreatingTicket(true);
     try {
-      await fetchPublicJson<PublicSubscriberTicket>("/api/v1/public/self-care/me/tickets", {
+      const res = await fetchPublicJson<PublicSubscriberTicket>("/api/v1/public/self-care/me/tickets", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -329,7 +329,16 @@ export function PublicSelfCarePortalPage() {
         },
         body: JSON.stringify(payload),
       });
-      toast.success(t("billing.sc_pub_ticket_created_toast"));
+      if (res.suppressedByOutage) {
+        toast.info(
+          t("billing.sc_pub_outage_suppressed_toast", {
+            title: res.linkedOutageTitle || res.title,
+            count: res.reportedCustomerCount ?? 1,
+          })
+        );
+      } else {
+        toast.success(t("billing.sc_pub_ticket_created_toast"));
+      }
       await loadSubscriberWorkspace(token);
       return true;
     } catch (err: unknown) {

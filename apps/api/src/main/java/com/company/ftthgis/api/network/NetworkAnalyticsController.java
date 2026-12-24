@@ -28,7 +28,8 @@ public class NetworkAnalyticsController {
         private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
 
         @GetMapping("/stats")
-        public ResponseEntity<NetworkStatsDto> getStats() {
+        public ResponseEntity<NetworkStatsDto> getStats(
+                        @org.springframework.web.bind.annotation.RequestParam(required = false) java.util.UUID projectId) {
                 log.info("Requesting real-time network statistics...");
 
                 try {
@@ -36,19 +37,45 @@ public class NetworkAnalyticsController {
                         java.util.UUID orgId = com.company.ftthgis.config.tenant.OrganizationContext.getOrganizationId();
                         boolean isPlatformAdmin = spatialSecurityEvaluator != null && spatialSecurityEvaluator.isCurrentUserPlatformAdmin();
 
-                        boolean hasProject = tenantId != null && !tenantId.isEmpty();
+                        java.util.UUID effectiveProjectId = projectId;
+                        if (effectiveProjectId == null && tenantId != null && !tenantId.isBlank()) {
+                                try {
+                                        effectiveProjectId = java.util.UUID.fromString(tenantId.trim());
+                                } catch (IllegalArgumentException ignored) {
+                                        effectiveProjectId = null;
+                                }
+                        }
+
+                        boolean hasProject = effectiveProjectId != null;
                         boolean hasOrg = orgId != null;
 
-                        // Fail-close Multi-Tenant Isolation (BUG-SEC-F4-07): non-platform caller without project/org context cannot query global metrics
+                        // Fail-close Multi-Tenant Isolation (CRIT-ISO-01 / BUG-SEC-F4-07):
+                        // Non-platform callers MUST have an active organization context, and any requested projectId
+                        // MUST pass SpatialSecurityEvaluator (both org ownership and Strict Project Isolation).
+                        if (!isPlatformAdmin && !hasOrg) {
+                                throw new org.springframework.security.access.AccessDeniedException(
+                                                "Active organization context is required for network statistics.");
+                        }
+                        if (hasProject && !isPlatformAdmin) {
+                                if (spatialSecurityEvaluator == null
+                                                || !spatialSecurityEvaluator.hasProjectPermission(effectiveProjectId, "network.view")) {
+                                        throw new org.springframework.security.access.AccessDeniedException(
+                                                        "Not authorized to view network statistics for target project.");
+                                }
+                        }
                         if (!hasProject && !hasOrg && !isPlatformAdmin) {
-                                throw new org.springframework.security.access.AccessDeniedException("Tenant or project context is required for network statistics.");
+                                throw new org.springframework.security.access.AccessDeniedException(
+                                                "Tenant or project context is required for network statistics.");
                         }
 
                         String filterAndStr;
                         Object[] args;
-                        if (hasProject) {
+                        if (hasProject && hasOrg) {
+                                filterAndStr = " AND project_id = ? AND organization_id = ?";
+                                args = new Object[] { effectiveProjectId, orgId };
+                        } else if (hasProject) {
                                 filterAndStr = " AND project_id = ?";
-                                args = new Object[] { java.util.UUID.fromString(tenantId) };
+                                args = new Object[] { effectiveProjectId };
                         } else if (hasOrg) {
                                 filterAndStr = " AND organization_id = ?";
                                 args = new Object[] { orgId };
@@ -56,6 +83,8 @@ public class NetworkAnalyticsController {
                                 filterAndStr = "";
                                 args = new Object[] {};
                         }
+
+                        final java.util.UUID scopedProjectId = effectiveProjectId;
 
                         Long odcCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE deleted_at IS NULL AND node_type = 'ODC'" + filterAndStr, Long.class, args);
                         Long odpCountObj = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM network_nodes WHERE deleted_at IS NULL AND node_type = 'ODP'" + filterAndStr, Long.class, args);
@@ -73,18 +102,20 @@ public class NetworkAnalyticsController {
                                         args);
                         double lengthKm = totalLengthMeters != null ? totalLengthMeters / 1000.0 : 0.0;
 
-                        // 1. Capacity Monitoring (Top 3 ODCs by usage percentage, strictly tenant-scoped)
+                        // 1. Capacity Monitoring (Top 3 ODCs by usage percentage, strictly org+project scoped)
                         List<NetworkStatsDto.CapacityItem> capacities = odcRepository.findAll().stream()
                                         .filter(o -> {
-                                                if (hasProject) {
-                                                        return o.getProject() != null && java.util.Objects.equals(tenantId, o.getProject().getId().toString());
-                                                }
-                                                if (hasOrg) {
-                                                        return java.util.Objects.equals(orgId, o.getOrganizationIdValue())
+                                                boolean orgMatch = !hasOrg
+                                                                || java.util.Objects.equals(orgId, o.getOrganizationIdValue())
                                                                 || (o.getProject() != null && o.getProject().getOrganization() != null
                                                                     && java.util.Objects.equals(orgId, o.getProject().getOrganization().getId()));
+                                                if (!orgMatch) {
+                                                        return false;
                                                 }
-                                                return isPlatformAdmin;
+                                                if (hasProject) {
+                                                        return o.getProject() != null && java.util.Objects.equals(scopedProjectId, o.getProject().getId());
+                                                }
+                                                return hasOrg || isPlatformAdmin;
                                         })
                                         .map(o -> {
                                                 int cap = o.getCapacity() != null ? o.getCapacity() : 0;

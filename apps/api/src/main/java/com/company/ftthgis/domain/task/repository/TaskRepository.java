@@ -94,6 +94,37 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
     @Query("SELECT t FROM Task t WHERE t.locationGeom IS NOT NULL")
     List<Task> findAllWithLocation();
 
+    /** Fetch project-scoped tasks having non-null geometry (V121). */
+    @Query("SELECT t FROM Task t WHERE t.locationGeom IS NOT NULL AND t.projectId = :projectId")
+    List<Task> findAllWithLocationByProjectId(@Param("projectId") UUID projectId);
+
+    /** Project-scoped counts for Trouble Ticket Management KPI cards (V121). */
+    @Query("SELECT COUNT(t) FROM Task t WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' AND t.projectId = :projectId")
+    long countProjectTickets(@Param("orgId") UUID orgId, @Param("projectId") UUID projectId);
+
+    @Query("SELECT COUNT(t) FROM Task t WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' AND t.projectId = :projectId AND t.status IN :statuses")
+    long countProjectTicketsByStatusIn(
+            @Param("orgId") UUID orgId,
+            @Param("projectId") UUID projectId,
+            @Param("statuses") List<TaskStatus> statuses
+    );
+
+    /** Soft-archive resolved/closed tickets older than cutoff for a specific project (V121). */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE Task t SET t.deletedAt = :now, t.deletedBy = :actor " +
+           "WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' " +
+           "AND (:projectId IS NULL OR t.projectId = :projectId) " +
+           "AND t.status IN ('RESOLVED', 'CLOSED') " +
+           "AND COALESCE(t.resolvedAt, t.updatedAt, t.createdAt) < :cutoff " +
+           "AND t.deletedAt IS NULL")
+    int archiveResolvedTicketsBefore(
+            @Param("orgId") UUID orgId,
+            @Param("projectId") UUID projectId,
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("now") LocalDateTime now,
+            @Param("actor") String actor
+    );
+
     // ── Scope-based queries (Phase 5: Portal Isolation) ──────────────────────
 
     /** Filter tasks by a single scope value — paginated. Hibernate Filter scopes by org if active. */
