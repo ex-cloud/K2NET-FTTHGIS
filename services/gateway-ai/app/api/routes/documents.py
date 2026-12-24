@@ -11,7 +11,7 @@ Endpoints:
 """
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, BackgroundTasks, Query
 from sqlalchemy import text
-from app.api.dependencies import verify_gateway_and_tenant, require_platform_admin, TenantContext
+from app.api.dependencies import verify_gateway_and_tenant, require_platform_admin, require_tenant_permission, TenantContext
 from app.core.security import resolve_safe_path, sanitize_filename_component
 from app.models.schemas import (
     DocumentUploadResponse,
@@ -181,6 +181,14 @@ async def list_documents(
     """Mengambil daftar seluruh dokumen pengetahuan di knowledge base tenant."""
     conditions = ["tenant_id = :tenant_id"]
     params: dict = {"tenant_id": str(ctx.tenant_id), "limit": limit, "offset": offset}
+
+    if not ctx.is_platform_admin:
+        conditions.append("scope = 'TENANT_INTERNAL'")
+        conditions.append("(required_permission IS NULL OR required_permission = ANY(:user_permissions))")
+        conditions.append("(project_id IS NULL OR :all_projects_allowed = TRUE OR CAST(project_id AS text) = ANY(:allowed_project_ids))")
+        params["user_permissions"] = list(ctx.permissions)
+        params["all_projects_allowed"] = bool(ctx.all_projects_allowed)
+        params["allowed_project_ids"] = list(ctx.allowed_project_ids)
 
     if category and category.upper() != "ALL":
         conditions.append("category = :category")
@@ -743,7 +751,8 @@ async def upload_document(
     initial_status = "PENDING" if auto_approve else "PENDING_REVIEW"
     doc_id = uuid.uuid4()
     requested_scope = scope.upper() if scope.upper() in ("PLATFORM_INTERNAL", "TENANT_INTERNAL", "GLOBAL") else "GLOBAL"
-    if not ctx.is_platform_admin and requested_scope == "PLATFORM_INTERNAL":
+    if not ctx.is_platform_admin:
+        require_tenant_permission(ctx, "ai.knowledge.manage")
         scope_val = "TENANT_INTERNAL"
     else:
         scope_val = requested_scope
@@ -812,16 +821,21 @@ async def create_manual_document(
     Otomatis menyimpan berkas .md fisik di /opt/project5/docs/{kategori}/{slug}.md
     sehingga sinkron dua arah dengan Obsidian dan Server.
     """
+    if not ctx.is_platform_admin:
+        require_tenant_permission(ctx, "ai.knowledge.manage")
     raw_bytes = payload.content.encode("utf-8")
     doc_id = uuid.uuid4()
-    scope_val = payload.scope if payload.scope in ("PLATFORM_INTERNAL", "TENANT_INTERNAL", "GLOBAL") else "GLOBAL"
-
-    # Two-way persistence: Simpan berkas fisik ke /opt/project5/docs/
-    rel_filename = _save_markdown_to_disk(
-        title=payload.title,
-        category=payload.category,
-        content=payload.content,
-    )
+    if ctx.is_platform_admin:
+        scope_val = payload.scope if payload.scope in ("PLATFORM_INTERNAL", "TENANT_INTERNAL", "GLOBAL") else "GLOBAL"
+        # Two-way persistence to host disk ONLY for platform admin (ADR-0045)
+        rel_filename = _save_markdown_to_disk(
+            title=payload.title,
+            category=payload.category,
+            content=payload.content,
+        )
+    else:
+        scope_val = "TENANT_INTERNAL"
+        rel_filename = sanitize_filename_component(f"{payload.title}.md")
 
     initial_status = "PENDING" if payload.auto_approve else ("DRAFT" if payload.is_draft else "PENDING_REVIEW")
 
@@ -885,7 +899,8 @@ async def get_document_detail(
     """Mengambil informasi detail dokumen beserta isi teks markdown asli (raw_content)."""
     sql = text("""
         SELECT id, tenant_id, title, category, scope, file_name, file_size_bytes, mime_type,
-               status, chunk_count, raw_content, error_message, created_by, created_at, updated_at
+               status, chunk_count, raw_content, error_message, created_by, created_at, updated_at,
+               required_permission, project_id
         FROM ai_documents
         WHERE id = :doc_id AND tenant_id = :tenant_id
     """)
@@ -895,6 +910,15 @@ async def get_document_detail(
 
     if not row:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
+
+    if not ctx.is_platform_admin:
+        if row.get("scope") == "PLATFORM_INTERNAL":
+            raise HTTPException(status_code=403, detail="Forbidden: Akses dokumen platform ditolak.")
+        req_perm = row.get("required_permission")
+        if req_perm and not ctx.has_permission(req_perm):
+            raise HTTPException(status_code=403, detail=f"Forbidden: Izin '{req_perm}' diperlukan.")
+        if row.get("project_id") and not ctx.can_access_project(str(row.get("project_id"))):
+            raise HTTPException(status_code=403, detail="Forbidden: Akses lintas-proyek ditolak.")
 
     doc_data = dict(row)
 
@@ -974,18 +998,24 @@ async def update_document(
     if not existing:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
 
+    if not ctx.is_platform_admin:
+        require_tenant_permission(ctx, "ai.knowledge.manage")
     new_title = payload.title if payload.title is not None else existing["title"]
     new_category = payload.category.upper() if payload.category is not None else existing["category"]
-    new_scope = payload.scope if payload.scope is not None else existing.get("scope", "GLOBAL")
+    new_scope = (
+        (payload.scope if payload.scope is not None else existing.get("scope", "GLOBAL"))
+        if ctx.is_platform_admin
+        else "TENANT_INTERNAL"
+    )
     new_content = payload.content if payload.content is not None else existing.get("raw_content")
     new_status = payload.status if payload.status is not None else existing["status"]
 
     content_changed = payload.content is not None and payload.content != existing.get("raw_content")
     new_file_size = len(new_content.encode("utf-8")) if new_content else existing["file_size_bytes"]
 
-    # Two-way persistence: Update berkas fisik di disk jika content ada
+    # Two-way persistence to host disk ONLY for platform admin (ADR-0045)
     rel_filename = existing.get("file_name") or "manual-entry.md"
-    if new_content:
+    if new_content and ctx.is_platform_admin:
         rel_filename = _save_markdown_to_disk(
             title=new_title,
             category=new_category,
@@ -1074,17 +1104,24 @@ async def approve_document(
         )
         doc = fetch_res.mappings().fetchone()
 
+    if not ctx.is_platform_admin:
+        require_tenant_permission(ctx, "ai.knowledge.manage")
+    if not doc:
+        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
+
     override_scope = None
     if payload:
         override_scope = payload.scope or payload.override_scope
     if not override_scope:
         override_scope = doc.get("scope", "GLOBAL")
+    if not ctx.is_platform_admin:
+        override_scope = "TENANT_INTERNAL"
 
     raw_content = doc.get("raw_content") or ""
 
-    # Two-way persistence: Pastikan berkas fisik tersimpan di disk saat disetujui (approve)
+    # Two-way persistence to host disk ONLY for platform admin (ADR-0045)
     rel_filename = doc.get("file_name") or "manual-entry.md"
-    if raw_content:
+    if raw_content and ctx.is_platform_admin:
         rel_filename = _save_markdown_to_disk(
             title=doc["title"],
             category=doc["category"],
@@ -1291,6 +1328,12 @@ async def simulate_search(
         category=payload.get("category", "ALL"),
         limit=limit,
         min_similarity=min_sim,
+        is_platform_admin=ctx.is_platform_admin,
+        include_global_base=not ctx.is_platform_admin,
+        user_permissions=ctx.permissions,
+        all_projects_allowed=ctx.all_projects_allowed,
+        allowed_project_ids=ctx.allowed_project_ids,
+        active_project_id=payload.get("project_id"),
     )
 
     return {

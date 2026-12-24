@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     from app.core.config import settings
     from app.db.session import init_db, close_db
+    from app.services.index_event_listener import index_worker_supervisor
 
     logger.info(f"🚀 K2NET AI Gateway starting on port {settings.PORT}")
     logger.info(f"🤖 LLM Provider: {settings.DEFAULT_LLM_PROVIDER}")
@@ -34,9 +35,13 @@ async def lifespan(app: FastAPI):
     )
     logger.info("✅ Database pool initialized")
 
+    # Start durable Redis Queue Auto-RAG worker & 6h reconciler
+    index_worker_supervisor.start()
+
     yield  # App is running
 
-    # Shutdown: dispose DB pool
+    # Shutdown: stop background worker & dispose DB pool
+    await index_worker_supervisor.stop()
     await close_db()
     logger.info("🛑 K2NET AI Gateway shutdown complete")
 
@@ -90,6 +95,7 @@ from app.api.routes.config import router as config_router
 from app.api.routes.prompts import router as prompts_router
 from app.api.routes.authorization import router as authorization_router
 from app.api.routes.ftth_designer import router as ftth_designer_router
+from app.api.routes.tenant_knowledge import router as tenant_knowledge_router
 
 app.include_router(health_router)
 app.include_router(chat_router)
@@ -101,6 +107,7 @@ app.include_router(config_router)
 app.include_router(prompts_router)
 app.include_router(authorization_router)
 app.include_router(ftth_designer_router)
+app.include_router(tenant_knowledge_router)
 
 
 # ── Entry Point ───────────────────────────────────────────────────────────────

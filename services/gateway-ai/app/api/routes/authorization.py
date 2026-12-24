@@ -345,14 +345,15 @@ TENANT_PRESETS: list[RolePresetItem] = [
 
 @router.get("/authorization", response_model=AgentAuthorizationResponse)
 async def get_agent_authorization(
-    x_user_scope: Optional[str] = Header("PLATFORM_INTERNAL", alias="X-User-Scope"),
     tenant_ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
     Memeriksa status otorisasi K2 Agent untuk user dan tenant aktif.
+    Scope ditentukan 100% dari identitas terverifikasi Kong (server-authoritative — ADR-0045).
     """
     tenant_uuid = tenant_ctx.tenant_id
     user_uuid = tenant_ctx.actor_id or uuid.UUID(DEFAULT_USER_ID)
+    effective_scope = "PLATFORM_INTERNAL" if tenant_ctx.is_platform_admin else "TENANT"
 
     try:
         async with get_db_session() as session:
@@ -365,8 +366,8 @@ async def get_agent_authorization(
             res = await session.execute(text(sql), {"user_id": user_uuid, "tenant_id": tenant_uuid})
             row = res.fetchone()
 
-            if (not row or not row[9]) and x_user_scope == "PLATFORM_INTERNAL":
-                # Check platform-internal root default fallback only for PLATFORM_INTERNAL scope
+            if (not row or not row[9]) and tenant_ctx.is_platform_admin:
+                # Check platform-internal root default fallback ONLY for verified platform admin
                 sql_root = """
                     SELECT id, user_id, tenant_id, user_scope, user_role, agent_name, 
                            access_tier, role_preset, granted_permissions, is_active, created_at
@@ -380,7 +381,7 @@ async def get_agent_authorization(
                     return AgentAuthorizationResponse(
                         is_authorized=True,
                         agent_name=root_row[5],
-                        user_scope=root_row[3],
+                        user_scope=effective_scope,
                         user_role=root_row[4],
                         access_tier=root_row[6],
                         role_preset=root_row[7],
@@ -391,14 +392,21 @@ async def get_agent_authorization(
 
                 return AgentAuthorizationResponse(
                     is_authorized=False,
-                    user_scope=x_user_scope or "PLATFORM_INTERNAL",
+                    user_scope=effective_scope,
+                    granted_permissions=[],
+                )
+
+            if not row or not row[9]:
+                return AgentAuthorizationResponse(
+                    is_authorized=False,
+                    user_scope=effective_scope,
                     granted_permissions=[],
                 )
 
             return AgentAuthorizationResponse(
                 is_authorized=True,
                 agent_name=row[5],
-                user_scope=row[3],
+                user_scope=effective_scope,
                 user_role=row[4],
                 access_tier=row[6],
                 role_preset=row[7],
@@ -410,7 +418,7 @@ async def get_agent_authorization(
         logger.error(f"Error fetching agent authorization: {e}")
         return AgentAuthorizationResponse(
             is_authorized=False,
-            user_scope=x_user_scope or "PLATFORM_INTERNAL",
+            user_scope=effective_scope,
             granted_permissions=[],
         )
 
@@ -418,32 +426,31 @@ async def get_agent_authorization(
 @router.post("/authorization", response_model=AgentAuthorizationResponse)
 async def save_agent_authorization(
     req: AgentAuthorizationRequest,
-    x_user_role: Optional[str] = Header("SUPER_ADMIN", alias="X-User-Role"),
     tenant_ctx: TenantContext = Depends(verify_gateway_and_tenant),
 ):
     """
-    Menyimpan atau memperbarui otorisasi K2 Agent (Full, Read-Only, Role Preset, atau Custom).
+    Menyimpan atau memperbarui otorisasi K2 Agent.
+    Server-authoritative: non-platform tenant tidak pernah dapat mengeskalasi scope ke PLATFORM_INTERNAL.
     """
     tenant_uuid = tenant_ctx.tenant_id
     user_uuid = tenant_ctx.actor_id or uuid.UUID(DEFAULT_USER_ID)
+    effective_scope = "PLATFORM_INTERNAL" if tenant_ctx.is_platform_admin else "TENANT"
+    effective_role = (tenant_ctx.actor_role or ("SUPER_ADMIN" if tenant_ctx.is_platform_admin else "TENANT_MEMBER")).upper()
 
-    # Determine granted permissions based on tier/preset if not custom
-    granted_perms = req.granted_permissions
+    allowed_domain_list = INTERNAL_DOMAINS if effective_scope == "PLATFORM_INTERNAL" else TENANT_DOMAINS
+    allowed_perm_ids = {p.id for d in allowed_domain_list for p in d.permissions}
+
+    # Determine granted permissions strictly within allowed_domain_list
+    granted_perms = [p for p in req.granted_permissions if p in allowed_perm_ids]
     if req.access_tier == "FULL":
-        if req.user_scope == "PLATFORM_INTERNAL":
-            granted_perms = [p.id for d in INTERNAL_DOMAINS for p in d.permissions]
-        else:
-            granted_perms = [p.id for d in TENANT_DOMAINS for p in d.permissions]
+        granted_perms = [p.id for d in allowed_domain_list for p in d.permissions]
     elif req.access_tier == "READ_ONLY":
-        if req.user_scope == "PLATFORM_INTERNAL":
-            granted_perms = [p.id for d in INTERNAL_DOMAINS for p in d.permissions if p.scope == "Read"]
-        else:
-            granted_perms = [p.id for d in TENANT_DOMAINS for p in d.permissions if p.scope == "Read"]
+        granted_perms = [p.id for d in allowed_domain_list for p in d.permissions if p.scope == "Read"]
     elif req.access_tier == "ROLE_PRESET" and req.role_preset:
-        presets_list = INTERNAL_PRESETS if req.user_scope == "PLATFORM_INTERNAL" else TENANT_PRESETS
+        presets_list = INTERNAL_PRESETS if effective_scope == "PLATFORM_INTERNAL" else TENANT_PRESETS
         matching = next((pr for pr in presets_list if pr.id == req.role_preset), None)
         if matching:
-            granted_perms = matching.default_permissions
+            granted_perms = [p for p in matching.default_permissions if p in allowed_perm_ids]
 
     try:
         async with get_db_session() as session:
@@ -470,8 +477,8 @@ async def save_agent_authorization(
             params = {
                 "user_id": user_uuid,
                 "tenant_id": tenant_uuid,
-                "user_scope": req.user_scope,
-                "user_role": x_user_role or "SUPER_ADMIN",
+                "user_scope": effective_scope,
+                "user_role": effective_role,
                 "agent_name": req.agent_name,
                 "access_tier": req.access_tier,
                 "role_preset": req.role_preset,
@@ -528,12 +535,14 @@ async def get_permissions_catalog(
 ):
     """
     Mengembalikan katalog izin modular terisolasi sesuai scope pengguna.
+    Non-platform tenant SELALU terkunci ke katalog TENANT (Scope Air-Gap).
     """
-    domains = INTERNAL_DOMAINS if scope == "PLATFORM_INTERNAL" else TENANT_DOMAINS
+    effective_scope = scope if tenant_ctx.is_platform_admin else "TENANT"
+    domains = INTERNAL_DOMAINS if effective_scope == "PLATFORM_INTERNAL" else TENANT_DOMAINS
     total_count = sum(len(d.permissions) for d in domains)
 
     return PermissionCatalogResponse(
-        scope=scope,
+        scope=effective_scope,
         total_permissions=total_count,
         domains=domains,
     )
@@ -546,6 +555,8 @@ async def get_role_presets(
 ):
     """
     Mengembalikan daftar preset peran (Role Presets) sesuai scope pengguna.
+    Non-platform tenant SELALU terkunci ke preset TENANT (Scope Air-Gap).
     """
-    presets = INTERNAL_PRESETS if scope == "PLATFORM_INTERNAL" else TENANT_PRESETS
-    return RolePresetsResponse(scope=scope, presets=presets)
+    effective_scope = scope if tenant_ctx.is_platform_admin else "TENANT"
+    presets = INTERNAL_PRESETS if effective_scope == "PLATFORM_INTERNAL" else TENANT_PRESETS
+    return RolePresetsResponse(scope=effective_scope, presets=presets)

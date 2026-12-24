@@ -75,22 +75,13 @@ export function TenantMobileAiTab({ onClose }: TenantMobileAiTabProps) {
                 <AiQuickActions ideas={formattedIdeas} onSelect={handleSelectIdea} columns={1} />
               </div>
             ) : (
-              messages.map((msg) => {
-                const uiMsg = {
-                  id: msg.id,
-                  role: (msg.sender === "user" ? "user" : "assistant") as "user" | "assistant",
-                  content: msg.text,
-                  createdAt: new Date(),
-                };
-
-                return (
-                  <AiMessageBubble
-                    key={msg.id}
-                    message={uiMsg}
-                    onCopy={() => handleCopy(msg.id, msg.text)}
-                  />
-                );
-              })
+              messages.map((msg) => (
+                <AiMessageBubble
+                  key={msg.id}
+                  message={msg}
+                  onCopy={() => handleCopy(msg.id, msg.content || msg.text || "")}
+                />
+              ))
             )}
 
             <div ref={bottomRef} />

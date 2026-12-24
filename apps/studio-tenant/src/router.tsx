@@ -22,6 +22,7 @@ import {
   UsagePageWrapper,
   FileManagerPageWrapper,
   CompliancePageWrapper,
+  AiKnowledgePageWrapper,
   BillingPageWrapper,
   OrgSettingsPageWrapper,
   GisPageWrapper,
@@ -116,6 +117,9 @@ const FileManagerPage = lazyWithRetry(() =>
 );
 const ComplianceDocumentsPage = lazyWithRetry(() =>
   import("./pages/org/ComplianceDocumentsPage").then((m) => ({ default: m.ComplianceDocumentsPage }))
+);
+const AiKnowledgeHubPage = lazyWithRetry(() =>
+  import("./pages/org/AiKnowledgeHubPage").then((m) => ({ default: m.AiKnowledgeHubPage }))
 );
 const LicenseOverviewPage = lazyWithRetry(() =>
   import("./pages/org/billing/LicenseOverviewPage").then((m) => ({ default: m.LicenseOverviewPage }))
@@ -912,6 +916,18 @@ const settingsComplianceRoute = createRoute({
   ),
 });
 
+const settingsAiKnowledgeRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/settings/ai-knowledge",
+  component: () => (
+    <AiKnowledgePageWrapper>
+      <Lazy>
+        <AiKnowledgeHubPage />
+      </Lazy>
+    </AiKnowledgePageWrapper>
+  ),
+});
+
 const settingsBrandingRoute = createRoute({
   getParentRoute: () => orgAuthenticatedRoute,
   path: "/settings/branding",
@@ -1576,6 +1592,7 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   orgAuditLogsRoute,
   settingsGeneralRoute,
   settingsComplianceRoute,
+  settingsAiKnowledgeRoute,
   settingsBrandingRoute,
   settingsSecurityRoute,
   settingsSsoRoute,

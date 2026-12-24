@@ -3,14 +3,26 @@ K2NET FTTH AI Gateway — Chat SSE Streaming Route
 POST /api/v1/ai/chat/stream — Server-Sent Events real-time token streaming
 Fitur: Redis Semantic Cache (< 10ms) + Hybrid Search RAG (pgvector + BM25 RRF) + Agent Thinking Events
 """
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from app.api.dependencies import verify_gateway_and_tenant, TenantContext
+from app.api.dependencies import (
+    verify_gateway_and_tenant,
+    require_tenant_permission,
+    TenantContext,
+)
+from app.core.config import settings
+from app.core.dlp_redactor import redact_sensitive_text
+from app.core.quota_meter import (
+    check_and_consume_daily_quota,
+    default_daily_limit_for_tier,
+)
 from app.models.schemas import ChatStreamRequest, SopGenerateRequest, ChatFeedbackRequest
 from app.services.llm_engine import LLMEngine
+from app.services.live_tools import route_and_execute_live_tools
 from app.services.rag_retriever import RAGRetriever
 from app.services.semantic_cache import semantic_cache
 from app.services.audit_client import audit_client
+from app.services.tenant_indexer import get_or_create_tenant_knowledge_config
 from sqlalchemy import text
 import asyncio
 import json
@@ -38,6 +50,70 @@ async def stream_chat_response(
     """
     start_time = time.time()
 
+    # Enforce PBAC for tenant callers
+    if not ctx.is_platform_admin:
+        require_tenant_permission(ctx, "ai.copilot.use")
+
+    # Resolve active project from explicit project_id OR @project mention
+    active_project_id = payload.project_id
+    if not active_project_id and payload.mentioned_resources:
+        for mr in payload.mentioned_resources:
+            if mr.type == "project" and mr.id:
+                active_project_id = mr.id
+                break
+            if mr.project_id:
+                active_project_id = mr.project_id
+                break
+
+    if active_project_id and not ctx.can_access_project(active_project_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: Anda tidak memiliki akses ke proyek ini (Strict Project Isolation).",
+        )
+
+    # Load tenant knowledge config & check Daily AI Query Quota (ADR-0045)
+    tenant_cfg: dict = {}
+    if not ctx.is_platform_admin:
+        try:
+            tenant_cfg = await get_or_create_tenant_knowledge_config(ctx.tenant_id)
+        except Exception as cfg_err:
+            logger.debug("Fallback default tenant AI config: %s", cfg_err)
+
+    daily_limit = int(tenant_cfg.get("daily_query_limit") or default_daily_limit_for_tier(ctx.plan_tier))
+    quota_allowed, quota_info = await check_and_consume_daily_quota(
+        ctx.tenant_id,
+        daily_limit,
+        is_platform_admin=ctx.is_platform_admin,
+    )
+    if not quota_allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"Kuota pertanyaan AI harian tenant telah tercapai "
+                f"({quota_info['used_today']}/{quota_info['daily_limit']} hari ini). "
+                "Kuota akan direset otomatis pukul 00:00 UTC atau tingkatkan paket di Marketplace."
+            ),
+        )
+
+    # Extract slash command from message prefix if not sent explicitly
+    effective_slash = (payload.slash_command or "").strip().lower().lstrip("/") or None
+    raw_user_message = payload.message.strip()
+    if not effective_slash and raw_user_message.startswith("/"):
+        first_tok = raw_user_message.split(None, 1)[0].lstrip("/").lower()
+        if first_tok in ("outage", "odp-full", "odp", "tickets", "ticket", "billing", "sop", "briefing"):
+            effective_slash = first_tok
+
+    # DLP / PII & Secret Redaction on outbound prompt & ephemeral attachments
+    enable_dlp = bool(tenant_cfg.get("enable_dlp_redaction", True))
+    sanitized_message, msg_redactions = redact_sensitive_text(raw_user_message) if enable_dlp else (raw_user_message, 0)
+    total_dlp_redactions = msg_redactions
+
+    attachment_blocks: list[str] = []
+    for att in payload.ephemeral_attachments:
+        att_text, att_red = redact_sensitive_text(att.extracted_text) if enable_dlp else (att.extracted_text, 0)
+        total_dlp_redactions += att_red
+        attachment_blocks.append(f"[EPHEMERAL ATTACHMENT: {att.file_name}]\n{att_text[:8000]}")
+
     # Log audit event (fire-and-forget)
     audit_client.log(
         tenant_id=ctx.tenant_id,
@@ -46,7 +122,14 @@ async def stream_chat_response(
         resource_type="AI_ASSISTANT",
         resource_id=str(payload.session_id) if payload.session_id else None,
         log_group="OPERATIONS",
-        metadata={"scope": payload.scope, "model": payload.model or "default"},
+        metadata={
+            "scope": payload.scope,
+            "project_id": active_project_id,
+            "slash_command": effective_slash,
+            "attachments_count": len(attachment_blocks),
+            "dlp_redactions": total_dlp_redactions,
+            "model": payload.model or "default",
+        },
     )
 
     # Tentukan model override jika ada
@@ -69,27 +152,62 @@ async def stream_chat_response(
         query_embedding = None
 
         try:
-            # ── 1. Status: Generating embedding untuk cache check ──────────────
-            yield f"data: {json.dumps({'type': 'status', 'stage': 'searching', 'message': 'Memindai basis pengetahuan & Redis cache...'})}\n\n"
+            # ── 0. Emit Live Agent Trace: Scope & DLP Verification ─────────────
+            scope_detail = (
+                "Platform Admin Scope"
+                if ctx.is_platform_admin
+                else f"Tenant '{ctx.tenant_slug or str(ctx.tenant_id)[:8]}' · Role {ctx.actor_role or 'member'}"
+                + (f" · Project {active_project_id[:8]}" if active_project_id else "")
+                + (" · Strict Project Isolation" if ctx.strict_project_isolation else "")
+            )
+            yield f"data: {json.dumps({'type': 'trace', 'step': 'scope', 'status': 'done', 'label': 'Verified PBAC & Tenant Isolation', 'detail': scope_detail})}\n\n"
+            yield f"data: {json.dumps({'type': 'trace', 'step': 'dlp', 'status': 'done', 'label': 'DLP Secret & PII Guardrail', 'detail': f'{total_dlp_redactions} sensitive token(s) redacted' if total_dlp_redactions else 'Clean — 0 secrets exposed'})}\n\n"
+            yield f"data: {json.dumps({'type': 'quota', 'quota': quota_info})}\n\n"
 
-            # ── 2. Generate embedding untuk query (digunakan ulang untuk cache + search) ──
+            # ── 1. Lapisan 3: Whitelisted Live Read-Only Tools (non-platform or tenant scope) ──
+            live_tool_results: list[dict] = []
+            safe_actions: list[dict] = []
+            follow_ups: list[str] = []
+            enable_live_tools = ctx.is_platform_admin or bool(tenant_cfg.get("enable_live_tools", True))
+
+            if not ctx.is_platform_admin and enable_live_tools:
+                yield f"data: {json.dumps({'type': 'status', 'stage': 'tool_lookup', 'message': 'Memeriksa data operasional real-time (Live Tools)...'})}\n\n"
+                live_tool_results, safe_actions, follow_ups = await route_and_execute_live_tools(
+                    ctx,
+                    sanitized_message,
+                    active_project_id=active_project_id,
+                    slash_command=effective_slash,
+                    mentioned_resources=[m.model_dump() for m in payload.mentioned_resources],
+                )
+                if live_tool_results:
+                    ok_tools = [t["tool"] for t in live_tool_results if t.get("status") == "OK"]
+                    blocked_tools = [t["tool"] for t in live_tool_results if t.get("status") == "FORBIDDEN_BY_PBAC"]
+                    tool_detail = (
+                        f"Executed: {', '.join(ok_tools)}" if ok_tools else ""
+                    ) + (f" | Blocked by PBAC: {', '.join(blocked_tools)}" if blocked_tools else "")
+                    yield f"data: {json.dumps({'type': 'trace', 'step': 'live_tools', 'status': 'done', 'label': 'Executed Read-Only Live DB Tools', 'detail': tool_detail.strip(' |')})}\n\n"
+
+            # ── 2. Status: Generating embedding untuk cache check & RAG ────────
+            yield f"data: {json.dumps({'type': 'status', 'stage': 'searching', 'message': 'Memindai 3-Layer Knowledge Base & Redis cache...'})}\n\n"
+
             engine = LLMEngine(provider=provider, model=model_override)
             try:
-                query_embedding = await engine.generate_embedding(payload.message)
+                query_embedding = await engine.generate_embedding(sanitized_message)
             except Exception as emb_err:
-                logger.warning(f"Embedding generation failed (cache check skip): {emb_err}")
+                logger.warning(f"Embedding generation failed (BM25-First fallback active): {emb_err}")
 
-            # ── 3. Cek Redis Semantic Cache (terkunci per tenant_id + server-verified scope) ──
+            # ── 3. Cek Redis Semantic Cache (dikunci per tenant + pbac_fingerprint + project_id) ──
+            # Bypass cache jika ada Live Tools, ephemeral attachments, atau slash command real-time!
+            bypass_cache = bool(live_tool_results) or bool(attachment_blocks) or bool(effective_slash and effective_slash != "sop")
             effective_user_scope = "PLATFORM_INTERNAL" if ctx.is_platform_admin else "TENANT"
-            effective_access_tier = (
-                payload.access_tier if ctx.is_platform_admin else "READ_ONLY"
+            effective_access_tier = payload.access_tier if ctx.is_platform_admin else "PBAC_ENFORCED"
+            allowed_doc_scopes = None if ctx.is_platform_admin else ["GLOBAL", "TENANT_INTERNAL"]
+            cache_scope_key = (
+                f"{effective_user_scope}:{ctx.pbac_fingerprint}:"
+                f"{active_project_id or 'all'}:{(payload.scope or 'GENERAL').upper()}"
             )
-            allowed_doc_scopes = (
-                None if ctx.is_platform_admin else ["GLOBAL", "TENANT_INTERNAL"]
-            )
-            cache_scope_key = f"{effective_user_scope}:{effective_access_tier}:{(payload.scope or 'GENERAL').upper()}"
 
-            if query_embedding:
+            if query_embedding and not bypass_cache:
                 cached = await semantic_cache.get_cached_answer(
                     query_embedding=query_embedding,
                     tenant_id=str(ctx.tenant_id),
@@ -102,33 +220,42 @@ async def stream_chat_response(
                     similarity_pct = round(cached["similarity"] * 100, 1)
                     cache_age_s = int(time.time() - cached.get("cached_at", time.time()))
 
-                    # Kirim sources dari cache
+                    yield f"data: {json.dumps({'type': 'trace', 'step': 'cache', 'status': 'done', 'label': 'PBAC-Scoped Semantic Cache HIT', 'detail': f'Similarity {similarity_pct}% · Age {cache_age_s}s'})}\n\n"
                     if cached_sources:
                         yield f"data: {json.dumps({'type': 'sources', 'sources': cached_sources, 'stage': 'cache_hit', 'message': f'Cache HIT ⚡ (similarity={similarity_pct}%)'})}\n\n"
-
                     yield f"data: {json.dumps({'type': 'status', 'stage': 'cached', 'message': f'Jawaban ditemukan di Redis Cache ⚡ (kesamaan={similarity_pct}%, usia={cache_age_s}s)'})}\n\n"
 
-                    # Stream konten cache kata-per-kata untuk efek streaming alami
                     words = cached_content.split(" ")
                     for i, word in enumerate(words):
                         token = word + (" " if i < len(words) - 1 else "")
                         yield f"data: {json.dumps({'type': 'token', 'content': token, 'cached': True})}\n\n"
                         accumulated_content += token
-                        if i % 8 == 0:  # Simulasi stream delay alami
+                        if i % 8 == 0:
                             await asyncio.sleep(0.003)
 
                     latency_ms = int((time.time() - start_time) * 1000)
                     yield f"data: {json.dumps({'type': 'usage', 'tokens': cached.get('tokens', 0), 'latency_ms': latency_ms, 'cache_hit': True})}\n\n"
                     yield f"data: {json.dumps({'type': 'done'})}\n\n"
-                    return  # Selesai, tanpa memanggil LLM cloud
+                    return
 
-            # ── 4. Hybrid RAG Retrieval (Cache MISS – panggil pgvector + BM25 FTS) ─
-            retriever = RAGRetriever(tenant_id=ctx.tenant_id, provider=provider)
+            # ── 4. Hybrid RAG Retrieval (Lapisan 1 GLOBAL + Lapisan 2 TENANT PBAC/Project) ─
+            retriever = RAGRetriever(
+                tenant_id=ctx.tenant_id,
+                provider=provider,
+                is_platform_admin=ctx.is_platform_admin,
+                user_permissions=ctx.permissions,
+                all_projects_allowed=ctx.all_projects_allowed,
+                allowed_project_ids=ctx.allowed_project_ids,
+                active_project_id=active_project_id,
+                include_global_base=not ctx.is_platform_admin,
+            )
+
+            mention_boost = " ".join(m.label for m in payload.mentioned_resources)
+            rag_query = f"{sanitized_message} {mention_boost}".strip()
 
             if query_embedding:
-                # Gunakan embedding yang sudah di-generate (hemat 1 API call)
                 contexts, sources, query_embedding = await retriever.retrieve_context_with_embedding(
-                    query=payload.message,
+                    query=rag_query,
                     query_embedding=query_embedding,
                     limit=settings.RAG_RETRIEVAL_LIMIT,
                     scope=payload.scope,
@@ -137,7 +264,7 @@ async def stream_chat_response(
                 )
             else:
                 contexts, sources = await retriever.retrieve_context(
-                    query=payload.message,
+                    query=rag_query,
                     limit=settings.RAG_RETRIEVAL_LIMIT,
                     scope=payload.scope,
                     allowed_scopes=allowed_doc_scopes,
@@ -145,16 +272,43 @@ async def stream_chat_response(
                     skip_embedding=True,
                 )
 
-            # ── 5. Kirim sources dan status ────────────────────────────────────
-            if sources:
-                # Deteksi metode pencarian untuk UI info
-                methods = {s.get("search_method", "vector") for s in sources}
-                method_label = "Hybrid RRF 🔀" if "hybrid" in methods else ("BM25 🔑" if "keyword" in methods else "pgvector 🧠")
-                yield f"data: {json.dumps({'type': 'sources', 'sources': sources, 'stage': 'retrieved', 'message': f'Ditemukan {len(sources)} dokumen relevan [{method_label}]'})}\n\n"
-            else:
-                yield f"data: {json.dumps({'type': 'sources', 'sources': [], 'stage': 'general', 'message': 'Menggunakan penalaran internal model'})}\n\n"
+            # Merge Live Tool contexts & citations + Ephemeral Attachments
+            for lt in live_tool_results:
+                if lt.get("status") == "OK":
+                    contexts.insert(0, f"[LIVE DATABASE TELEMETRY — {lt['title']}]\n{lt['summary_text']}")
+                    sources.insert(0, {
+                        "document_id": f"live-tool:{lt['tool']}",
+                        "title": lt["title"],
+                        "category": "LIVE_TELEMETRY",
+                        "scope": "TENANT_INTERNAL",
+                        "source_type": "LIVE_TOOL",
+                        "deep_link_url": lt.get("deep_link_url"),
+                        "chunk_index": 0,
+                        "similarity_score": 1.0,
+                        "content_preview": lt["summary_text"][:140],
+                        "search_method": "live_tool",
+                    })
+                elif lt.get("status") == "FORBIDDEN_BY_PBAC":
+                    contexts.insert(
+                        0,
+                        f"[PBAC ACCESS NOTICE] Pengguna ini tidak memiliki izin '{lt.get('required_permission')}' "
+                        f"untuk mengakses data {lt['tool']}. Tolak permintaan data sensitif tersebut dengan sopan tanpa mengarang angka.",
+                    )
 
-            # ── 5.5. Injeksi Guardrail Keamanan & Isolasi Scope (Server-Authoritative — BUG-SEC-F5-03) ──
+            if attachment_blocks:
+                contexts = attachment_blocks + contexts
+
+            # ── 5. Kirim trace, sources, actions & follow-ups ──────────────────
+            if sources:
+                methods = {s.get("search_method", "vector") for s in sources}
+                method_label = "Live + Hybrid RRF" if "live_tool" in methods else ("Hybrid RRF" if "hybrid" in methods else ("BM25" if "keyword" in methods else "pgvector"))
+                yield f"data: {json.dumps({'type': 'trace', 'step': 'rag', 'status': 'done', 'label': f'Retrieved {len(sources)} Grounded Source(s)', 'detail': f'Engine: {method_label}'})}\n\n"
+                yield f"data: {json.dumps({'type': 'sources', 'sources': sources, 'stage': 'retrieved', 'message': f'Ditemukan {len(sources)} referensi terverifikasi [{method_label}]'})}\n\n"
+            else:
+                yield f"data: {json.dumps({'type': 'trace', 'step': 'rag', 'status': 'done', 'label': 'Knowledge Grounding', 'detail': 'No local chunks matched; using FTTH domain reasoning'})}\n\n"
+                yield f"data: {json.dumps({'type': 'sources', 'sources': [], 'stage': 'general', 'message': 'Menggunakan penalaran teknis FTTH'})}\n\n"
+
+            # ── 5.5. Injeksi Guardrail Keamanan & Isolasi Scope (Server-Authoritative) ──
             from app.services.llm_engine import KTFTH_SYSTEM_PROMPT
             active_system_prompt = (
                 payload.system_prompt
@@ -163,22 +317,23 @@ async def stream_chat_response(
             )
             if effective_user_scope == "TENANT":
                 active_system_prompt += (
-                    "\n\n[ATURAN ISOLASI TENANT & ANTI-KEBOCORAN DATA]\n"
+                    "\n\n[ATURAN ISOLASI TENANT, PBAC & ANTI-HALUSINASI]\n"
                     "Anda adalah K2 Agent untuk Partner Tenant ISP. Anda DILARANG KERAS mengungkapkan informasi infrastruktur internal server platform K2NET "
-                    "(seperti topologi Docker container, konfigurasi Kong API Gateway, MinIO S3 credentials, port internal 5001-5014, direktori server /opt/project5, atau root credentials) "
-                    "maupun data milik tenant lain. Fokuskan bantuan Anda secara eksklusif pada operasional perangkat OLT lokal, peta ODP, pelanggan, dan penagihan milik tenant ini."
+                    "(seperti topologi Docker container, konfigurasi Kong API Gateway, MinIO S3 credentials, port internal 5001-5016, direktori server /opt/project5, atau root credentials) "
+                    "maupun data milik tenant lain.\n"
+                    "- Jika konteks mengandung [LIVE DATABASE TELEMETRY], gunakan angka eksak tersebut dan JANGAN mengarang angka sendiri.\n"
+                    "- Jika konteks mengandung [PBAC ACCESS NOTICE], jelaskan dengan sopan bahwa role pengguna saat ini belum memiliki izin tersebut."
                 )
-            if effective_access_tier == "READ_ONLY":
-                active_system_prompt += (
-                    "\n\n[BATASAN MODE READ-ONLY]\n"
-                    "Akun Anda saat ini berada dalam mode otorisasi 'Read-Only'. Anda HANYA diizinkan memberikan analisis, membaca dokumen SOP, dan menjelaskan informasi teknis. "
-                    "Jika pengguna meminta Anda untuk mengeksekusi aksi modifikasi (seperti reboot port OLT, membuat tiket, atau mengubah data), tolak dengan sopan dan jelaskan "
-                    "bahwa pengguna dapat mengaktifkan izin eksekusi melalui menu 'Configure permissions'."
-                )
+                if payload.page_context:
+                    active_system_prompt += f"\n- Pengguna sedang berada di halaman aplikasi: {payload.page_context}."
+                if payload.mentioned_resources:
+                    m_str = ", ".join(f"@{m.type}:{m.label}" for m in payload.mentioned_resources)
+                    active_system_prompt += f"\n- Pengguna secara spesifik menandai resource berikut: {m_str}."
 
             # ── 6. Stream token dari LLM ───────────────────────────────────────
+            yield f"data: {json.dumps({'type': 'trace', 'step': 'synthesize', 'status': 'running', 'label': 'Synthesizing Answer', 'detail': model_override or settings.GEMINI_CHAT_MODEL})}\n\n"
             async for token in engine.stream_chat(
-                user_message=payload.message,
+                user_message=sanitized_message,
                 history=[msg.model_dump() for msg in payload.history],
                 contexts=contexts,
                 system_prompt=active_system_prompt if active_system_prompt else None,
@@ -187,14 +342,21 @@ async def stream_chat_response(
                 total_tokens += len(token.split())
                 yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
 
+            yield f"data: {json.dumps({'type': 'trace', 'step': 'synthesize', 'status': 'done', 'label': 'Response Synthesized', 'detail': f'{total_tokens} words streamed'})}\n\n"
+
+            if safe_actions:
+                yield f"data: {json.dumps({'type': 'actions', 'actions': safe_actions})}\n\n"
+            if follow_ups:
+                yield f"data: {json.dumps({'type': 'follow_ups', 'suggestions': follow_ups})}\n\n"
+
             # ── 7. Kirim usage metrics ─────────────────────────────────────────
             latency_ms = int((time.time() - start_time) * 1000)
             yield f"data: {json.dumps({'type': 'usage', 'tokens': total_tokens, 'latency_ms': latency_ms, 'cache_hit': False})}\n\n"
 
-            # ── 8. Background: Simpan ke Redis Semantic Cache + DB session log ──
-            if accumulated_content and query_embedding:
+            # ── 8. Background: Simpan ke Redis Semantic Cache (hanya jika tidak bypass) + DB session log ──
+            if accumulated_content and query_embedding and not bypass_cache:
                 asyncio.create_task(semantic_cache.store_answer(
-                    query=payload.message,
+                    query=sanitized_message,
                     query_embedding=query_embedding,
                     response=accumulated_content,
                     sources=sources,
@@ -207,12 +369,12 @@ async def stream_chat_response(
                 session_id=payload.session_id or str(uuid.uuid4()),
                 tenant_id=ctx.tenant_id,
                 actor_id=ctx.actor_id,
-                user_message=payload.message,
+                user_message=sanitized_message,
                 assistant_message=accumulated_content,
                 sources=sources,
                 tokens_used=total_tokens,
                 latency_ms=latency_ms,
-                model_used=payload.model or "gemini-2.5-flash",
+                model_used=payload.model or settings.GEMINI_CHAT_MODEL,
                 scope=payload.scope or "GENERAL",
             ))
 
@@ -276,12 +438,21 @@ async def _save_messages(
 
         import json as _json
         async with get_db_session() as session:
-            # Pastikan parent session ada di ai_chat_sessions untuk memenuhi FK constraint
+            # Pastikan parent session ada dan milik (tenant_id, user_id) yang sah (Anti-IDOR Session Hijack)
+            existing_s = (await session.execute(
+                text("SELECT tenant_id, user_id FROM ai_chat_sessions WHERE id = :sid LIMIT 1"),
+                {"sid": str(target_sid)},
+            )).mappings().fetchone()
+            if existing_s and (str(existing_s["tenant_id"]) != str(tenant_id) or str(existing_s["user_id"]) != str(target_uid)):
+                logger.warning("Blocked cross-tenant/cross-user session write attempt sid=%s", target_sid)
+                return
+
             await session.execute(
                 text("""
                     INSERT INTO ai_chat_sessions (id, tenant_id, user_id, title, created_at, updated_at)
                     VALUES (:sid, :tid, :uid, :title, NOW(), NOW())
                     ON CONFLICT (id) DO UPDATE SET updated_at = NOW()
+                    WHERE ai_chat_sessions.tenant_id = :tid AND ai_chat_sessions.user_id = :uid
                 """),
                 {
                     "sid": str(target_sid),

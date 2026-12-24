@@ -14,6 +14,19 @@ class ChatHistoryMessage(BaseModel):
     content: str = Field(..., max_length=8000)
 
 
+class MentionedResource(BaseModel):
+    id: str = Field(..., max_length=255)
+    type: Literal["project", "odp", "olt", "file", "ticket"]
+    label: str = Field(..., max_length=255)
+    project_id: Optional[str] = None
+
+
+class EphemeralAttachment(BaseModel):
+    file_name: str = Field(..., max_length=255)
+    content_type: str = Field(default="text/plain", max_length=120)
+    extracted_text: str = Field(..., max_length=20000)
+
+
 class ChatStreamRequest(BaseModel):
     session_id: Optional[str] = Field(
         default=None,
@@ -23,6 +36,30 @@ class ChatStreamRequest(BaseModel):
     scope: str = Field(
         default="GENERAL",
         description="Konteks query: GENERAL | GIS_MAP | OLT_DIAGNOSTICS | TASK_COPILOT | BILLING"
+    )
+    project_id: Optional[str] = Field(
+        default=None,
+        description="ID proyek aktif (Layer 2 atau @project mention) untuk isolasi & Live Tools."
+    )
+    page_context: Optional[str] = Field(
+        default=None,
+        max_length=120,
+        description="Konteks halaman aktif (mis. /issues/outages, /issues/tickets, /files)."
+    )
+    slash_command: Optional[str] = Field(
+        default=None,
+        max_length=40,
+        description="Slash command deterministik (outage, odp-full, tickets, billing, sop, briefing)."
+    )
+    mentioned_resources: list[MentionedResource] = Field(
+        default=[],
+        max_length=8,
+        description="Daftar objek yang ditandai dengan @ di input chat."
+    )
+    ephemeral_attachments: list[EphemeralAttachment] = Field(
+        default=[],
+        max_length=3,
+        description="Lampiran sesi sementara (sudah melewati DLP redaction, tidak disimpan ke Vector DB)."
     )
     model: str = Field(
         default="",

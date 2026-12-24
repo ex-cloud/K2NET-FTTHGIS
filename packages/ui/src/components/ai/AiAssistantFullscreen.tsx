@@ -9,7 +9,18 @@ import { AiGreeting } from "./AiGreeting";
 import { AiQuickActions } from "./AiQuickActions";
 import { AiMessageBubble } from "./AiMessageBubble";
 import { AiPromptInput } from "./AiPromptInput";
-import type { ChatMessage, StoredChatSession, QuickIdea } from "./types";
+import type {
+  ActiveContextBadge,
+  AgentSafeAction,
+  AiQuotaInfo,
+  ChatMessage,
+  DocumentSource,
+  EphemeralChatAttachment,
+  MentionResourceItem,
+  QuickIdea,
+  SlashCommandItem,
+  StoredChatSession,
+} from "./types";
 
 export interface AiAssistantFullscreenProps {
   open?: boolean;
@@ -44,6 +55,23 @@ export interface AiAssistantFullscreenProps {
   onCopyMessage?: (id: string, text: string) => void;
   onFeedback?: (id: string, type: "like" | "dislike") => void;
   onSelectIdea?: (idea: QuickIdea) => void;
+  // Agentic UX optional props
+  activeContextBadges?: ActiveContextBadge[];
+  mentions?: MentionResourceItem[];
+  onSelectMention?: (item: MentionResourceItem) => void;
+  onRemoveMention?: (id: string) => void;
+  onSearchMentions?: (query: string) => Promise<MentionResourceItem[]>;
+  slashCommands?: SlashCommandItem[];
+  onSelectSlashCommand?: (cmd: SlashCommandItem) => void;
+  attachments?: EphemeralChatAttachment[];
+  onAttachFile?: (file: File) => void | Promise<void>;
+  onRemoveAttachment?: (id: string) => void;
+  onSaveAttachmentToVault?: (att: EphemeralChatAttachment) => void | Promise<void>;
+  isUploadingAttachment?: boolean;
+  quota?: AiQuotaInfo | null;
+  onNavigateSource?: (source: DocumentSource) => void;
+  onExecuteAction?: (action: AgentSafeAction, message: ChatMessage) => void | Promise<void>;
+  onSelectFollowUp?: (prompt: string) => void;
   className?: string;
 }
 
@@ -80,6 +108,22 @@ export function AiAssistantFullscreen({
   onCopyMessage,
   onFeedback,
   onSelectIdea,
+  activeContextBadges,
+  mentions,
+  onSelectMention,
+  onRemoveMention,
+  onSearchMentions,
+  slashCommands,
+  onSelectSlashCommand,
+  attachments,
+  onAttachFile,
+  onRemoveAttachment,
+  onSaveAttachmentToVault,
+  isUploadingAttachment,
+  quota,
+  onNavigateSource,
+  onExecuteAction,
+  onSelectFollowUp,
   className,
 }: AiAssistantFullscreenProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -262,6 +306,9 @@ export function AiAssistantFullscreen({
                     message={msg}
                     onCopy={onCopyMessage}
                     onFeedback={onFeedback}
+                    onNavigateSource={onNavigateSource}
+                    onExecuteAction={onExecuteAction}
+                    onSelectFollowUp={onSelectFollowUp || handleSendPrompt}
                   />
                 ))
               )}
@@ -292,6 +339,19 @@ export function AiAssistantFullscreen({
               onStop={onStop}
               isStreaming={isStreaming}
               placeholder={inputPlaceholder}
+              activeContextBadges={activeContextBadges}
+              mentions={mentions}
+              onSelectMention={onSelectMention}
+              onRemoveMention={onRemoveMention}
+              onSearchMentions={onSearchMentions}
+              slashCommands={slashCommands}
+              onSelectSlashCommand={onSelectSlashCommand}
+              attachments={attachments}
+              onAttachFile={onAttachFile}
+              onRemoveAttachment={onRemoveAttachment}
+              onSaveAttachmentToVault={onSaveAttachmentToVault}
+              isUploadingAttachment={isUploadingAttachment}
+              quota={quota}
               className="rounded-2xl border border-border/80 shadow-lg bg-card/60 backdrop-blur-xl"
             />
           </div>

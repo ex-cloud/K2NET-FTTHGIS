@@ -113,6 +113,9 @@ public class TenantFileManagerService {
     // Summary & Listing (Hybrid S3-Truth + DB Metadata + Active DB Reference Guard)
     // -------------------------------------------------------------------------
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
+
     @Transactional(readOnly = true)
     public StorageVaultSummaryResponse getSummary() {
         Organization org = requireCurrentOrg();
@@ -305,6 +308,9 @@ public class TenantFileManagerService {
         meta.setSha256Checksum(sha256);
 
         TenantFileMetadata saved = metadataRepository.save(meta);
+        if (aiKnowledgeEventPublisher != null) {
+            aiKnowledgeEventPublisher.publishFileUpsert(org.getId(), saved.getObjectKey(), project != null ? project.getId() : null);
+        }
         AuditContext.setResource(saved.getDisplayName(), saved.getObjectKey());
         if (project != null) {
             AuditContext.setProject(project.getName(), project.getId());
@@ -384,6 +390,9 @@ public class TenantFileManagerService {
         meta.setProject(project);
 
         TenantFileMetadata saved = metadataRepository.save(meta);
+        if (aiKnowledgeEventPublisher != null) {
+            aiKnowledgeEventPublisher.publishFileUpsert(org.getId(), saved.getObjectKey(), project != null ? project.getId() : null);
+        }
         AuditContext.setResource(saved.getDisplayName(), saved.getObjectKey());
 
         Map<String, String> activeRefs = loadActiveDbReferences(org.getId());

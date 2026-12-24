@@ -278,6 +278,9 @@ services:
       - ./services/.env
     environment:
       - PORT=5012
+      - REDIS_ADDR=redis:6379
+      - STORAGE_GATEWAY_URL=http://ftth-storage-gateway:5004
+      - BACKEND_INTERNAL_URL=http://backend:9090
       - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@ftth-postgres:5432/${DB_NAME}
       - GATEWAY_INTERNAL_TOKEN=${GATEWAY_TOKEN}
       - AUDIT_GATEWAY_URL=http://ftth-audit-gateway:5009

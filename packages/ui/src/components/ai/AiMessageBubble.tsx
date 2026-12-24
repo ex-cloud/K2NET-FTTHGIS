@@ -9,15 +9,25 @@ import {
   Loader2,
   ThumbsUp,
   ThumbsDown,
+  ExternalLink,
+  FileText,
+  Database,
+  ShieldCheck,
+  ArrowUpRight,
+  CheckCircle2,
+  Wrench,
 } from "lucide-react";
 import { cn } from "../../utils";
 import { AiMarkdownRenderer } from "./AiMarkdownRenderer";
-import type { ChatMessage } from "./types";
+import type { AgentSafeAction, ChatMessage, DocumentSource } from "./types";
 
 export interface AiMessageBubbleProps {
   message: ChatMessage;
   onCopy?: (id: string, text: string) => void;
   onFeedback?: (id: string, type: "like" | "dislike") => void;
+  onNavigateSource?: (source: DocumentSource) => void;
+  onExecuteAction?: (action: AgentSafeAction, message: ChatMessage) => void | Promise<void>;
+  onSelectFollowUp?: (prompt: string) => void;
   className?: string;
 }
 
@@ -27,8 +37,30 @@ interface ReasoningProps {
   setShowThinking: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
+function sourceTypeLabel(sourceType?: string): string {
+  switch ((sourceType || "").toUpperCase()) {
+    case "LIVE_TOOL":
+      return "LIVE DB";
+    case "FILE_MANAGER":
+      return "VAULT";
+    case "COMPLIANCE_DOC":
+      return "COMPLIANCE";
+    case "TOPOLOGY_SNAPSHOT":
+      return "TOPOLOGY";
+    case "INCIDENT_MEMORY":
+      return "INCIDENT";
+    case "BASE_KNOWLEDGE":
+    case "GLOBAL":
+      return "GLOBAL SOP";
+    default:
+      return "KB";
+  }
+}
+
 function MessageReasoningAccordion({ message, showThinking, setShowThinking }: ReasoningProps) {
+  const hasTrace = Boolean(message.traceSteps && message.traceSteps.length > 0);
   const hasReasoning =
+    hasTrace ||
     message.isThinking ||
     message.thought ||
     message.isStreaming ||
@@ -36,8 +68,10 @@ function MessageReasoningAccordion({ message, showThinking, setShowThinking }: R
 
   if (!hasReasoning) return null;
 
+  const doneCount = message.traceSteps?.filter((t) => t.status === "done").length || 0;
+
   return (
-    <div className="mb-2.5 rounded-md border border-border/80 bg-card text-xs overflow-hidden w-full min-w-0 shadow-xs">
+    <div className="mb-2.5 rounded-md border border-border/80 bg-card text-xs overflow-hidden w-full min-w-0 shadow-2xs">
       <button
         type="button"
         onClick={() => setShowThinking((prev) => !prev)}
@@ -46,25 +80,27 @@ function MessageReasoningAccordion({ message, showThinking, setShowThinking }: R
           showThinking && "border-b border-border/40"
         )}
       >
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2 min-w-0">
           <BrainCircuit
             className={cn(
-              "w-3.5 h-3.5 text-primary",
+              "w-3.5 h-3.5 text-primary shrink-0",
               message.isStreaming && !message.content && "animate-pulse"
             )}
           />
-          <span className="font-semibold text-foreground">
+          <span className="font-semibold text-foreground truncate">
             {message.isStreaming && !message.content
-              ? "Menganalisis & Menalar..."
-              : "Reasoned & Knowledge Grounding"}
+              ? message.thinkingStage || "Analyzing & Grounding..."
+              : hasTrace
+                ? `Agent Execution Trace (${doneCount} steps)`
+                : "Reasoned & Knowledge Grounding"}
           </span>
           {message.isStreaming && !message.content && (
-            <Loader2 className="w-3 h-3 animate-spin text-primary ml-1" />
+            <Loader2 className="w-3 h-3 animate-spin text-primary ml-1 shrink-0" />
           )}
         </span>
         <ChevronDown
           className={cn(
-            "w-3.5 h-3.5 transition-transform duration-200 text-muted-foreground",
+            "w-3.5 h-3.5 transition-transform duration-200 text-muted-foreground shrink-0",
             showThinking ? "rotate-180" : ""
           )}
         />
@@ -72,23 +108,39 @@ function MessageReasoningAccordion({ message, showThinking, setShowThinking }: R
 
       {showThinking && (
         <div className="px-3.5 py-2.5 bg-background/60 space-y-1.5 font-mono text-[11px] animate-in fade-in duration-150">
-          <div className="flex items-center gap-2 text-foreground/85">
-            <Check className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span>Searched FTTH technical knowledge base &amp; standards</span>
-          </div>
-          <div className="flex items-center gap-2 text-foreground/85">
-            <Check className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span>Cross-referenced GPON, OLT telemetries &amp; PostGIS GIS data</span>
-          </div>
-          <div className="flex items-center gap-2 text-foreground/85">
-            <Check className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span>Verified Zero-Trust security policies &amp; access scopes</span>
-          </div>
+          {hasTrace ? (
+            message.traceSteps!.map((step, idx) => (
+              <div key={`${step.step}-${idx}`} className="flex items-start gap-2 text-foreground/85">
+                {step.status === "running" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0 mt-0.5" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <span className="font-medium text-foreground">{step.label}</span>
+                  {step.detail && (
+                    <span className="text-muted-foreground ml-1.5">— {step.detail}</span>
+                  )}
+                </div>
+              </div>
+            ))
+          ) : (
+            <>
+              <div className="flex items-center gap-2 text-foreground/85">
+                <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span>Searched FTTH technical knowledge base &amp; standards</span>
+              </div>
+              <div className="flex items-center gap-2 text-foreground/85">
+                <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span>Verified PBAC &amp; tenant isolation policies</span>
+              </div>
+            </>
+          )}
 
-          {message.isStreaming && !message.content && (
+          {message.isStreaming && !message.content && message.thinkingStage && (
             <div className="flex items-center gap-2 text-muted-foreground italic animate-pulse pt-0.5">
               <Loader2 className="w-3 h-3 animate-spin shrink-0 text-primary" />
-              <span>{message.thinkingStage || "Mengevaluasi parameter teknis..."}</span>
+              <span>{message.thinkingStage}</span>
             </div>
           )}
 
@@ -107,14 +159,22 @@ export function AiMessageBubble({
   message,
   onCopy,
   onFeedback,
+  onNavigateSource,
+  onExecuteAction,
+  onSelectFollowUp,
   className,
 }: AiMessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
   const [feedback, setFeedback] = useState<"like" | "dislike" | null>(null);
+  const [runningActionId, setRunningActionId] = useState<string | null>(null);
+  const [completedActionIds, setCompletedActionIds] = useState<Record<string, boolean>>({});
 
   const textContent = message.text || message.content || "";
   const isUser = message.role === "user" || message.sender === "user";
+
+  const normalizedSources: DocumentSource[] = (message.sources || [])
+    .filter((s): s is DocumentSource => typeof s === "object" && s !== null);
 
   const handleCopy = useCallback(async () => {
     if (onCopy) {
@@ -144,6 +204,17 @@ export function AiMessageBubble({
     [feedback, message.id, onFeedback]
   );
 
+  const handleActionClick = async (action: AgentSafeAction) => {
+    if (!onExecuteAction || runningActionId) return;
+    setRunningActionId(action.id);
+    try {
+      await onExecuteAction(action, message);
+      setCompletedActionIds((prev) => ({ ...prev, [action.id]: true }));
+    } finally {
+      setRunningActionId(null);
+    }
+  };
+
   return (
     <div
       className={cn(
@@ -158,7 +229,7 @@ export function AiMessageBubble({
         </div>
       )}
 
-      <div className={cn("space-y-1 max-w-[88%] sm:max-w-[85%] min-w-0", isUser && "flex flex-col items-end")}>
+      <div className={cn("space-y-1.5 max-w-[88%] sm:max-w-[85%] min-w-0", isUser && "flex flex-col items-end")}>
         {!isUser && (
           <MessageReasoningAccordion
             message={message}
@@ -169,7 +240,7 @@ export function AiMessageBubble({
 
         <div
           className={cn(
-            "p-3.5 rounded-2xl text-xs leading-relaxed transition-all shadow-xs break-words",
+            "p-3.5 rounded-2xl text-xs leading-relaxed transition-all shadow-2xs break-words",
             isUser
               ? "bg-primary text-primary-foreground border border-primary font-medium rounded-tr-xs"
               : "bg-card text-foreground border border-border rounded-tl-xs w-full min-w-0"
@@ -193,6 +264,108 @@ export function AiMessageBubble({
             </>
           )}
         </div>
+
+        {/* Clickable Deep-Link Source Citations */}
+        {!isUser && !message.isStreaming && normalizedSources.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {normalizedSources.slice(0, 5).map((src, idx) => {
+              const clickable = Boolean(src.deep_link_url && onNavigateSource);
+              const badgeTag = sourceTypeLabel(src.source_type);
+              return (
+                <button
+                  key={`${src.document_id || src.title || idx}-${idx}`}
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => clickable && onNavigateSource?.(src)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-border bg-muted/40 text-[10px] text-foreground/90 transition-colors",
+                    clickable
+                      ? "hover:bg-muted hover:border-primary/40 cursor-pointer"
+                      : "cursor-default opacity-85"
+                  )}
+                  title={src.content_preview || src.title}
+                >
+                  {src.source_type === "LIVE_TOOL" ? (
+                    <Database className="w-3 h-3 text-primary shrink-0" />
+                  ) : src.source_type === "COMPLIANCE_DOC" ? (
+                    <ShieldCheck className="w-3 h-3 text-muted-foreground shrink-0" />
+                  ) : (
+                    <FileText className="w-3 h-3 text-muted-foreground shrink-0" />
+                  )}
+                  <span className="font-mono text-[9px] text-muted-foreground shrink-0">
+                    {badgeTag}
+                  </span>
+                  <span className="truncate max-w-[150px] font-medium">
+                    {src.title || src.doc_name || "Source"}
+                  </span>
+                  {clickable && <ExternalLink className="w-2.5 h-2.5 text-muted-foreground shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Human-in-the-Loop Safe Action Cards */}
+        {!isUser && !message.isStreaming && message.actions && message.actions.length > 0 && onExecuteAction && (
+          <div className="grid grid-cols-1 gap-1.5 pt-1">
+            {message.actions.map((action) => {
+              const isDone = Boolean(completedActionIds[action.id]);
+              const isRunning = runningActionId === action.id;
+              return (
+                <div
+                  key={action.id}
+                  className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-border bg-card/80 text-xs"
+                >
+                  <div className="min-w-0 flex items-start gap-2">
+                    <Wrench className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="font-medium text-foreground truncate">{action.title}</div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {action.description}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isRunning || isDone}
+                    onClick={() => void handleActionClick(action)}
+                    className={cn(
+                      "h-6 px-2.5 rounded-md border text-[11px] font-medium shrink-0 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60",
+                      isDone
+                        ? "border-border bg-muted text-muted-foreground"
+                        : "border-border bg-primary text-primary-foreground hover:bg-primary/90"
+                    )}
+                  >
+                    {isRunning ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : isDone ? (
+                      <CheckCircle2 className="w-3 h-3" />
+                    ) : (
+                      <ArrowUpRight className="w-3 h-3" />
+                    )}
+                    <span>{isDone ? "Done" : action.confirm_label}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Contextual Follow-Up Chips */}
+        {!isUser && !message.isStreaming && message.followUps && message.followUps.length > 0 && onSelectFollowUp && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {message.followUps.map((prompt, idx) => (
+              <button
+                key={`${idx}-${prompt.slice(0, 16)}`}
+                type="button"
+                onClick={() => onSelectFollowUp(prompt)}
+                className="h-6 px-2.5 rounded-full border border-border bg-background hover:bg-muted text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer truncate max-w-full"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Action Toolbar */}
         <div
@@ -236,24 +409,24 @@ export function AiMessageBubble({
                 type="button"
                 onClick={handleCopy}
                 className="p-1 rounded-md hover:bg-muted/70 hover:text-foreground transition-all cursor-pointer flex items-center gap-0.5"
-                title="Salin jawaban"
+                title="Copy answer"
               >
                 {copied ? (
                   <>
                     <Check className="h-3 w-3 text-primary" />
-                    <span className="text-[10px] text-primary">Disalin</span>
+                    <span className="text-[10px] text-primary">Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-3 w-3" />
-                    <span>Salin</span>
+                    <span>Copy</span>
                   </>
                 )}
               </button>
 
               {message.latencyMs && (
-                <span className="text-[9px] text-muted-foreground/60 font-mono ml-1">
-                  {message.latencyMs}ms
+                <span className="text-[9px] text-muted-foreground/70 font-mono ml-1">
+                  {message.latencyMs}ms{message.cacheHit ? " · cache" : ""}
                 </span>
               )}
             </div>

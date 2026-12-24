@@ -105,9 +105,9 @@ services:
           cpus: '0.8'
           memory: 512M
 
-  # Database Spasial GIS
+  # Database Spasial GIS (+ pgRouting + pgvector via GHCR — ADR-0045)
   postgres:
-    image: pgrouting/pgrouting:16-3.5-4.0
+    image: ghcr.io/ex-cloud/k2net-ftthgis/postgres-gis-vector:16-3.5-4.0
     container_name: ftth-postgres
     restart: no
     environment:

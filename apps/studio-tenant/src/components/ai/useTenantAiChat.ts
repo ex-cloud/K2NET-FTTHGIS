@@ -1,169 +1,204 @@
 import * as React from "react";
-import { Activity, Layers, Zap } from "lucide-react";
-import type { Message, ChatSession, QuickIdea } from "./types";
+import { toast } from "sonner";
+import type {
+  ActiveContextBadge,
+  AgentSafeAction,
+  AiQuotaInfo,
+  ChatMessage,
+  DocumentSource,
+  EphemeralChatAttachment,
+  MentionResourceItem,
+  SlashCommandItem,
+  StoredChatSession,
+} from "@k2net/ui";
+import { usePermissions } from "../../hooks/use-permissions";
+import { useProjects } from "../../hooks/useProjects";
+import {
+  deleteAiSession,
+  fetchAiSessionMessages,
+  fetchAiSessions,
+  fetchTenantKnowledgeConfig,
+  parseAiEphemeralAttachment,
+  searchAiMentionResources,
+  streamTenantAiChat,
+  submitAiFeedback,
+} from "./tenantAiApi";
+import {
+  buildChatStreamBody,
+  buildQuickIdeasForPage,
+  buildSlashCommands,
+  detectRouteContext,
+  executeAgentSafeAction,
+  mapSessionMessagesToUi,
+  uploadAttachmentToVault,
+  upsertSessionInList,
+  upsertTraceStep,
+} from "./tenantAiHelpers";
 
-const STORAGE_KEY = "k2net_tenant_ai_sessions";
+export function useTenantAiChat(selectedModel = "gemini-2.5-flash") {
+  const { canAccess } = usePermissions();
+  const { projects = [] } = useProjects();
 
-export function useTenantAiChat() {
-  const [messages, setMessages] = React.useState<Message[]>([]);
+  const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   const [input, setInput] = React.useState("");
   const [isTyping, setIsTyping] = React.useState(false);
-  const [copiedId, setCopiedId] = React.useState<string | null>(null);
-
-  const [sessions, setSessions] = React.useState<ChatSession[]>(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [error, setError] = React.useState<string | null>(null);
+  const [sessions, setSessions] = React.useState<StoredChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = React.useState<string | null>(null);
+  const [mentions, setMentions] = React.useState<MentionResourceItem[]>([]);
+  const [attachments, setAttachments] = React.useState<EphemeralChatAttachment[]>([]);
+  const [isUploadingAttachment, setIsUploadingAttachment] = React.useState(false);
+  const [quota, setQuota] = React.useState<AiQuotaInfo | null>(null);
+  const [manualProjectId, setManualProjectId] = React.useState<string | null>(null);
+
+  const abortRef = React.useRef<AbortController | null>(null);
+  const routeCtx = detectRouteContext();
+  const effectiveProjectId = manualProjectId ?? routeCtx.projectId;
+  const activeProject = projects.find((p) => p.id === effectiveProjectId);
+
+  const canUseAi = canAccess("ai.copilot.use");
+  const canViewBilling = canAccess("billing.view") || canAccess("subscribers.billing.view");
+  const canSaveVault = canAccess("storage.files.upload");
 
   React.useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-    } catch {
-      // ignore
-    }
-  }, [sessions]);
+    if (!canUseAi) return;
+    let cancelled = false;
+    void Promise.all([
+      fetchAiSessions().catch(() => []),
+      fetchTenantKnowledgeConfig().catch(() => null),
+    ]).then(([sessRows, cfg]) => {
+      if (cancelled) return;
+      setSessions(sessRows.map((s) => ({ id: s.id, title: s.title, createdAt: s.created_at, updatedAt: s.updated_at, messages: [] })));
+      if (cfg?.quota) setQuota(cfg.quota);
+    });
+    return () => { cancelled = true; };
+  }, [canUseAi]);
 
-  const greeting = (() => {
+  const greeting = React.useMemo(() => {
     const h = new Date().getHours();
-    if (h < 12) return "Good morning.";
-    if (h < 18) return "Good afternoon.";
-    return "Good evening.";
-  })();
+    return h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening.";
+  }, []);
 
-  const quickIdeas: QuickIdea[] = [
-    {
-      id: "idea-1",
-      title: "Diagnosa OLT & Redaman Optik",
-      desc: "Troubleshooting OLT ZTE C320/Huawei, status LOS & redaman nominal",
-      icon: Activity,
-      prompt: "Bagaimana langkah investigasi teknis jika redaman pada ODP-JKT-018 mencapai -27.8 dBm?",
-    },
-    {
-      id: "idea-2",
-      title: "Analisis Jaringan Spasial GIS & ODP",
-      desc: "Standar koordinat PostGIS EPSG:4326, kapasitas splitter 1:8 / 1:16",
-      icon: Layers,
-      prompt: "Berapa total estimasi loss gabungan splitter 1:8 di ODC dan 1:8 di FAT ODP untuk kabel 4.5 km?",
-    },
-    {
-      id: "idea-3",
-      title: "Health Check 12 Microservices",
-      desc: "Verifikasi status poller, kong, postgres, keycloak, minio, audit",
-      icon: Zap,
-      prompt: "Bagaimana status kesehatan koneksi microservice poller ke Redis dan database Postgres?",
-    },
-  ];
+  const quickIdeas = React.useMemo(() => buildQuickIdeasForPage(routeCtx.pagePath), [routeCtx.pagePath]);
+  const slashCommands = React.useMemo(() => buildSlashCommands(canViewBilling, projects), [canViewBilling, projects]);
 
-  const handleSend = (textToSend?: string) => {
-    const content = (textToSend || input).trim();
-    if (!content || isTyping) return;
+  const activeContextBadges = React.useMemo<ActiveContextBadge[]>(() => {
+    const list: ActiveContextBadge[] = [];
+    if (activeProject) {
+      list.push({ id: `proj-${activeProject.id}`, label: activeProject.name, kind: "project", removable: Boolean(manualProjectId), onRemove: manualProjectId ? () => setManualProjectId(null) : undefined });
+    }
+    list.push({ id: "page-ctx", label: routeCtx.pageLabel, kind: "page" });
+    return list;
+  }, [activeProject, manualProjectId, routeCtx.pageLabel]);
 
-    const userMsg: Message = {
-      id: `user-${Date.now()}`,
-      sender: "user",
-      text: content,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    };
+  const patchAiMsg = React.useCallback((id: string, fn: (m: ChatMessage) => ChatMessage) => {
+    setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
+  }, []);
 
-    const newMessages = [...messages, userMsg];
-    setMessages(newMessages);
+  const handleStop = React.useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsTyping(false);
+    setMessages((prev) => prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m)));
+  }, []);
+
+  const handleSend = React.useCallback(async (textToSend?: string) => {
+    const content = (textToSend ?? input).trim();
+    if ((!content && attachments.length === 0) || isTyping) return;
+    setError(null);
+    const userText = content || `Analisis lampiran: ${attachments.map((a) => a.fileName).join(", ")}`;
+    const sessionId = activeSessionId || crypto.randomUUID();
+    if (!activeSessionId) setActiveSessionId(sessionId);
+    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const aiMsgId = `ai-${Date.now() + 1}`;
+    const body = buildChatStreamBody({ sessionId, userText, projectId: effectiveProjectId, pagePath: routeCtx.pagePath, selectedModel, messages, mentions, attachments });
+
+    setMessages((prev) => [
+      ...prev,
+      { id: `user-${Date.now()}`, role: "user", sender: "user", text: userText, content: userText, timestamp: nowStr },
+      { id: aiMsgId, role: "assistant", sender: "assistant", text: "", content: "", timestamp: nowStr, isStreaming: true, thinkingStage: "Memverifikasi PBAC & konteks...", traceSteps: [], sources: [] },
+    ]);
     setInput("");
+    setAttachments([]);
     setIsTyping(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
 
-    setTimeout(() => {
-      let replyText = "";
-      const lower = content.toLowerCase();
-
-      if (lower.includes("redaman") || lower.includes("dbm") || lower.includes("odp")) {
-        replyText = `📡 **Analisis Redaman Optik (ITU-T G.652D / G.671):**\n\nBerdasarkan standar telekomunikasi GPON kelas C+:\n- **Batas Normal ONU Rx:** \`-8 dBm\` s/d \`-27 dBm\`\n- **Status Kritis:** Jika redaman melampaui \`-27.5 dBm\`, periksa potensi bending pada drop core, kotoran konektor SC/UPC pada port FAT, atau rasio splitter bertingkat (1:8 ODC + 1:8 ODP total insertion loss ~21 dB).\n\n💡 *Saran Teknisi:* Gunakan VFL (Visual Fault Locator) dan bersihkan adaptor menggunakan One-Click Cleaner sebelum mengganti port.`;
-      } else if (lower.includes("olt") || lower.includes("pon") || lower.includes("vlan")) {
-        replyText = `⚙️ **Rekomendasi Konfigurasi OLT:**\n\n1. **Service Port:** Pastikan VLAN QinQ atau translate mode sesuai profile tenant ISP.\n2. **DBA Profile:** Gunakan Type 4 (Best Effort) untuk paket home broadband atau Type 1 (Fixed Bandwidth) untuk koneksi korporat dedicated.\n3. **Optical Transceiver:** Pantau temperatur modul SFP S-PON agar tidak melebihi 70°C.`;
-      } else if (lower.includes("health") || lower.includes("service") || lower.includes("poller")) {
-        replyText = `🩺 **Kesehatan Sistem & Microservices Tenant:**\n\n- **Database PostGIS:** Active Pool Connection 100% OK\n- **Map & Spatial Gateway:** Latency 14ms (Healthy)\n- **Redis Cache & Poller:** Connected (Buffer OK)\n- **Storage S3 Gateway:** Operational (Bucket MinIO Synced)\n\nSemua gateway beroperasi normal tanpa bottleneck antrean.`;
-      } else {
-        replyText = `✅ **Jawaban AI Copilot:**\n\nUntuk konfigurasi operasional **${content}** pada portal tenant:\n- Seluruh perubahan tercatat pada audit log gateway.\n- Anda dapat memverifikasi visualisasi rute penarikan secara real-time pada modul **Peta Spasial GIS**.`;
+    try {
+      await streamTenantAiChat(
+        body,
+        {
+          onTrace: (step) => patchAiMsg(aiMsgId, (m) => ({ ...m, traceSteps: upsertTraceStep(m.traceSteps || [], step) })),
+          onStatus: (_s, msg) => patchAiMsg(aiMsgId, (m) => ({ ...m, thinkingStage: msg })),
+          onSources: (sources) => patchAiMsg(aiMsgId, (m) => ({ ...m, sources })),
+          onToken: (tok) => patchAiMsg(aiMsgId, (m) => ({ ...m, content: (m.content || "") + tok, text: (m.text || "") + tok })),
+          onActions: (actions) => patchAiMsg(aiMsgId, (m) => ({ ...m, actions })),
+          onFollowUps: (followUps) => patchAiMsg(aiMsgId, (m) => ({ ...m, followUps })),
+          onQuota: (q) => setQuota(q),
+          onUsage: (latencyMs, cacheHit) => patchAiMsg(aiMsgId, (m) => ({ ...m, latencyMs, cacheHit })),
+          onError: (errMsg) => setError(errMsg),
+        },
+        ctrl.signal
+      );
+      setSessions((prev) => upsertSessionInList(prev, sessionId, userText));
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError") {
+        setError(err instanceof Error ? err.message : "Gagal terhubung ke AI Gateway.");
+        setMessages((prev) => prev.filter((m) => m.id !== aiMsgId || Boolean(m.content)));
       }
-
-      const aiMsg: Message = {
-        id: `ai-${Date.now()}`,
-        sender: "ai",
-        text: replyText,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      };
-
-      const finalMessages = [...newMessages, aiMsg];
-      setMessages(finalMessages);
+    } finally {
+      abortRef.current = null;
       setIsTyping(false);
-
-      if (activeSessionId) {
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === activeSessionId
-              ? { ...s, messages: finalMessages, updatedAt: new Date().toISOString() }
-              : s
-          )
-        );
-      } else {
-        const newSessionId = `session-${Date.now()}`;
-        const newSession: ChatSession = {
-          id: newSessionId,
-          title: content.slice(0, 36) + (content.length > 36 ? "..." : ""),
-          messages: finalMessages,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        setSessions((prev) => [newSession, ...prev]);
-        setActiveSessionId(newSessionId);
-      }
-    }, 900);
-  };
-
-  const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
-
-  const handleNewChat = () => {
-    setMessages([]);
-    setActiveSessionId(null);
-    setInput("");
-  };
-
-  const handleLoadSession = (sessionId: string) => {
-    const target = sessions.find((s) => s.id === sessionId);
-    if (target) {
-      setMessages(target.messages);
-      setActiveSessionId(target.id);
+      patchAiMsg(aiMsgId, (m) => ({ ...m, isStreaming: false }));
     }
-  };
+  }, [activeSessionId, attachments, effectiveProjectId, input, isTyping, mentions, messages, patchAiMsg, routeCtx.pagePath, selectedModel]);
 
-  const handleDeleteSession = (sessionId: string) => {
-    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-    if (activeSessionId === sessionId) {
-      handleNewChat();
-    }
-  };
+  const handleAttachFile = React.useCallback(async (file: File) => {
+    if (file.size > 5 * 1024 * 1024) { toast.error("Ukuran lampiran chat maksimal 5 MB."); return; }
+    setIsUploadingAttachment(true);
+    try {
+      const parsed = await parseAiEphemeralAttachment(file);
+      setAttachments((prev) => [...prev.slice(-2), { id: `att-${Date.now()}`, fileName: parsed.file_name, contentType: parsed.content_type, sizeBytes: parsed.size_bytes, extractedText: parsed.extracted_text, dlpRedactions: parsed.dlp_redactions, rawFile: file }]);
+      toast.success(parsed.dlp_redactions > 0 ? `Lampiran siap (${parsed.dlp_redactions} data sensitif disamarkan DLP).` : `Lampiran ${parsed.file_name} siap dianalisis.`);
+    } catch (err) { toast.error(err instanceof Error ? err.message : "Gagal membaca berkas lampiran."); }
+    finally { setIsUploadingAttachment(false); }
+  }, []);
+
+  const handleSaveAttachmentToVault = React.useCallback(async (att: EphemeralChatAttachment) => {
+    if (!canSaveVault) { toast.error("Izin storage.files.upload diperlukan."); return; }
+    try {
+      await uploadAttachmentToVault(att, effectiveProjectId);
+      setAttachments((prev) => prev.map((a) => (a.id === att.id ? { ...a, savedToVault: true } : a)));
+      toast.success(`${att.fileName} disimpan ke Vault & dijadwalkan untuk pengindeksan AI.`);
+    } catch (err) { toast.error(err instanceof Error ? err.message : "Gagal menyimpan berkas ke Vault."); }
+  }, [canSaveVault, effectiveProjectId]);
+
+  const handleNewChat = React.useCallback(() => {
+    handleStop(); setMessages([]); setActiveSessionId(null); setInput(""); setError(null); setMentions([]); setAttachments([]);
+  }, [handleStop]);
+
+  const handleLoadSession = React.useCallback(async (sessionId: string) => {
+    handleStop(); setActiveSessionId(sessionId); setError(null);
+    try { setMessages(mapSessionMessagesToUi(await fetchAiSessionMessages(sessionId))); }
+    catch (err) { toast.error(err instanceof Error ? err.message : "Gagal memuat riwayat sesi."); }
+  }, [handleStop]);
+
+  const handleDeleteSession = React.useCallback(async (sessionId: string) => {
+    try { await deleteAiSession(sessionId); setSessions((prev) => prev.filter((s) => s.id !== sessionId)); if (activeSessionId === sessionId) handleNewChat(); }
+    catch (err) { toast.error(err instanceof Error ? err.message : "Gagal menghapus sesi."); }
+  }, [activeSessionId, handleNewChat]);
 
   return {
-    messages,
-    input,
-    setInput,
-    isTyping,
-    copiedId,
-    greeting,
-    quickIdeas,
-    sessions,
-    activeSessionId,
-    handleSend,
-    handleCopy,
-    handleNewChat,
-    handleLoadSession,
-    handleDeleteSession,
+    canUseAi, messages, input, setInput, isTyping, error, greeting, quickIdeas, sessions, activeSessionId, activeContextBadges, mentions, slashCommands, attachments, isUploadingAttachment, quota, canSaveVault,
+    handleSend, handleStop, handleNewChat, handleLoadSession, handleDeleteSession, handleAttachFile, handleSaveAttachmentToVault,
+    handleCopy: (_id: string, text: string) => { void navigator.clipboard.writeText(text); toast.success("Jawaban disalin."); },
+    handleFeedback: (messageId: string, type: "like" | "dislike") => { void submitAiFeedback({ session_id: activeSessionId, message_id: messageId, feedback_type: type }); toast.success("Terima kasih atas masukan Anda."); },
+    handleSearchMentions: (q: string) => searchAiMentionResources(q, effectiveProjectId),
+    handleSelectMention: (item: MentionResourceItem) => { if (item.type === "project") setManualProjectId(item.id); setMentions((prev) => (prev.some((m) => m.id === item.id && m.type === item.type) ? prev : [...prev, item])); },
+    handleRemoveMention: (id: string) => setMentions((prev) => prev.filter((m) => m.id !== id)),
+    handleSelectSlashCommand: (cmd: SlashCommandItem) => { if (cmd.projectId) { setManualProjectId(cmd.projectId); toast.info(`Konteks AI difokuskan ke proyek ${cmd.label}`); } },
+    handleRemoveAttachment: (id: string) => setAttachments((prev) => prev.filter((a) => a.id !== id)),
+    handleExecuteAction: (action: AgentSafeAction, msg: ChatMessage, onNav?: (url: string) => void) => executeAgentSafeAction(action, msg, effectiveProjectId, onNav),
+    handleNavigateSource: (src: DocumentSource, onNav?: (url: string) => void) => { if (src.deep_link_url && onNav) onNav(src.deep_link_url); },
   };
 }

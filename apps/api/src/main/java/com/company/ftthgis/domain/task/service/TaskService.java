@@ -479,6 +479,16 @@ public class TaskService {
 
         Task saved = taskRepository.save(task);
         publishSyncEvent(saved);
+        if (aiKnowledgeEventPublisher != null
+                && saved.getScope() == TaskScope.TENANT_INTERNAL
+                && saved.getOrganization() != null
+                && (saved.getStatus() == TaskStatus.RESOLVED || saved.getStatus() == TaskStatus.CLOSED)) {
+            aiKnowledgeEventPublisher.publishIncidentResolved(
+                    saved.getOrganization().getId(),
+                    saved.getProjectId(),
+                    "ticket:" + saved.getId()
+            );
+        }
         return saved;
     }
 
@@ -498,6 +508,9 @@ public class TaskService {
         return saved;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
+
     @Transactional
     @AuditRequired(
             action = "TASK_RESOLVED",
@@ -512,6 +525,13 @@ public class TaskService {
         task.setResolvedAt(LocalDateTime.now());
         Task saved = taskRepository.save(task);
         publishSyncEvent(saved);
+        if (aiKnowledgeEventPublisher != null && saved.getScope() == TaskScope.TENANT_INTERNAL && saved.getOrganization() != null) {
+            aiKnowledgeEventPublisher.publishIncidentResolved(
+                    saved.getOrganization().getId(),
+                    saved.getProjectId(),
+                    "ticket:" + saved.getId()
+            );
+        }
         return saved;
     }
 

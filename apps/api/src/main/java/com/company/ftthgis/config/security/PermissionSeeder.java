@@ -191,6 +191,10 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("org.compliance.view",   "View Organization B2B Compliance & Legal Checklist", "compliance", SCOPE_TENANT),
             new PermissionData("org.compliance.upload", "Upload & Revise Organization KYC Compliance Files",  "compliance", SCOPE_TENANT),
 
+            // ai (tenant) — 3-Layer Tenant Auto-RAG Copilot & Knowledge Hub (ADR-0045 / V122)
+            new PermissionData("ai.copilot.use",      "Use Tenant AI Copilot & Assistant",         "ai", SCOPE_TENANT),
+            new PermissionData("ai.knowledge.manage", "Manage Tenant AI Knowledge Hub & Auto-RAG", "ai", SCOPE_TENANT),
+
             // ================= SYSTEM SCOPE PERMISSIONS =================
             // system — platform-level administration
             new PermissionData("system.organizations.view",              "View Organizations Directory",                       "system", SCOPE_SYSTEM),
@@ -349,18 +353,19 @@ public class PermissionSeeder implements CommandLineRunner {
             "inventory.view", "inventory.edit", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
             "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage", "selfcare.view", "selfcare.manage", "wholesale.view", "wholesale.manage",
-            "storage.files.view", "storage.files.upload", "storage.files.delete", "org.compliance.view");
+            "storage.files.view", "storage.files.upload", "storage.files.delete", "org.compliance.view",
+            "ai.copilot.use", "ai.knowledge.manage");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "radius.view", "olt.provision", "olt.reboot", "outage.view",
             "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "cpe.acs.execute", "analytics.view",
             "inventory.view", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.update", "task.update",
-            "selfcare.view", "storage.files.view", "storage.files.upload");
+            "selfcare.view", "storage.files.view", "storage.files.upload", "ai.copilot.use");
         // Viewer is strictly a read-only operational GIS & project observer — NEVER granted org/billing/security/team/audit permissions
         syncSystemRole("viewer", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view",
-            "network.view", "radius.view", "outage.view", "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "analytics.view", "inventory.view", "warehouse.view", "wholesale.view", "selfcare.view", "storage.files.view");
+            "network.view", "radius.view", "outage.view", "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "analytics.view", "inventory.view", "warehouse.view", "wholesale.view", "selfcare.view", "storage.files.view", "ai.copilot.use");
 
         // 5. Evict Hibernate L2 Cache AFTER mutations so fresh role mappings are immediately visible
         evictSecondLevelCache();

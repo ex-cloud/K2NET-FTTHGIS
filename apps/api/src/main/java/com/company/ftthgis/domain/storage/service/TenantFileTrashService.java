@@ -93,6 +93,9 @@ public class TenantFileTrashService {
     // Summary & Listing
     // -------------------------------------------------------------------------
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
+
     @Transactional(readOnly = true)
     public TrashUsageSummary getTrashUsageSummary(UUID orgId) {
         if (orgId == null) {
@@ -208,6 +211,9 @@ public class TenantFileTrashService {
             if (meta != null) {
                 metadataRepository.delete(meta);
             }
+            if (aiKnowledgeEventPublisher != null) {
+                aiKnowledgeEventPublisher.publishFileDelete(org.getId(), cleanObjectKey);
+            }
             return saved;
         } catch (RuntimeException ex) {
             // Compensation: best-effort restore object out of .trash/ if DB commit fails
@@ -313,6 +319,13 @@ public class TenantFileTrashService {
         meta.setSha256Checksum(StringUtils.hasText(restored.sha256Checksum()) ? restored.sha256Checksum() : trash.getSha256Checksum());
         meta.setProject(trash.getProject());
         metadataRepository.save(meta);
+        if (aiKnowledgeEventPublisher != null) {
+            aiKnowledgeEventPublisher.publishFileUpsert(
+                    org.getId(),
+                    restored.restoredKey(),
+                    trash.getProject() != null ? trash.getProject().getId() : null
+            );
+        }
 
         return new RestoreTrashResponse(
                 trash.getId(),

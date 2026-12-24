@@ -237,6 +237,9 @@ public class TenantComplianceDocumentService {
             versionRepository.save(ver);
 
             recalculateAndPersistOrgKycStatus(org);
+            if (aiKnowledgeEventPublisher != null) {
+                aiKnowledgeEventPublisher.publishComplianceUpsert(org.getId(), saved.getId());
+            }
             AuditContext.setResource(saved.getDocCode() + " v" + nextVersion, saved.getId().toString());
             return toDto(saved, versionRepository.findByDocumentIdOrderByVersionNumberDesc(saved.getId()));
         } catch (OptimisticLockingFailureException e) {
@@ -250,6 +253,9 @@ public class TenantComplianceDocumentService {
             throw e;
         }
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
 
     @Transactional(readOnly = true)
     public FileBinaryPayload fetchBinaryForTenant(UUID documentId, Integer versionNumber) {

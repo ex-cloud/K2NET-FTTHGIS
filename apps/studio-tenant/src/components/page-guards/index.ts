@@ -6,6 +6,7 @@ export * from "./IntegrationsPageWrapper";
 export * from "./UsagePageWrapper";
 export * from "./FileManagerPageWrapper";
 export * from "./CompliancePageWrapper";
+export * from "./AiKnowledgePageWrapper";
 export * from "./BillingPageWrapper";
 export * from "./AuditLogsPageWrapper";
 export * from "./OrgSettingsPageWrapper";

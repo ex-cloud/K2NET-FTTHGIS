@@ -30,6 +30,18 @@ class Settings(BaseSettings):
         default="http://ftth-audit-gateway:5009",
         description="Base URL for centralized audit gateway"
     )
+    REDIS_ADDR: str = Field(
+        default="redis:6379",
+        description="Redis host:port address (e.g. redis:6379 or ftth-redis:6379)"
+    )
+    STORAGE_GATEWAY_URL: str = Field(
+        default="http://ftth-storage-gateway:5004",
+        description="Base URL for internal Go storage-gateway (MinIO S3 proxy)"
+    )
+    BACKEND_INTERNAL_URL: str = Field(
+        default="http://backend:9090",
+        description="Base URL for internal Spring Boot backend"
+    )
 
     # ── LLM Provider Configuration ────────────────────────────────
     DEFAULT_LLM_PROVIDER: Literal["openai", "gemini", "deepseek", "custom", "ollama", "local"] = Field(default="gemini")

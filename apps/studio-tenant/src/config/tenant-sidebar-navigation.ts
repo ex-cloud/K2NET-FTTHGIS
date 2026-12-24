@@ -1,5 +1,6 @@
 import {
   Boxes,
+  BrainCircuit,
   Users,
   Webhook,
   Activity,
@@ -391,6 +392,16 @@ export const ORG_SECONDARY_CONFIGS: Record<string, SecondarySidebarConfig> = {
             description: "B2B KYC verification, MoU/BAST/SLA & regulatory permits",
             shortcut: "S then C",
             requiredPermission: ["org.compliance.view", "org.compliance.upload"],
+          },
+          {
+            id: "ai-knowledge",
+            title: "AI Knowledge Hub",
+            translationKey: "nav.settings_ai_knowledge",
+            href: "/settings/ai-knowledge",
+            icon: BrainCircuit,
+            description: "3-Layer Auto-RAG, DLP guardrails & live retrieval tester",
+            shortcut: "S then A",
+            requiredPermission: "ai.knowledge.manage",
           },
         ],
       },

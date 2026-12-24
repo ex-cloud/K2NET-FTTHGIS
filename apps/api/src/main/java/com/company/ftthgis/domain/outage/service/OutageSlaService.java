@@ -210,6 +210,9 @@ public class OutageSlaService {
         return toOutageDto(saved);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
+
     @AuditRequired(action = "NETWORK_OUTAGE_UPDATED", resourceType = "NETWORK_OUTAGE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public NetworkOutageDto updateOutageStatus(UUID outageId, String status, String rootCauseSummary) {
         UUID orgId = requireOrgId();
@@ -233,7 +236,15 @@ public class OutageSlaService {
         } else {
             outage.setResolvedAt(null);
         }
-        return toOutageDto(outageRepository.save(outage));
+        NetworkOutage saved = outageRepository.save(outage);
+        if ("RESOLVED".equals(nextStatus) && aiKnowledgeEventPublisher != null) {
+            aiKnowledgeEventPublisher.publishIncidentResolved(
+                    orgId,
+                    saved.getProject() != null ? saved.getProject().getId() : null,
+                    "outage:" + saved.getId()
+            );
+        }
+        return toOutageDto(saved);
     }
 
     @AuditRequired(action = "MASS_INCIDENT_TICKET_CREATED", resourceType = "NETWORK_OUTAGE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
