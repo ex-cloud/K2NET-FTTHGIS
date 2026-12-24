@@ -149,6 +149,10 @@ export function getFeatureMetaKeys(key: string): { titleKey: string; descKey: st
       titleKey: "billing.usage_feat_hybrid_edge_agent",
       descKey: "billing.usage_feat_hybrid_edge_agent_desc",
     },
+    subscriber_self_care: {
+      titleKey: "billing.usage_feat_subscriber_self_care",
+      descKey: "billing.usage_feat_subscriber_self_care_desc",
+    },
     dark_fiber_leasing: {
       titleKey: "billing.usage_feat_dark_fiber_leasing",
       descKey: "billing.usage_feat_dark_fiber_leasing_desc",

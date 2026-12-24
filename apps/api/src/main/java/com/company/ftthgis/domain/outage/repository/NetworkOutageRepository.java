@@ -17,6 +17,9 @@ public interface NetworkOutageRepository extends JpaRepository<NetworkOutage, UU
 
     Optional<NetworkOutage> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
+    @Query("SELECT o FROM NetworkOutage o WHERE o.organization.id = :orgId AND o.status <> 'RESOLVED' ORDER BY o.startedAt DESC")
+    List<NetworkOutage> findActiveByOrganizationId(@Param("orgId") UUID orgId);
+
     @Query("SELECT o FROM NetworkOutage o WHERE o.organization.id = :orgId " +
             "AND (:projectId IS NULL OR o.project.id = :projectId) " +
             "AND o.startedAt < :periodEnd " +

@@ -204,6 +204,12 @@ const IotTelemetryPage = lazyWithRetry(() =>
 const PublicInvoicePayPage = lazyWithRetry(() =>
   import("./pages/public/PublicInvoicePayPage").then((m) => ({ default: m.PublicInvoicePayPage }))
 );
+const SubscriberSelfCarePage = lazyWithRetry(() =>
+  import("./pages/org/bss/SubscriberSelfCarePage").then((m) => ({ default: m.SubscriberSelfCarePage }))
+);
+const PublicSelfCarePortalPage = lazyWithRetry(() =>
+  import("./pages/public/PublicSelfCarePortalPage").then((m) => ({ default: m.PublicSelfCarePortalPage }))
+);
 
 // Layer 2: Project Scope Pages
 const ProjectOverviewPage = lazyWithRetry(() =>
@@ -441,6 +447,17 @@ const publicInvoicePayRoute = createRoute({
   errorComponent: RouterErrorComponent,
 });
 
+const publicSelfCarePortalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/portal/$orgSlug",
+  component: () => (
+    <Lazy>
+      <PublicSelfCarePortalPage />
+    </Lazy>
+  ),
+  errorComponent: RouterErrorComponent,
+});
+
 // ================================================================
 // LAYER 1: ORGANIZATION SCOPE ROUTES (TenantOrgLayout)
 // ================================================================
@@ -535,6 +552,16 @@ const orgSalesLeadsRoute = createRoute({
   component: () => (
     <Lazy>
       <SalesLeadsPage />
+    </Lazy>
+  ),
+});
+
+const orgSubscriberSelfCareRoute = createRoute({
+  getParentRoute: () => orgAuthenticatedRoute,
+  path: "/subscribers/self-care",
+  component: () => (
+    <Lazy>
+      <SubscriberSelfCarePage />
     </Lazy>
   ),
 });
@@ -1508,6 +1535,7 @@ const orgTree = orgAuthenticatedRoute.addChildren([
   projectsRoute,
   orgSubscribersRoute,
   orgSalesLeadsRoute,
+  orgSubscriberSelfCareRoute,
   orgCustomerBillingRedirectRoute,
   orgServicePlansRoute,
   orgCustomerInvoicesRoute,
@@ -1607,7 +1635,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectSettingsFallbackRoute,
 ]);
 
-const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute, publicInvoicePayRoute]);
+const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute, publicInvoicePayRoute, publicSelfCarePortalRoute]);
 
 export const router = createRouter({
   routeTree,

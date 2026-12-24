@@ -56,7 +56,7 @@ func main() {
 	router.Use(middleware.TenantContextMiddleware())
 	router.Use(telemetry.TelemetryMiddleware())
 
-	handler := delivery.NewHTTPHandler(waClient, sessionMgr, rdb)
+	handler := delivery.NewHTTPHandlerWithConfig(waClient, sessionMgr, rdb, cfg.SpringCallbackUrl, cfg.GatewayToken)
 
 	// Metrics endpoint
 	router.GET("/metrics", telemetry.GetMetricsHandler())

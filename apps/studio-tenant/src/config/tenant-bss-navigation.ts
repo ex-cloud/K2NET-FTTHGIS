@@ -1,4 +1,4 @@
-import { BarChart3, Receipt, SearchCheck, SlidersHorizontal, UserCheck, Users, Wallet, Wifi } from "lucide-react";
+import { BarChart3, MessageSquare, Receipt, SearchCheck, SlidersHorizontal, UserCheck, Users, Wallet, Wifi } from "lucide-react";
 import type { SecondarySidebarConfig } from "./tenant-sidebar-navigation";
 
 export const TENANT_BSS_SIDEBAR_CONFIG: SecondarySidebarConfig = {
@@ -30,6 +30,16 @@ export const TENANT_BSS_SIDEBAR_CONFIG: SecondarySidebarConfig = {
           description: "Homepass feasibility leads & PSB dispatch queue",
           shortcut: "S then L",
           requiredPermission: ["sales.feasibility.check", "network.view", "inventory.view"],
+        },
+        {
+          id: "subscriber-self-care",
+          title: "Self-Care Portal & WA Bot",
+          translationKey: "nav.bss_self_care",
+          href: "/subscribers/self-care",
+          icon: MessageSquare,
+          description: "Zero-trust subscriber portal, magic links & WhatsApp bot",
+          shortcut: "S then W",
+          requiredPermission: ["selfcare.view", "subscribers.billing.view"],
         },
       ],
     },

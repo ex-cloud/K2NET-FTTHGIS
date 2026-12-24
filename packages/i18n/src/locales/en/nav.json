@@ -320,6 +320,7 @@
   "net_edge_agents": "Hybrid Edge Agents",
   "bss_sec_intelligence": "Executive Intelligence",
   "bss_executive_analytics": "Executive ISP Analytics",
+  "bss_self_care": "Self-Care Portal & WA Bot",
   "usage_sec_overview": "Usage & Quotas",
   "usage_overview": "Quota & Capacity",
   "usage_sec_vault": "Object Storage Vault",

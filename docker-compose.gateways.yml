@@ -129,6 +129,8 @@ services:
     environment:
       - PORT=5005
       - REDIS_ADDR=redis:6379
+      - SPRING_CALLBACK_URL=http://backend:9090
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN}
       - ENV_FILE_PATH=/opt/project5/services/.env
     volumes:
       - /etc/ftth/gateways.env:/opt/project5/services/.env

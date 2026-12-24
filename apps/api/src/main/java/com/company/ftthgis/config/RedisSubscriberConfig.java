@@ -97,25 +97,31 @@ public class RedisSubscriberConfig {
         };
     }
 
+    /**
+     * Legacy Redis Pub/Sub listener kept strictly for backward-compatible diagnostic logs.
+     * Since Wave 7 (V119 / ADR-0043), all inbound Meta WhatsApp webhook traffic is routed
+     * synchronously via InternalWhatsAppBotController (/api/v1/internal/self-care/wa-bot/inbound).
+     */
     @Bean
     public MessageListener whatsappHelpdeskListener() {
         return (message, pattern) -> {
             try {
                 String channel = new String(message.getChannel());
                 String payload = new String(message.getBody());
-                log.info("📨 WhatsApp Webhook Event [{}] -> Payload: {}", channel, payload);
+                log.debug("📨 Legacy WhatsApp Redis Event [{}] -> Payload: {}", channel, payload);
 
                 JsonNode event = objectMapper.readTree(payload);
                 String phone = event.has("phone") ? event.get("phone").asText() : "Unknown";
-                String text = event.has("text") ? event.get("text").asText() : "";
+                String text = event.has("message") ? event.get("message").asText()
+                        : (event.has("text") ? event.get("text").asText() : "");
 
                 if ("tickets:create".equals(channel)) {
-                    log.info("🎫 [Helpdesk ticket.create] Creating new support ticket for WA number {}: {}", phone, text);
+                    log.info("🎫 [Legacy Helpdesk ticket.create] WA number {}: {}", phone, text);
                 } else if ("tickets:comment".equals(channel)) {
-                    log.info("💬 [Helpdesk ticket.comment] Adding message comment to existing ticket for WA number {}: {}", phone, text);
+                    log.info("💬 [Legacy Helpdesk ticket.comment] WA number {}: {}", phone, text);
                 }
             } catch (Exception e) {
-                log.error("❌ Failed to process WhatsApp helpdesk event", e);
+                log.error("❌ Failed to process legacy WhatsApp helpdesk event", e);
             }
         };
     }

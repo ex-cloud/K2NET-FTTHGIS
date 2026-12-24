@@ -81,6 +81,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/public/invitations/**").permitAll() // Public member invitation acceptance
                         .requestMatchers("/api/v1/public/coverage-check/**").permitAll() // Public coverage feasibility widget (feature-gated)
                         .requestMatchers("/api/v1/public/pay/**").permitAll() // Public Magic-Link customer invoice payment portal (256-bit token)
+                        .requestMatchers("/api/v1/public/self-care/**").permitAll() // Public Customer Self-Care Portal (256-bit X-Subscriber-Token / rate-limited WA OTP)
                         .requestMatchers("/api/v1/public/iot/ingest").permitAll() // Hardware IoT telemetry push (per-device SHA-256 X-Device-Token)
                         .requestMatchers("/api/v1/public/edge/**").permitAll() // On-premise Hybrid Edge Agent push/poll (per-agent SHA-256 X-Edge-Token)
                         .requestMatchers("/api/v1/webhooks/customer-billing/**").permitAll() // Multi-tenant BYO PG webhooks (per-tenant HMAC/token verified)

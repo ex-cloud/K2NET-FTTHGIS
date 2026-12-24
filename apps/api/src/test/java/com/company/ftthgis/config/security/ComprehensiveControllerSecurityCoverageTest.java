@@ -39,6 +39,7 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "AuthDiscoveryController.getRealmConfig",
             "InternalTenantMembershipController.acceptMemberByEmail",
             "InternalSiemIngestController.ingestEvent",
+            "InternalWhatsAppBotController.handleInbound",
             
             // Webhook eksternal (Divalidasi via HMAC cryptographic signature di service/filter)
             "GithubWebhookController.handleWebhook",
@@ -58,6 +59,14 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "PublicCoverageController.checkPublicCoverage",
             "PublicInvoicePayController.getPublicInvoice",
             "PublicInvoicePayController.initiatePublicCheckout",
+            "PublicSelfCareController.getPortalInfo",
+            "PublicSelfCareController.requestOtp",
+            "PublicSelfCareController.verifyOtp",
+            "PublicSelfCareController.getOverview",
+            "PublicSelfCareController.getInvoices",
+            "PublicSelfCareController.initiateInvoiceCheckout",
+            "PublicSelfCareController.getTickets",
+            "PublicSelfCareController.createTicket",
             "PublicIotIngestController.ingestReading",
             "PublicEdgeAgentController.heartbeat",
             "PublicEdgeAgentController.claimNextJob",

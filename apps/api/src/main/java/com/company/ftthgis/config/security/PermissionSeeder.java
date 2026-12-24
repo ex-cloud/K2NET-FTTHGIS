@@ -155,6 +155,8 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("billing.packages.subscribe", "Subscribe Tenant Marketplace Packages","billing", SCOPE_TENANT),
             new PermissionData("subscribers.billing.view",   "View ISP Broadband Service Plans & Subscriber Subscriptions", "billing", SCOPE_TENANT),
             new PermissionData("subscribers.billing.manage", "Manage ISP Service Plans, Subscriptions & Lifecycle Isolir",  "billing", SCOPE_TENANT),
+            new PermissionData("selfcare.view",              "View Subscriber Self-Care Portal, Sessions & WhatsApp Bot Logs",        "billing", SCOPE_TENANT),
+            new PermissionData("selfcare.manage",            "Manage Subscriber Self-Care Portal, Issue Magic Links & WA Bot Config", "billing", SCOPE_TENANT),
             new PermissionData("wholesale.view",             "View B2B Dark Fiber & Duct Space Leases",                     "commercial", SCOPE_TENANT),
             new PermissionData("wholesale.manage",           "Manage B2B Dark Fiber Leases & Core Locks",                   "commercial", SCOPE_TENANT),
 
@@ -346,7 +348,7 @@ public class PermissionSeeder implements CommandLineRunner {
             "iot.view", "iot.manage", "network.upstream.view", "network.upstream.manage", "edge.agent.view", "edge.agent.manage", "cpe.acs.view", "cpe.acs.execute", "analytics.view",
             "inventory.view", "inventory.edit", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
-            "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage", "wholesale.view", "wholesale.manage",
+            "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage", "selfcare.view", "selfcare.manage", "wholesale.view", "wholesale.manage",
             "storage.files.view", "storage.files.upload", "storage.files.delete", "org.compliance.view");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
@@ -354,11 +356,11 @@ public class PermissionSeeder implements CommandLineRunner {
             "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "cpe.acs.execute", "analytics.view",
             "inventory.view", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.update", "task.update",
-            "storage.files.view", "storage.files.upload");
+            "selfcare.view", "storage.files.view", "storage.files.upload");
         // Viewer is strictly a read-only operational GIS & project observer — NEVER granted org/billing/security/team/audit permissions
         syncSystemRole("viewer", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view",
-            "network.view", "radius.view", "outage.view", "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "analytics.view", "inventory.view", "warehouse.view", "wholesale.view", "storage.files.view");
+            "network.view", "radius.view", "outage.view", "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "analytics.view", "inventory.view", "warehouse.view", "wholesale.view", "selfcare.view", "storage.files.view");
 
         // 5. Evict Hibernate L2 Cache AFTER mutations so fresh role mappings are immediately visible
         evictSecondLevelCache();

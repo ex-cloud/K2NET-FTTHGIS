@@ -59,6 +59,21 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
             @Param("startOfDay") LocalDateTime startOfDay
     );
 
+    @Query("SELECT t FROM Task t WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' AND t.referenceType = 'CUSTOMER' AND t.referenceId = :customerId ORDER BY t.createdAt DESC")
+    List<Task> findSubscriberTicketsByOrgAndCustomer(
+            @Param("orgId") UUID orgId,
+            @Param("customerId") String customerId
+    );
+
+    @Query("SELECT COUNT(t) FROM Task t WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' AND t.referenceType = 'CUSTOMER' AND t.referenceId = :customerId AND t.status NOT IN ('RESOLVED', 'CLOSED')")
+    long countOpenSubscriberTicketsByOrgAndCustomer(
+            @Param("orgId") UUID orgId,
+            @Param("customerId") String customerId
+    );
+
+    @Query("SELECT COUNT(t) FROM Task t WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' AND t.referenceType = 'CUSTOMER' AND t.status NOT IN ('RESOLVED', 'CLOSED')")
+    long countOpenSubscriberTicketsByOrg(@Param("orgId") UUID orgId);
+
     /** Count per-org and per-type for sequence generation (obsidianRef). */
     @Query("SELECT COUNT(t) FROM Task t WHERE t.organization.id = :orgId AND t.type = :type AND YEAR(t.createdAt) = :year AND MONTH(t.createdAt) = :month")
     long countTasksForMonth(

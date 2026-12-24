@@ -11,7 +11,10 @@ import com.company.ftthgis.service.TenantPackageSubscriptionService;
 import com.company.ftthgis.util.SecretEncryptionUtil;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,14 +29,19 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 @Transactional
+@Slf4j
 public class TenantPaymentConfigService {
 
     public static final Set<String> SUPPORTED_PROVIDERS = Set.of("XENDIT", "MIDTRANS", "TRIPAY", "DUITKU");
+    public static final String WA_TENANT_MAPPING_PREFIX = "wa:tenant:mapping:";
 
     private final TenantPaymentConfigRepository configRepository;
     private final OrganizationRepository organizationRepository;
     private final SecretEncryptionUtil secretEncryptionUtil;
     private final TenantPackageSubscriptionService packageSubscriptionService;
+
+    @Autowired(required = false)
+    private StringRedisTemplate redisTemplate;
 
     @Value("${app.tenant-base-domain:kdua.net}")
     private String tenantBaseDomain;
@@ -118,6 +126,7 @@ public class TenantPaymentConfigService {
         if (dto.getAutoGenerateEnabled() != null) cfg.setAutoGenerateEnabled(dto.getAutoGenerateEnabled());
         if (dto.getAutoIsolateOnOverdue() != null) cfg.setAutoIsolateOnOverdue(dto.getAutoIsolateOnOverdue());
 
+        String previousWaPhoneNumberId = cfg.getWaPhoneNumberId();
         if (dto.getWaBillingEnabled() != null) cfg.setWaBillingEnabled(dto.getWaBillingEnabled());
         if (dto.getWaPhoneNumberId() != null) {
             cfg.setWaPhoneNumberId(StringUtils.hasText(dto.getWaPhoneNumberId()) ? dto.getWaPhoneNumberId().trim() : null);
@@ -138,7 +147,28 @@ public class TenantPaymentConfigService {
         }
 
         TenantPaymentConfig saved = configRepository.save(cfg);
+        syncWhatsAppPhoneMapping(org.getSlug(), previousWaPhoneNumberId, saved.getWaPhoneNumberId());
         return toDto(saved, org);
+    }
+
+    public void syncWhatsAppPhoneMapping(String orgSlug, String previousPhoneNumberId, String currentPhoneNumberId) {
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            if (StringUtils.hasText(previousPhoneNumberId)
+                    && !previousPhoneNumberId.equals(currentPhoneNumberId)) {
+                redisTemplate.delete(WA_TENANT_MAPPING_PREFIX + previousPhoneNumberId.trim());
+            }
+            if (StringUtils.hasText(currentPhoneNumberId) && StringUtils.hasText(orgSlug)) {
+                redisTemplate.opsForValue().set(
+                        WA_TENANT_MAPPING_PREFIX + currentPhoneNumberId.trim(),
+                        orgSlug.trim().toLowerCase(Locale.ROOT)
+                );
+            }
+        } catch (Exception ex) {
+            log.warn("Non-fatal: failed syncing WA phoneNumberId mapping to Redis for org={}: {}", orgSlug, ex.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

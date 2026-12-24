@@ -13,5 +13,7 @@ public interface TenantPaymentConfigRepository extends JpaRepository<TenantPayme
 
     Optional<TenantPaymentConfig> findFirstByOrganizationId(UUID organizationId);
 
+    Optional<TenantPaymentConfig> findFirstByWaPhoneNumberId(String waPhoneNumberId);
+
     List<TenantPaymentConfig> findAllByAutoGenerateEnabledTrue();
 }

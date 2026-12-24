@@ -35,6 +35,11 @@ public interface SubscriberInvoiceRepository
 
     List<SubscriberInvoice> findByOrganizationId(UUID organizationId);
 
+    @Query("SELECT i FROM SubscriberInvoice i LEFT JOIN FETCH i.subscription s LEFT JOIN FETCH s.plan WHERE i.organization.id = :orgId AND i.customer.id = :customerId ORDER BY i.issueDate DESC, i.createdAt DESC")
+    List<SubscriberInvoice> findByOrganizationIdAndCustomerIdOrderByIssueDateDesc(
+            @Param("orgId") UUID orgId,
+            @Param("customerId") UUID customerId);
+
     @Query("SELECT i FROM SubscriberInvoice i WHERE i.organization.id = :orgId AND (:projectId IS NULL OR i.project.id = :projectId)")
     List<SubscriberInvoice> findAllByOrgAndOptionalProject(
             @Param("orgId") UUID orgId,
