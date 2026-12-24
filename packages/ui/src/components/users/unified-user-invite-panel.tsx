@@ -23,6 +23,7 @@ import {
   type UnifiedUserScope,
   type UnifiedTranslateFn,
   type UnifiedInviteSubmitPayload,
+  type DynamicModuleMeta,
   trKey,
   generateStrongCryptoPassword,
   resolveCanonicalRoleCode,
@@ -34,6 +35,7 @@ export interface UnifiedUserInvitePanelProps {
   scopeAccountName: string;
   roles: UnifiedRoleOption[];
   projects?: UnifiedProjectOption[];
+  modules?: DynamicModuleMeta[];
   isSubmitting?: boolean;
   t?: UnifiedTranslateFn;
   onCancel: () => void;
@@ -46,6 +48,7 @@ export function UnifiedUserInvitePanel({
   scopeAccountName,
   roles,
   projects = [],
+  modules,
   isSubmitting = false,
   t,
   onCancel,
@@ -344,6 +347,7 @@ export function UnifiedUserInvitePanel({
             projects={projects}
             selectedProjectId={selectedProjectId || "ALL"}
             onSelectProjectId={setSelectedProjectId}
+            modules={modules}
             t={t}
           />
         </div>

@@ -58,26 +58,13 @@ export function PermissionPoliciesAccordion({
     overall_roles: true,
   });
 
-  // Hybrid Dynamic Auto-Discovery (Opsi 2): Auto-fetch live modules registry
+  // Hybrid Dynamic Auto-Discovery (Opsi 2): Use pre-fetched authenticated modules when provided.
+  // Never fire an unauthenticated bare fetch() to /api/v1/modules (Kong JWT protected → 401).
   React.useEffect(() => {
     if (propModules && propModules.length > 0) {
       setDynamicModules(propModules);
-      return;
     }
-    if (typeof window !== "undefined") {
-      const qScope = scope === "platform" ? "system" : "tenant";
-      fetch(`/api/v1/modules?scope=${qScope}`)
-        .then((res) => (res.ok ? res.json() : []))
-        .then((data: DynamicModuleMeta[]) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setDynamicModules(data);
-          }
-        })
-        .catch(() => {
-          // Graceful fallback to static categories
-        });
-    }
-  }, [propModules, scope]);
+  }, [propModules]);
 
   const toggleGroup = (groupId: string) => {
     setExpandedGroups((prev) => ({

@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { UnifiedTranslateFn } from "@k2net/ui";
+import type { UnifiedRoleOption, UnifiedTranslateFn } from "@k2net/ui";
 import type { EditableTenantRole } from "./TenantRoleBuilderDialog";
 import type { UserDto } from "./TeamMembersTableSection";
 import { useTenantMemberMutations } from "./useTenantMemberMutations";
@@ -9,6 +9,8 @@ export interface UseTenantTeamMutationsArgs {
   orgSlug: string;
   t: UnifiedTranslateFn;
   queryClient: QueryClient;
+  selectedMember: UserDto | null;
+  unifiedRoleOptions: UnifiedRoleOption[];
   removingMember: UserDto | null;
   setRemovingMember: (m: UserDto | null) => void;
   setIsRemovingMember: (v: boolean) => void;
@@ -27,6 +29,8 @@ export function useTenantTeamMutations({
   orgSlug,
   t,
   queryClient,
+  selectedMember,
+  unifiedRoleOptions,
   removingMember,
   setRemovingMember,
   setIsRemovingMember,
@@ -44,6 +48,8 @@ export function useTenantTeamMutations({
     orgSlug,
     t,
     queryClient,
+    selectedMember,
+    unifiedRoleOptions,
     removingMember,
     setRemovingMember,
     setIsRemovingMember,

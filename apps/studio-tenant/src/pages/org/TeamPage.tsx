@@ -18,12 +18,21 @@ import {
   type UserDto,
 } from "../../components/team/TeamMembersTableSection";
 import { useTenantTeamPage } from "../../components/team/useTenantTeamPage";
+import { usePublicModules } from "../../hooks/use-public-modules";
 import { TenantAuditExplorer } from "../../components/audit";
 import { TenantFeatureUpgradeModal } from "../../components/system/TenantFeatureUpgradeModal";
 
 export function TeamPage() {
   const navigate = useNavigate();
   const state = useTenantTeamPage();
+  const { data: publicModules = [] } = usePublicModules();
+  const tenantModulesMeta = React.useMemo(
+    () =>
+      publicModules
+        .filter((m) => (m.scope || "").toUpperCase() === "TENANT")
+        .map((m) => ({ code: m.code, name: m.name, description: m.description, scope: m.scope })),
+    [publicModules]
+  );
   const { t, translate, orgSlug, subView, memberViewMode, selectedMember } = state;
 
   const isMembersDirectory = subView === "members" && memberViewMode === "list";
@@ -114,6 +123,7 @@ export function TeamPage() {
                 scopeAccountName={scopeAccountName}
                 roles={state.unifiedRoleOptions}
                 projects={state.tenantProjects}
+                modules={tenantModulesMeta}
                 isSubmitting={state.isSubmittingInvite}
                 t={translate}
                 onCancel={() => state.setMemberViewMode("list")}
@@ -130,6 +140,7 @@ export function TeamPage() {
                   user={selectedMember}
                   roles={state.unifiedRoleOptions}
                   projects={state.tenantProjects}
+                  modules={tenantModulesMeta}
                   isSaving={state.isSavingEdit}
                   isDeleting={state.isRemovingMember}
                   isResendingVerification={

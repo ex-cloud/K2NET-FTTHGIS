@@ -24,6 +24,7 @@ import {
   type UnifiedTranslateFn,
   type UnifiedEditSubmitPayload,
   type UnifiedResetPasswordPayload,
+  type DynamicModuleMeta,
   trKey,
   generateStrongCryptoPassword,
   resolveCanonicalRoleCode,
@@ -36,6 +37,7 @@ export interface UnifiedUserEditPolicyPanelProps {
   user: UnifiedUserRecord;
   roles: UnifiedRoleOption[];
   projects?: UnifiedProjectOption[];
+  modules?: DynamicModuleMeta[];
   isSaving?: boolean;
   isDeleting?: boolean;
   isResendingVerification?: boolean;
@@ -55,6 +57,7 @@ export function UnifiedUserEditPolicyPanel({
   user,
   roles,
   projects = [],
+  modules,
   isSaving = false,
   isDeleting = false,
   isResendingVerification = false,
@@ -152,13 +155,20 @@ export function UnifiedUserEditPolicyPanel({
   const initialCleanPhone = user.phone && user.phone !== "—" ? user.phone : "";
   const initialCleanStatus =
     (user.status || "ACTIVE").toUpperCase() === "SUSPENDED" ? "SUSPENDED" : "ACTIVE";
+  const initialProjectId =
+    user.projectRoles && user.projectRoles.length > 0
+      ? user.projectRoles[0].projectId
+      : "";
+  const normalizedSelectedProjectId =
+    selectedProjectId && selectedProjectId !== "ALL" ? selectedProjectId : "";
 
   const isDirty =
     fullName.trim() !== (user.fullName || user.username || "").trim() ||
     phone.trim() !== initialCleanPhone.trim() ||
     jobTitle.trim() !== (user.jobTitle || "").trim() ||
     status !== initialCleanStatus ||
-    selectedRoleName.toLowerCase() !== (user.roleName || "viewer").toLowerCase();
+    selectedRoleName.toLowerCase() !== (user.roleName || "viewer").toLowerCase() ||
+    normalizedSelectedProjectId !== initialProjectId;
 
   const statusUpper = (user.status || "ACTIVE").toUpperCase();
   const isEmailVerified =
@@ -186,7 +196,7 @@ export function UnifiedUserEditPolicyPanel({
       roleId: selectedRoleId,
       roleName: selectedRoleName,
       status,
-      projectId: selectedProjectId,
+      projectId: normalizedSelectedProjectId,
       reason: reason.trim() || "Administrative policy & profile update",
     });
   };
@@ -310,6 +320,7 @@ export function UnifiedUserEditPolicyPanel({
             projects={projects}
             selectedProjectId={selectedProjectId || "ALL"}
             onSelectProjectId={setSelectedProjectId}
+            modules={modules}
             t={t}
           />
 

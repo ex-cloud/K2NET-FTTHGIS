@@ -138,6 +138,8 @@ export function useTenantTeamPage() {
     orgSlug,
     t: translate,
     queryClient,
+    selectedMember,
+    unifiedRoleOptions,
     removingMember,
     setRemovingMember,
     setIsRemovingMember,

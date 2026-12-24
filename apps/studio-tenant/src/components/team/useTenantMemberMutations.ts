@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type {
   UnifiedInviteSubmitPayload,
   UnifiedEditSubmitPayload,
+  UnifiedRoleOption,
   UnifiedTranslateFn,
 } from "@k2net/ui";
 import { apiClient } from "../../lib/api-client";
@@ -13,6 +14,8 @@ export interface UseTenantMemberMutationsArgs {
   orgSlug: string;
   t: UnifiedTranslateFn;
   queryClient: QueryClient;
+  selectedMember: UserDto | null;
+  unifiedRoleOptions: UnifiedRoleOption[];
   removingMember: UserDto | null;
   setRemovingMember: (m: UserDto | null) => void;
   setIsRemovingMember: (v: boolean) => void;
@@ -61,10 +64,89 @@ async function requestUpdateMember(payload: UnifiedEditSubmitPayload) {
   });
 }
 
+async function removeMemberFromProject(projectId: string, userId: string): Promise<void> {
+  const members = await apiClient<Array<{ id: string; userId?: string }>>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/members`
+  );
+  const match = Array.isArray(members)
+    ? members.find((m) => m.userId === userId)
+    : undefined;
+  if (match?.id) {
+    await apiClient(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(match.id)}`,
+      { method: "DELETE" }
+    );
+  }
+}
+
+async function syncMemberProjectAssignment(args: {
+  userId: string;
+  selectedMember: UserDto | null;
+  targetProjectId?: string;
+  roleId: number | null;
+  roleName: string;
+}): Promise<void> {
+  const { userId, selectedMember, targetProjectId, roleId, roleName } = args;
+  const normalizedNext =
+    targetProjectId && targetProjectId !== "ALL" ? targetProjectId.trim() : "";
+  const prevRoles = selectedMember?.projectRoles ?? [];
+  const prevProjectIds = prevRoles.map((pr) => pr.projectId);
+  const initialPrimary = prevProjectIds[0] ?? "";
+  const roleChangedOnPrimary =
+    normalizedNext !== "" &&
+    normalizedNext === initialPrimary &&
+    (prevRoles[0]?.roleName || "").toLowerCase() !== roleName.toLowerCase();
+
+  if (normalizedNext && (normalizedNext !== initialPrimary || roleChangedOnPrimary)) {
+    if (roleId != null) {
+      await apiClient(`/api/v1/projects/${encodeURIComponent(normalizedNext)}/members`, {
+        method: "POST",
+        body: JSON.stringify({ userId, roleId }),
+      });
+    }
+    if (initialPrimary && initialPrimary !== normalizedNext && prevProjectIds.length === 1) {
+      await removeMemberFromProject(initialPrimary, userId);
+    }
+    return;
+  }
+
+  if (!normalizedNext && prevProjectIds.length > 0) {
+    for (const pid of prevProjectIds) {
+      await removeMemberFromProject(pid, userId);
+    }
+  }
+}
+
+async function requestResendVerification(orgSlug: string, memberId: string) {
+  return apiClient(
+    `/api/v1/organizations/${encodeURIComponent(orgSlug)}/members/${encodeURIComponent(memberId)}/resend-invitation`,
+    { method: "POST" }
+  );
+}
+
+async function requestRemoveOrgMember(orgSlug: string, memberId: string) {
+  return apiClient(
+    `/api/v1/organizations/${encodeURIComponent(orgSlug)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" }
+  );
+}
+
+async function requestToggleMemberStatus(memberId: string, nextStatus: string) {
+  return apiClient(`/api/v1/users/${encodeURIComponent(memberId)}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      status: nextStatus,
+      reason: "Status toggled by Tenant Administrator",
+    }),
+  });
+}
+
 export function useTenantMemberMutations({
   orgSlug,
   t,
   queryClient,
+  selectedMember,
+  unifiedRoleOptions,
   removingMember,
   setRemovingMember,
   setIsRemovingMember,
@@ -91,16 +173,9 @@ export function useTenantMemberMutations({
       if (!member?.id) return;
       setResendingMemberId(member.id);
       try {
-        await apiClient(
-          `/api/v1/organizations/${encodeURIComponent(orgSlug)}/members/${encodeURIComponent(member.id)}/resend-invitation`,
-          { method: "POST" }
-        );
-        toast.success(
-          t("users.resend_verification_success", { email: member.email })
-        );
-        await queryClient.invalidateQueries({
-          queryKey: ["tenant-team-members"],
-        });
+        await requestResendVerification(orgSlug, member.id);
+        toast.success(t("users.resend_verification_success", { email: member.email }));
+        await queryClient.invalidateQueries({ queryKey: ["tenant-team-members"] });
       } catch (err: unknown) {
         toast.error((err as Error)?.message || t("common.error"));
       } finally {
@@ -121,9 +196,7 @@ export function useTenantMemberMutations({
             : t("users.invite_success", { email: payload.email })
         );
         setMemberViewMode("list");
-        await queryClient.invalidateQueries({
-          queryKey: ["tenant-team-members", orgSlug],
-        });
+        await queryClient.invalidateQueries({ queryKey: ["tenant-team-members", orgSlug] });
       } catch (err: unknown) {
         toast.error((err as Error)?.message || t("common.error"));
       } finally {
@@ -138,49 +211,41 @@ export function useTenantMemberMutations({
       setIsSavingEdit(true);
       try {
         await requestUpdateMember(payload);
+        const resolvedRoleId =
+          payload.roleId ??
+          unifiedRoleOptions.find((r) => r.name.toLowerCase() === payload.roleName.toLowerCase())?.id ??
+          null;
+        await syncMemberProjectAssignment({
+          userId: payload.id,
+          selectedMember,
+          targetProjectId: payload.projectId,
+          roleId: resolvedRoleId,
+          roleName: payload.roleName,
+        });
         toast.success(t("users.member_updated_success"));
         setMemberViewMode("list");
         setSelectedMember(null);
-        await queryClient.invalidateQueries({
-          queryKey: ["tenant-team-members", orgSlug],
-        });
-        await queryClient.invalidateQueries({
-          queryKey: ["user-profile-pbac"],
-        });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["tenant-team-members", orgSlug] }),
+          queryClient.invalidateQueries({ queryKey: ["project-members"] }),
+          queryClient.invalidateQueries({ queryKey: ["user-profile-pbac"] }),
+        ]);
       } catch (err: unknown) {
         toast.error((err as Error)?.message || t("common.error"));
       } finally {
         setIsSavingEdit(false);
       }
     },
-    [
-      orgSlug,
-      queryClient,
-      setIsSavingEdit,
-      setMemberViewMode,
-      setSelectedMember,
-      t,
-    ]
+    [orgSlug, queryClient, selectedMember, setIsSavingEdit, setMemberViewMode, setSelectedMember, t, unifiedRoleOptions]
   );
 
   const handleToggleStatus = React.useCallback(
     async (member: UserDto) => {
-      const nextStatus =
-        (member.status || "").toUpperCase() === "SUSPENDED"
-          ? "ACTIVE"
-          : "SUSPENDED";
+      const nextStatus = (member.status || "").toUpperCase() === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
       try {
-        await apiClient(`/api/v1/users/${encodeURIComponent(member.id)}`, {
-          method: "PUT",
-          body: JSON.stringify({
-            status: nextStatus,
-            reason: "Status toggled by Tenant Administrator",
-          }),
-        });
+        await requestToggleMemberStatus(member.id, nextStatus);
         toast.success(t("users.member_updated_success"));
-        await queryClient.invalidateQueries({
-          queryKey: ["tenant-team-members", orgSlug],
-        });
+        await queryClient.invalidateQueries({ queryKey: ["tenant-team-members", orgSlug] });
       } catch (err: unknown) {
         toast.error((err as Error)?.message || t("common.error"));
       }
@@ -192,58 +257,34 @@ export function useTenantMemberMutations({
     async (memberId: string) => {
       setIsRemovingMember(true);
       try {
-        await apiClient(
-          `/api/v1/organizations/${encodeURIComponent(orgSlug)}/members/${encodeURIComponent(memberId)}`,
-          { method: "DELETE" }
-        );
+        await requestRemoveOrgMember(orgSlug, memberId);
         toast.success(t("users.member_removed_success"));
         setMemberViewMode("list");
         setSelectedMember(null);
-        await queryClient.invalidateQueries({
-          queryKey: ["tenant-team-members"],
-        });
+        await queryClient.invalidateQueries({ queryKey: ["tenant-team-members"] });
       } catch (err: unknown) {
         toast.error((err as Error)?.message || t("common.error"));
       } finally {
         setIsRemovingMember(false);
       }
     },
-    [
-      orgSlug,
-      queryClient,
-      setIsRemovingMember,
-      setMemberViewMode,
-      setSelectedMember,
-      t,
-    ]
+    [orgSlug, queryClient, setIsRemovingMember, setMemberViewMode, setSelectedMember, t]
   );
 
   const handleConfirmRemoveMember = React.useCallback(async () => {
     if (!removingMember) return;
     setIsRemovingMember(true);
     try {
-      await apiClient(
-        `/api/v1/organizations/${encodeURIComponent(orgSlug)}/members/${removingMember.id}`,
-        { method: "DELETE" }
-      );
+      await requestRemoveOrgMember(orgSlug, removingMember.id);
       toast.success(t("users.member_removed_success"));
-      await queryClient.invalidateQueries({
-        queryKey: ["tenant-team-members"],
-      });
+      await queryClient.invalidateQueries({ queryKey: ["tenant-team-members"] });
       setRemovingMember(null);
     } catch (err: unknown) {
       toast.error((err as Error)?.message || t("common.error"));
     } finally {
       setIsRemovingMember(false);
     }
-  }, [
-    orgSlug,
-    queryClient,
-    removingMember,
-    setIsRemovingMember,
-    setRemovingMember,
-    t,
-  ]);
+  }, [orgSlug, queryClient, removingMember, setIsRemovingMember, setRemovingMember, t]);
 
   return {
     handleCopyEmail,
