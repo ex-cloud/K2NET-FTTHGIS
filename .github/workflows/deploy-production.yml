@@ -414,8 +414,10 @@ jobs:
             VITE_GIT_BRANCH=${{ github.ref_name }}
             VITE_GIT_COMMIT=${{ github.sha }}
             VITE_TURNSTILE_SITE_KEY=0x4AAAAAAFqzoRy-yUZNkjii
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=frontend-admin
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/k2net-ftthgis/frontend-admin:latest
+          cache-to: type=gha,mode=max,scope=frontend-admin
           platforms: linux/amd64
 
   docker-build-frontend-tenant:
@@ -462,8 +464,10 @@ jobs:
             VITE_GIT_BRANCH=${{ github.ref_name }}
             VITE_GIT_COMMIT=${{ github.sha }}
             VITE_TURNSTILE_SITE_KEY=0x4AAAAAAFq1LAd5fwZMDgz5
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=frontend-tenant
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/k2net-ftthgis/frontend-tenant:latest
+          cache-to: type=gha,mode=max,scope=frontend-tenant
           platforms: linux/amd64
 
   docker-build-backend:
@@ -506,8 +510,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=backend
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/k2net-ftthgis/backend:latest
+          cache-to: type=gha,mode=max,scope=backend
           platforms: linux/amd64
 
   docker-build-gateways:
@@ -555,8 +561,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=gateway-${{ matrix.service }}
+            type=registry,ref=ghcr.io/${{ github.repository_owner }}/k2net-ftthgis/${{ matrix.service }}:latest
+          cache-to: type=gha,mode=max,scope=gateway-${{ matrix.service }}
           platforms: linux/amd64
 
   docker-build-edge-agent:
@@ -755,7 +763,13 @@ jobs:
 
               if [ "$CHANGED" == "true" ]; then
                 echo "Deploying gateway: $svc..."
-                docker pull ghcr.io/ex-cloud/k2net-ftthgis/$svc:latest || true
+                for attempt in 1 2; do
+                  if timeout 300 docker pull ghcr.io/ex-cloud/k2net-ftthgis/$svc:latest; then
+                    break
+                  fi
+                  echo "⚠️ Pull $svc attempt $attempt stalled/failed, retrying..."
+                  sleep 3
+                done
                 docker compose -f docker-compose.gateways.yml up -d --no-build $svc || (docker compose -f docker-compose.gateways.yml rm -f -s $svc 2>/dev/null || true && docker compose -f docker-compose.gateways.yml up -d --no-build $svc)
               fi
             done
@@ -771,12 +785,12 @@ jobs:
               bash scripts/deploy.sh production frontend-tenant
             fi
 
-            # [Step D: Self-Healing Assurance] Pastikan semua 12 Core Gateways & BFF tetap berjalan aktif
+            # [Step D: Self-Healing Assurance] Pastikan semua 16 Core Gateways & BFF (termasuk gateway-ai) tetap berjalan aktif
             echo "Memvalidasi keberadaan seluruh Core Gateways (Self-Healing)..."
             docker compose -f docker-compose.gateways.yml up -d --no-build \
               map-gateway notification-gateway payment-gateway storage-gateway \
               gateway-whatsapp gateway-scheduler gateway-export gateway-olt \
-              gateway-audit poller gateway-task observability-gateway gateway-auth gateway-radius gateway-iot 2>/dev/null || true
+              gateway-audit poller gateway-task observability-gateway gateway-auth gateway-radius gateway-iot gateway-ai 2>/dev/null || true
 
             echo "=== [3/3] Verifikasi Container Status ==="
             docker ps --filter "name=ftth-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

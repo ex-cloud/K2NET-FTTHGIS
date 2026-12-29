@@ -1,5 +1,5 @@
 # ─── Stage 1: Builder ─────────────────────────────────────────────────────────
-FROM python:3.11-slim AS builder
+FROM python:3.11.18-slim-trixie AS builder
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 
 # ─── Stage 2: Runtime ─────────────────────────────────────────────────────────
-FROM python:3.11-slim AS runtime
+FROM python:3.11.18-slim-trixie AS runtime
 
 WORKDIR /app
 
@@ -32,11 +32,8 @@ RUN groupadd -r aigateway && useradd -r -g aigateway -s /bin/false aigateway
 # Copy installed packages dari builder
 COPY --from=builder /install /usr/local
 
-# Copy application code
-COPY gateway-ai/app/ ./app/
-
-# Ownership
-RUN chown -R aigateway:aigateway /app
+# Copy application code with ownership directly (avoids duplicate chown layer)
+COPY --chown=aigateway:aigateway gateway-ai/app/ ./app/
 
 USER aigateway
 
