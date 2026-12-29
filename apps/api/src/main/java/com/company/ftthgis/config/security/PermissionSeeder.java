@@ -195,6 +195,9 @@ public class PermissionSeeder implements CommandLineRunner {
             new PermissionData("ai.copilot.use",      "Use Tenant AI Copilot & Assistant",         "ai", SCOPE_TENANT),
             new PermissionData("ai.knowledge.manage", "Manage Tenant AI Knowledge Hub & Auto-RAG", "ai", SCOPE_TENANT),
 
+            // field (tenant) — PWA Mobile Technician Offline-First Field Ops (ADR-0046 / V123)
+            new PermissionData("field.ops.use",       "Use Mobile Field Technician PWA & Offline Sync", "field", SCOPE_TENANT),
+
             // ================= SYSTEM SCOPE PERMISSIONS =================
             // system — platform-level administration
             new PermissionData("system.organizations.view",              "View Organizations Directory",                       "system", SCOPE_SYSTEM),
@@ -354,14 +357,14 @@ public class PermissionSeeder implements CommandLineRunner {
             "ticket.view", "ticket.create", "ticket.update", "ticket.assign", "task.update",
             "customer.view", "report.view", "subscribers.billing.view", "subscribers.billing.manage", "selfcare.view", "selfcare.manage", "wholesale.view", "wholesale.manage",
             "storage.files.view", "storage.files.upload", "storage.files.delete", "org.compliance.view",
-            "ai.copilot.use", "ai.knowledge.manage");
+            "ai.copilot.use", "ai.knowledge.manage", "survey.create", "field.ops.use");
         syncSystemRole("technician", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view", "sales.feasibility.check",
             "network.view", "radius.view", "olt.provision", "olt.reboot", "outage.view",
             "iot.view", "network.upstream.view", "edge.agent.view", "cpe.acs.view", "cpe.acs.execute", "analytics.view",
             "inventory.view", "warehouse.view", "warehouse.manage",
             "ticket.view", "ticket.update", "task.update",
-            "selfcare.view", "storage.files.view", "storage.files.upload", "ai.copilot.use");
+            "selfcare.view", "storage.files.view", "storage.files.upload", "ai.copilot.use", "survey.create", "field.ops.use");
         // Viewer is strictly a read-only operational GIS & project observer — NEVER granted org/billing/security/team/audit permissions
         syncSystemRole("viewer", allPermissionsInDb,
             "dashboard.view", "projects.view", "map.view", "zones.view", "coverage.view",
