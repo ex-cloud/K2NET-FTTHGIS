@@ -581,7 +581,7 @@ async def sync_topology_snapshots(tenant_id: uuid.UUID, project_id: Optional[str
             raw_text="\n".join(lines),
             required_permission="network.view",
             project_id=pid,
-            deep_link_url=f"/project/{pid}/gis/topology",
+            deep_link_url=f"/project/{pid}/infrastructure/topology",
             enable_dlp=bool(cfg.get("enable_dlp_redaction", True)),
             max_documents=int(cfg.get("max_indexed_documents", 25)),
         )

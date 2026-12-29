@@ -298,6 +298,18 @@ async def stream_chat_response(
             if attachment_blocks:
                 contexts = attachment_blocks + contexts
 
+            # Deduplicate citation badges by (source_type, document_id/title) so the same SOP isn't shown 4x
+            deduped_sources: list[dict] = []
+            seen_source_keys: set[tuple[str, str]] = set()
+            for src in sources:
+                s_type = str(src.get("source_type") or "KB")
+                s_key = str(src.get("document_id") or src.get("title") or "")
+                if (s_type, s_key) in seen_source_keys:
+                    continue
+                seen_source_keys.add((s_type, s_key))
+                deduped_sources.append(src)
+            sources = deduped_sources
+
             # ── 5. Kirim trace, sources, actions & follow-ups ──────────────────
             if sources:
                 methods = {s.get("search_method", "vector") for s in sources}
@@ -322,7 +334,8 @@ async def stream_chat_response(
                     "(seperti topologi Docker container, konfigurasi Kong API Gateway, MinIO S3 credentials, port internal 5001-5016, direktori server /opt/project5, atau root credentials) "
                     "maupun data milik tenant lain.\n"
                     "- Jika konteks mengandung [LIVE DATABASE TELEMETRY], gunakan angka eksak tersebut dan JANGAN mengarang angka sendiri.\n"
-                    "- Jika konteks mengandung [PBAC ACCESS NOTICE], jelaskan dengan sopan bahwa role pengguna saat ini belum memiliki izin tersebut."
+                    "- Jika konteks mengandung [PBAC ACCESS NOTICE], jelaskan dengan sopan bahwa role pengguna saat ini belum memiliki izin tersebut.\n"
+                    "- FORMAT JAWABAN: Gunakan Markdown rapi (tabel GFM dengan garis pemisah standar `| Col | Col |`) dan tuliskan rumus teknis dengan notasi Unicode/teks biasa yang mudah dibaca (contoh: `Total Loss (dB) = α_fiber × L + N_splice × 0.05 dB`). DILARANG menulis sintaks LaTeX mentah (`$...$`, `$$...$$`, `\\text{}`, `\\mathbf{}`)."
                 )
                 if payload.page_context:
                     active_system_prompt += f"\n- Pengguna sedang berada di halaman aplikasi: {payload.page_context}."

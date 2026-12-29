@@ -82,6 +82,7 @@ export interface AiSessionDto {
   title: string;
   context_scope: string;
   model_used: string;
+  message_count?: number;
   created_at: string;
   updated_at: string;
 }

@@ -109,6 +109,7 @@ export interface StoredChatSession {
   title: string;
   createdAt: string;
   updatedAt?: string;
+  messageCount?: number;
   messages: ChatMessage[];
   [key: string]: any;
 }

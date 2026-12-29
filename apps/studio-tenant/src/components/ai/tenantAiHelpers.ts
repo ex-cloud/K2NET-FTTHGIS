@@ -14,6 +14,18 @@ import { extractTenantSlug } from "../../lib/keycloak-config";
 
 const UUID_RE = /\/project\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
+export function normalizeTenantDeepLink(rawUrl: string): string {
+  const url = (rawUrl || "").trim();
+  if (!url) return "/projects";
+  if (url.includes("/gis/topology")) {
+    return url.replace("/gis/topology", "/infrastructure/topology");
+  }
+  if (url === "/subscribers/invoices") {
+    return "/customer-billing/invoices";
+  }
+  return url;
+}
+
 export function detectRouteContext(): { projectId: string | null; pageLabel: string; pagePath: string } {
   if (typeof window === "undefined") {
     return { projectId: null, pageLabel: "Workspace", pagePath: "/" };
@@ -24,9 +36,10 @@ export function detectRouteContext(): { projectId: string | null; pageLabel: str
 
   if (path.includes("/issues/outages")) return { projectId, pageLabel: "Outage Radar", pagePath: path };
   if (path.includes("/issues/tickets")) return { projectId, pageLabel: "Trouble Tickets", pagePath: path };
-  if (path.includes("/gis/topology") || path.includes("/gis/canvas")) {
+  if (path.includes("/infrastructure/topology") || path.includes("/infrastructure/canvas") || path.includes("/gis/topology")) {
     return { projectId, pageLabel: "GIS Topology", pagePath: path };
   }
+  if (path.includes("/inventory/odp")) return { projectId, pageLabel: "ODP Inventory", pagePath: path };
   if (path.includes("/files")) return { projectId, pageLabel: "File Vault", pagePath: path };
   if (path.includes("/subscribers")) return { projectId, pageLabel: "Subscribers & BSS", pagePath: path };
   if (path.includes("/settings/compliance")) return { projectId, pageLabel: "B2B Compliance", pagePath: path };
@@ -158,9 +171,16 @@ export function upsertSessionInList(
 ): StoredChatSession[] {
   const now = new Date().toISOString();
   if (prev.some((s) => s.id === sessionId)) {
-    return prev.map((s) => (s.id === sessionId ? { ...s, updatedAt: now } : s));
+    return prev.map((s) =>
+      s.id === sessionId
+        ? { ...s, updatedAt: now, messageCount: (s.messageCount ?? 0) + 2 }
+        : s
+    );
   }
-  return [{ id: sessionId, title: title.slice(0, 48), createdAt: now, updatedAt: now, messages: [] }, ...prev];
+  return [
+    { id: sessionId, title: title.slice(0, 48), createdAt: now, updatedAt: now, messageCount: 2, messages: [] },
+    ...prev,
+  ];
 }
 
 export async function uploadAttachmentToVault(
@@ -241,7 +261,7 @@ export async function executeAgentSafeAction(
   onNavigate?: (url: string) => void
 ): Promise<void> {
   if (action.type === "NAVIGATE" && action.payload?.url) {
-    onNavigate?.(String(action.payload.url));
+    onNavigate?.(normalizeTenantDeepLink(String(action.payload.url)));
     return;
   }
   if (action.type === "EXPORT_MARKDOWN") {

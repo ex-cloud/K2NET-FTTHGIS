@@ -20,13 +20,14 @@ async def list_sessions(
 ):
     """Ambil daftar sesi aktif (non-archived) milik user & tenant saat ini."""
     sql = text("""
-        SELECT id, tenant_id, user_id, title, context_scope, model_used,
-               is_archived, created_at, updated_at
-        FROM ai_chat_sessions
-        WHERE tenant_id = :tenant_id
-          AND user_id   = CAST(:actor_id AS uuid)
-          AND is_archived = FALSE
-        ORDER BY updated_at DESC
+        SELECT s.id, s.tenant_id, s.user_id, s.title, s.context_scope, s.model_used,
+               s.is_archived, s.created_at, s.updated_at,
+               (SELECT COUNT(*) FROM ai_chat_messages m WHERE m.session_id = s.id) AS message_count
+        FROM ai_chat_sessions s
+        WHERE s.tenant_id = :tenant_id
+          AND s.user_id   = CAST(:actor_id AS uuid)
+          AND s.is_archived = FALSE
+        ORDER BY s.updated_at DESC
         LIMIT 50
     """)
     try:

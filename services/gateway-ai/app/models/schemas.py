@@ -225,6 +225,7 @@ class ChatSessionResponse(BaseModel):
     context_scope: str
     model_used: str
     is_archived: bool
+    message_count: int = 0
     created_at: datetime
     updated_at: datetime
 

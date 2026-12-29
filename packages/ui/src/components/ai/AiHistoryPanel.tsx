@@ -102,11 +102,17 @@ export function AiHistoryPanel({
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
-                      {s.messages && (
-                        <span className="text-[9px] text-muted-foreground/60">
-                          • {s.messages.length} pesan
-                        </span>
-                      )}
+                      {(() => {
+                        const msgCount =
+                          typeof s.messageCount === "number"
+                            ? s.messageCount
+                            : (s.messages?.length ?? 0);
+                        return msgCount > 0 ? (
+                          <span className="text-[9px] text-muted-foreground/60">
+                            • {msgCount} pesan
+                          </span>
+                        ) : null;
+                      })()}
                     </p>
                   </div>
 

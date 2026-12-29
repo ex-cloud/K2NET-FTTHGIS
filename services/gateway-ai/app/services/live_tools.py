@@ -78,7 +78,7 @@ async def tool_odp_capacity_status(
     if not items:
         lines.append("- Belum ada data ODP aktif pada cakupan proyek ini.")
 
-    deep_link = f"/project/{active_project_id}/gis/topology" if active_project_id else "/projects"
+    deep_link = f"/project/{active_project_id}/inventory/odp" if active_project_id else "/projects"
     return {
         "tool": "odp_capacity_status",
         "status": "OK",
@@ -309,7 +309,7 @@ async def tool_billing_arrears_summary(
         "status": "OK",
         "title": "Live Telemetry: Billing & Arrears",
         "summary_text": "\n".join(lines),
-        "deep_link_url": "/subscribers/invoices",
+        "deep_link_url": "/customer-billing/invoices",
         "data": {"rows": [dict(r) for r in rows]},
     }
 

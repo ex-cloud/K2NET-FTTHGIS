@@ -173,8 +173,18 @@ export function AiMessageBubble({
   const textContent = message.text || message.content || "";
   const isUser = message.role === "user" || message.sender === "user";
 
-  const normalizedSources: DocumentSource[] = (message.sources || [])
-    .filter((s): s is DocumentSource => typeof s === "object" && s !== null);
+  const normalizedSources: DocumentSource[] = (() => {
+    const seen = new Set<string>();
+    const result: DocumentSource[] = [];
+    for (const s of message.sources || []) {
+      if (typeof s !== "object" || s === null) continue;
+      const key = `${s.source_type || "KB"}::${s.document_id || s.title || s.doc_name || ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(s);
+    }
+    return result;
+  })();
 
   const handleCopy = useCallback(async () => {
     if (onCopy) {

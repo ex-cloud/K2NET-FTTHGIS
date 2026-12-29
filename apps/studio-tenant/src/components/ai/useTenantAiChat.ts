@@ -30,6 +30,7 @@ import {
   detectRouteContext,
   executeAgentSafeAction,
   mapSessionMessagesToUi,
+  normalizeTenantDeepLink,
   uploadAttachmentToVault,
   upsertSessionInList,
   upsertTraceStep,
@@ -68,7 +69,16 @@ export function useTenantAiChat(selectedModel = "gemini-2.5-flash") {
       fetchTenantKnowledgeConfig().catch(() => null),
     ]).then(([sessRows, cfg]) => {
       if (cancelled) return;
-      setSessions(sessRows.map((s) => ({ id: s.id, title: s.title, createdAt: s.created_at, updatedAt: s.updated_at, messages: [] })));
+      setSessions(
+        sessRows.map((s) => ({
+          id: s.id,
+          title: s.title,
+          createdAt: s.created_at,
+          updatedAt: s.updated_at,
+          messageCount: s.message_count ?? 0,
+          messages: [],
+        }))
+      );
       if (cfg?.quota) setQuota(cfg.quota);
     });
     return () => { cancelled = true; };
@@ -197,11 +207,19 @@ export function useTenantAiChat(selectedModel = "gemini-2.5-flash") {
     handleCopy: (_id: string, text: string) => { void navigator.clipboard.writeText(text); toast.success("Jawaban disalin."); },
     handleFeedback: (messageId: string, type: "like" | "dislike") => { void submitAiFeedback({ session_id: activeSessionId, message_id: messageId, feedback_type: type }); toast.success("Terima kasih atas masukan Anda."); },
     handleSearchMentions: (q: string) => searchAiMentionResources(q, effectiveProjectId),
-    handleSelectMention: (item: MentionResourceItem) => { if (item.type === "project") setManualProjectId(item.id); setMentions((prev) => (prev.some((m) => m.id === item.id && m.type === item.type) ? prev : [...prev, item])); },
+    handleSelectMention: (item: MentionResourceItem) => {
+      if (item.type === "project") {
+        setManualProjectId(item.id);
+        return;
+      }
+      setMentions((prev) => (prev.some((m) => m.id === item.id && m.type === item.type) ? prev : [...prev, item]));
+    },
     handleRemoveMention: (id: string) => setMentions((prev) => prev.filter((m) => m.id !== id)),
     handleSelectSlashCommand: (cmd: SlashCommandItem) => { if (cmd.projectId) { setManualProjectId(cmd.projectId); toast.info(`Konteks AI difokuskan ke proyek ${cmd.label}`); } },
     handleRemoveAttachment: (id: string) => setAttachments((prev) => prev.filter((a) => a.id !== id)),
     handleExecuteAction: (action: AgentSafeAction, msg: ChatMessage, onNav?: (url: string) => void) => executeAgentSafeAction(action, msg, effectiveProjectId, onNav),
-    handleNavigateSource: (src: DocumentSource, onNav?: (url: string) => void) => { if (src.deep_link_url && onNav) onNav(src.deep_link_url); },
+    handleNavigateSource: (src: DocumentSource, onNav?: (url: string) => void) => {
+      if (src.deep_link_url && onNav) onNav(normalizeTenantDeepLink(src.deep_link_url));
+    },
   };
 }

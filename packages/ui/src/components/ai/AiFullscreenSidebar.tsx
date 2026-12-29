@@ -111,9 +111,15 @@ export function AiFullscreenSidebar({
                       hour: "2-digit",
                       minute: "2-digit",
                     })}
-                    {s.messages && (
-                      <span className="text-[9px]">• {s.messages.length} pesan</span>
-                    )}
+                    {(() => {
+                      const msgCount =
+                        typeof s.messageCount === "number"
+                          ? s.messageCount
+                          : (s.messages?.length ?? 0);
+                      return msgCount > 0 ? (
+                        <span className="text-[9px]">• {msgCount} pesan</span>
+                      ) : null;
+                    })()}
                   </p>
                 </div>
 

@@ -103,6 +103,49 @@ function CodeBlock({
   );
 }
 
+function cleanLatexSegment(segment: string): string {
+  // Replace LaTeX math expressions ($...$ and $$...$$) outside code blocks with readable technical Unicode
+  const formatFormula = (raw: string): string => {
+    let s = raw.trim();
+    s = s.replace(/\\text\{([^{}]*)\}/g, "$1");
+    s = s.replace(/\\textbf\{([^{}]*)\}/g, "$1");
+    s = s.replace(/\\mathbf\{([^{}]*)\}/g, "$1");
+    s = s.replace(/\\mathrm\{([^{}]*)\}/g, "$1");
+    s = s.replace(/\\mathit\{([^{}]*)\}/g, "$1");
+    s = s.replace(/\\alpha/g, "α");
+    s = s.replace(/\\beta/g, "β");
+    s = s.replace(/\\lambda/g, "λ");
+    s = s.replace(/\\mu/g, "μ");
+    s = s.replace(/\\times/g, "×");
+    s = s.replace(/\\cdot/g, "·");
+    s = s.replace(/\\le\b/g, "≤");
+    s = s.replace(/\\ge\b/g, "≥");
+    s = s.replace(/\\pm/g, "±");
+    s = s.replace(/\\approx/g, "≈");
+    s = s.replace(/\\neq/g, "≠");
+    s = s.replace(/_\{([^{}]*)\}/g, "_$1");
+    s = s.replace(/\^\{([^{}]*)\}/g, "^$1");
+    return s.replace(/\s{2,}/g, " ").trim();
+  };
+
+  let out = segment.replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner: string) => `\n\`${formatFormula(inner)}\`\n`);
+  out = out.replace(/(?<!\\)\$([^$\n]{1,200}?)\$/g, (_m, inner: string) => {
+    // Preserve currency values like "$100" when there is no LaTeX command/operator
+    if (/^\d[\d.,]*$/.test(inner.trim())) return `$${inner}$`;
+    return formatFormula(inner);
+  });
+  return out;
+}
+
+function normalizeAiMarkdown(raw: string): string {
+  if (!raw || !raw.includes("$")) return raw;
+  // Never transform content inside fenced code blocks (```...```)
+  const parts = raw.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, idx) => (idx % 2 === 1 ? part : cleanLatexSegment(part)))
+    .join("");
+}
+
 export function AiMarkdownRenderer({
   content,
   className,
@@ -110,26 +153,127 @@ export function AiMarkdownRenderer({
   content: string;
   className?: string;
 }) {
+  const normalizedContent = normalizeAiMarkdown(content);
+
   return (
     <div
       className={cn(
-        "prose prose-sm dark:prose-invert max-w-none text-foreground leading-relaxed text-xs sm:text-[13px]",
-        "prose-headings:text-foreground prose-headings:font-bold prose-headings:tracking-tight",
-        "prose-h1:text-base prose-h2:text-sm prose-h3:text-xs",
-        "prose-p:my-1.5 prose-p:leading-relaxed",
-        "prose-strong:text-foreground prose-strong:font-bold",
-        "prose-ul:my-1.5 prose-ul:pl-4 prose-li:my-0.5",
-        "prose-ol:my-1.5 prose-ol:pl-4 prose-li:my-0.5",
-        "prose-table:my-2 prose-table:w-full prose-table:border-collapse",
-        "prose-th:border prose-th:border-border prose-th:bg-muted/60 prose-th:px-2.5 prose-th:py-1.5 prose-th:text-left prose-th:text-[11px] prose-th:font-semibold prose-th:text-foreground",
-        "prose-td:border prose-td:border-border prose-td:px-2.5 prose-td:py-1.5 prose-td:text-[11px]",
-        "prose-blockquote:border-l-2 prose-blockquote:border-primary/60 prose-blockquote:pl-3 prose-blockquote:italic prose-blockquote:text-muted-foreground",
+        "max-w-none text-foreground leading-relaxed text-xs sm:text-[13px] space-y-2 break-words",
         className
       )}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          h1({ children, ...props }) {
+            return (
+              <h1 className="text-sm sm:text-base font-bold tracking-tight text-foreground mt-3 mb-1.5 border-b border-border/60 pb-1" {...props}>
+                {children}
+              </h1>
+            );
+          },
+          h2({ children, ...props }) {
+            return (
+              <h2 className="text-[13px] sm:text-sm font-bold tracking-tight text-foreground mt-3 mb-1" {...props}>
+                {children}
+              </h2>
+            );
+          },
+          h3({ children, ...props }) {
+            return (
+              <h3 className="text-xs sm:text-[13px] font-semibold text-foreground mt-2.5 mb-1" {...props}>
+                {children}
+              </h3>
+            );
+          },
+          p({ children, ...props }) {
+            return (
+              <p className="my-1.5 leading-relaxed text-foreground/95" {...props}>
+                {children}
+              </p>
+            );
+          },
+          ul({ children, ...props }) {
+            return (
+              <ul className="my-1.5 pl-4 list-disc space-y-1 text-foreground/95" {...props}>
+                {children}
+              </ul>
+            );
+          },
+          ol({ children, ...props }) {
+            return (
+              <ol className="my-1.5 pl-4 list-decimal space-y-1 text-foreground/95" {...props}>
+                {children}
+              </ol>
+            );
+          },
+          li({ children, ...props }) {
+            return (
+              <li className="leading-relaxed" {...props}>
+                {children}
+              </li>
+            );
+          },
+          blockquote({ children, ...props }) {
+            return (
+              <blockquote className="my-2 border-l-2 border-primary/60 pl-3 py-0.5 italic text-muted-foreground bg-muted/20 rounded-r-md" {...props}>
+                {children}
+              </blockquote>
+            );
+          },
+          hr({ ...props }) {
+            return <hr className="my-3 border-border/70" {...props} />;
+          },
+          table({ children, ...props }) {
+            return (
+              <div className="my-2.5 w-full overflow-x-auto rounded-lg border border-border bg-background/40 custom-scrollbar">
+                <table className="w-full border-collapse text-left text-[11px] sm:text-xs" {...props}>
+                  {children}
+                </table>
+              </div>
+            );
+          },
+          thead({ children, ...props }) {
+            return (
+              <thead className="bg-muted/60 border-b border-border text-foreground" {...props}>
+                {children}
+              </thead>
+            );
+          },
+          tbody({ children, ...props }) {
+            return (
+              <tbody className="divide-y divide-border/60" {...props}>
+                {children}
+              </tbody>
+            );
+          },
+          tr({ children, ...props }) {
+            return (
+              <tr className="hover:bg-muted/30 transition-colors" {...props}>
+                {children}
+              </tr>
+            );
+          },
+          th({ children, ...props }) {
+            return (
+              <th
+                className="px-3 py-2 text-left text-[11px] font-semibold text-foreground whitespace-nowrap border-r border-border/50 last:border-r-0"
+                {...props}
+              >
+                {children}
+              </th>
+            );
+          },
+          td({ children, ...props }) {
+            return (
+              <td
+                className="px-3 py-1.5 align-top text-[11px] text-foreground/90 border-r border-border/40 last:border-r-0"
+                {...props}
+              >
+                {children}
+              </td>
+            );
+          },
           code({ className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || "");
             const isInline = !match && !String(children).includes("\n");
@@ -166,7 +310,7 @@ export function AiMarkdownRenderer({
           },
         }}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
     </div>
   );
