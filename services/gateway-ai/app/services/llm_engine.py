@@ -251,12 +251,17 @@ class LLMEngine:
                     })
             contents.append({"role": "user", "parts": [{"text": user_message}]})
 
+            generation_config: dict = {
+                "temperature": 0.3,
+                "maxOutputTokens": 8192,
+            }
+            if "2.5-flash" in bare_model:
+                # Prevent Gemini 2.5 Flash thinking tokens from truncating short replies on long histories
+                generation_config["thinkingConfig"] = {"thinkingBudget": 0}
+
             payload: dict = {
                 "contents": contents,
-                "generationConfig": {
-                    "temperature": 0.3,
-                    "maxOutputTokens": 8192,
-                },
+                "generationConfig": generation_config,
             }
             if system_prompt:
                 payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
@@ -278,6 +283,7 @@ class LLMEngine:
                         raise RuntimeError(f"Gemini HTTP {response.status_code}: {err_body}")
 
                     yielded_any = False
+                    last_finish_reason = None
                     async for line in response.aiter_lines():
                         if not line or not line.startswith("data: "):
                             continue
@@ -289,11 +295,21 @@ class LLMEngine:
                         except Exception:
                             continue
                         for cand in chunk_obj.get("candidates", []):
+                            fr = cand.get("finishReason")
+                            if fr:
+                                last_finish_reason = fr
                             for part in cand.get("content", {}).get("parts", []):
                                 text_piece = part.get("text")
                                 if text_piece and not part.get("thought"):
                                     yielded_any = True
                                     yield text_piece
+                    if last_finish_reason and last_finish_reason != "STOP":
+                        logger.warning(
+                            "Gemini stream ended with non-STOP finishReason=%s (model=%s, yielded=%s)",
+                            last_finish_reason,
+                            bare_model,
+                            yielded_any,
+                        )
                     if not yielded_any:
                         raise RuntimeError("Gemini mengembalikan respons kosong.")
 
