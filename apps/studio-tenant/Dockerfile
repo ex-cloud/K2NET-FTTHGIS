@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # ─── Stage 1: Builder ─────────────────────────────────────────────────────────
 FROM node:22-alpine AS builder
 
@@ -17,8 +18,9 @@ COPY packages/types/package.json          ./packages/types/
 COPY packages/ui/package.json             ./packages/ui/
 COPY apps/studio-tenant/package.json      ./apps/studio-tenant/
 
-# Install ALL dependencies (workspace-aware)
-RUN pnpm install --frozen-lockfile
+# Install ALL dependencies (workspace-aware with BuildKit pnpm store cache)
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
 
 # Copy actual source code
 COPY packages/ ./packages/
@@ -47,8 +49,8 @@ ENV VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL \
 # Build the Vite SPA → outputs to apps/studio-tenant/dist
 RUN pnpm --filter @k2net/studio-tenant build
 
-# ─── Stage 2: Runtime (Nginx Alpine ≤20MB RAM) ────────────────────────────────
-FROM nginx:1.27-alpine AS runner
+# ─── Stage 2: Runtime (Pinned Nginx Alpine ≤20MB RAM) ─────────────────────────
+FROM nginx:1.27.5-alpine AS runner
 
 # Remove default nginx config
 RUN rm /etc/nginx/conf.d/default.conf

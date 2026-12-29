@@ -1,23 +1,26 @@
+# syntax=docker/dockerfile:1.7
 # ─── Stage 1: Builder (Compile & Package Fat JAR) ──────────────────────────────
 FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /app
 RUN mkdir -p /root/.m2 && \
     printf '<settings><mirrors><mirror><id>google-maven-central</id><name>GCS Maven Central mirror</name><url>https://maven-central.storage-download.googleapis.com/maven2</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>\n' > /root/.m2/settings.xml
 COPY pom.xml ./
-RUN mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000 || \
-    (sleep 5 && mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000) || \
-    (sleep 10 && mvn -B -U dependency:go-offline -Daether.connector.requestTimeout=60000)
+RUN --mount=type=cache,id=m2-repo,target=/root/.m2/repository \
+    mvn -B dependency:go-offline -Daether.connector.requestTimeout=60000 || \
+    (sleep 5 && mvn -B dependency:go-offline -Daether.connector.requestTimeout=60000) || \
+    (sleep 10 && mvn -B dependency:go-offline -Daether.connector.requestTimeout=60000)
 COPY src src
-RUN mvn -B package -DskipTests
+RUN --mount=type=cache,id=m2-repo,target=/root/.m2/repository \
+    mvn -B package -DskipTests
 
 # ─── Stage 2: Extractor (Spring Boot 3.4 Native Layer Extraction) ─────────────
-FROM eclipse-temurin:21-jre-alpine AS extractor
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine AS extractor
 WORKDIR /app
 COPY --from=builder /app/target/*.jar app.jar
 RUN java -Djarmode=layertools -jar app.jar extract
 
-# ─── Stage 3: Production Runtime (Alpine JRE 21 + Layered Classes) ─────────────
-FROM eclipse-temurin:21-jre-alpine
+# ─── Stage 3: Production Runtime (Pinned Alpine JRE 21 + Layered Classes) ──────
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine
 WORKDIR /app
 
 # Install bash, postgresql-client, and download mc (MinIO Client) CLI with resilient retry

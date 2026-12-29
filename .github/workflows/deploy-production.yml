@@ -694,8 +694,8 @@ jobs:
           username: ${{ secrets.PROD_SSH_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${{ secrets.PROD_SSH_PORT }}
-          command_timeout: 30m
-          timeout: 30m
+          command_timeout: 15m
+          timeout: 60s
           script: |
             set -e
             cd /opt/project5
@@ -712,11 +712,41 @@ jobs:
             git checkout main
             git pull origin main
 
-            echo "=== [2/3] Pull & restart updated services ==="
+            echo "=== [2/3] Parallel Pre-Pull & Wave Restart ==="
+            pull_fast() {
+              local img="$1"
+              for attempt in 1 2 3; do
+                if timeout 180 docker pull "$img"; then
+                  return 0
+                fi
+                echo "⚠️ Pull $img attempt $attempt/3 stalled/failed, retrying in 3s..."
+                sleep 3
+              done
+              return 1
+            }
+
+            # Pre-pull updated core images in parallel (cuts wall-clock pull time up to 3x & prevents 30m TCP hangs)
+            PULL_PIDS=""
+            if [ "${{ needs.changes.outputs.backend }}" == "true" ] || [ "${{ github.event.inputs.service }}" == "backend" ] || [ "${{ github.event.inputs.service }}" == "all" ]; then
+              pull_fast ghcr.io/ex-cloud/k2net-ftthgis/backend:latest &
+              PULL_PIDS="$PULL_PIDS $!"
+            fi
+            if [ "${{ needs.changes.outputs.frontend }}" == "true" ] || [ "${{ github.event.inputs.service }}" == "frontend-admin" ] || [ "${{ github.event.inputs.service }}" == "all" ]; then
+              pull_fast ghcr.io/ex-cloud/k2net-ftthgis/frontend-admin:latest &
+              PULL_PIDS="$PULL_PIDS $!"
+            fi
+            if [ "${{ needs.changes.outputs.frontend_tenant }}" == "true" ] || [ "${{ github.event.inputs.service }}" == "frontend-tenant" ] || [ "${{ github.event.inputs.service }}" == "all" ]; then
+              pull_fast ghcr.io/ex-cloud/k2net-ftthgis/frontend-tenant:latest &
+              PULL_PIDS="$PULL_PIDS $!"
+            fi
+            for pid in $PULL_PIDS; do
+              wait "$pid" || echo "⚠️ One parallel pre-pull returned non-zero; deploy.sh will retry or fallback."
+            done
+
             # [Step 0: Wave 1 - PostgreSQL GIS + pgvector] Recreate dulu bila image postgres berhasil dibuild
             if [ "${{ needs.docker-build-postgres.result }}" == "success" ]; then
               echo "Pulling & recreating postgres-gis-vector (Wave 1)..."
-              docker pull ghcr.io/ex-cloud/k2net-ftthgis/postgres-gis-vector:16-3.5-4.0
+              pull_fast ghcr.io/ex-cloud/k2net-ftthgis/postgres-gis-vector:16-3.5-4.0
               docker compose up -d --no-build postgres
               echo "Waiting for ftth-postgres readiness..."
               for i in $(seq 1 30); do
@@ -763,11 +793,11 @@ jobs:
 
               if [ "$CHANGED" == "true" ]; then
                 echo "Deploying gateway: $svc..."
-                for attempt in 1 2; do
-                  if timeout 300 docker pull ghcr.io/ex-cloud/k2net-ftthgis/$svc:latest; then
+                for attempt in 1 2 3; do
+                  if timeout 180 docker pull ghcr.io/ex-cloud/k2net-ftthgis/$svc:latest; then
                     break
                   fi
-                  echo "⚠️ Pull $svc attempt $attempt stalled/failed, retrying..."
+                  echo "⚠️ Pull $svc attempt $attempt/3 stalled/failed, retrying..."
                   sleep 3
                 done
                 docker compose -f docker-compose.gateways.yml up -d --no-build $svc || (docker compose -f docker-compose.gateways.yml rm -f -s $svc 2>/dev/null || true && docker compose -f docker-compose.gateways.yml up -d --no-build $svc)
