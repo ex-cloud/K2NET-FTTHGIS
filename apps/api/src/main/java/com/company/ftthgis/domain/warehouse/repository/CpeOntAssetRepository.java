@@ -14,6 +14,8 @@ public interface CpeOntAssetRepository extends JpaRepository<CpeOntAsset, UUID>,
 
     Optional<CpeOntAsset> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
+    Optional<CpeOntAsset> findByOrganizationIdAndSerialNumberIgnoreCase(UUID organizationId, String serialNumber);
+
     boolean existsByOrganizationIdAndSerialNumberIgnoreCase(UUID organizationId, String serialNumber);
 
     boolean existsByOrganizationIdAndSerialNumberIgnoreCaseAndIdNot(UUID organizationId, String serialNumber, UUID id);

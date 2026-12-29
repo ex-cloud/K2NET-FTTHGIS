@@ -21,4 +21,6 @@ public interface ODPRepository extends JpaRepository<ODP, UUID>, JpaSpecificatio
     List<ODP> findByOdc(ODC odc);
 
     List<ODP> findTop5ByCodeContainingIgnoreCase(String code);
+
+    List<ODP> findByOrganizationIdAndProjectIdOrderByCodeAsc(UUID organizationId, UUID projectId);
 }

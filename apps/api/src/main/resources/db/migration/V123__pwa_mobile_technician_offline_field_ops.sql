@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS field_work_logs (
     sync_status               VARCHAR(32) NOT NULL DEFAULT 'APPLIED',
     client_mutation_id        UUID NOT NULL,
     version                   BIGINT NOT NULL DEFAULT 0,
-    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at                TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at                TIMESTAMP NOT NULL DEFAULT NOW(),
     created_by                VARCHAR(255),
     updated_by                VARCHAR(255),
     CONSTRAINT chk_field_work_logs_action_type CHECK (action_type IN (
@@ -68,8 +68,8 @@ CREATE TABLE IF NOT EXISTS field_work_logs_aud (
     sync_status               VARCHAR(32),
     client_mutation_id        UUID,
     version                   BIGINT,
-    created_at                TIMESTAMPTZ,
-    updated_at                TIMESTAMPTZ,
+    created_at                TIMESTAMP,
+    updated_at                TIMESTAMP,
     created_by                VARCHAR(255),
     updated_by                VARCHAR(255),
     PRIMARY KEY (id, rev)

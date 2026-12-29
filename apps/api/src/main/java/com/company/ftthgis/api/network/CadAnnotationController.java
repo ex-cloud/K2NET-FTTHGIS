@@ -23,11 +23,12 @@ public class CadAnnotationController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.config.security.SpatialSecurityEvaluator spatialSecurityEvaluator;
 
-    private void assertProjectAccess(UUID projectId, String permission) {
+    private void assertProjectAccess(UUID projectId, String... permissions) {
         if (projectId == null || spatialSecurityEvaluator == null) return;
-        if (!spatialSecurityEvaluator.hasProjectPermission(projectId, permission)) {
-            throw new org.springframework.security.access.AccessDeniedException("Not authorized to access CAD annotations for target project");
+        for (String perm : permissions) {
+            if (spatialSecurityEvaluator.hasProjectPermission(projectId, perm)) return;
         }
+        throw new org.springframework.security.access.AccessDeniedException("Not authorized to access CAD annotations for target project");
     }
 
     @GetMapping
@@ -38,9 +39,9 @@ public class CadAnnotationController {
     }
 
     @PostMapping
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage') or @tenantSecurity.hasEffectivePermission('survey.create') or @tenantSecurity.hasEffectivePermission('field.ops.use')")
     public ResponseEntity<CadAnnotationDto> create(@RequestBody CadAnnotationDto dto) {
-        assertProjectAccess(dto != null ? dto.getProjectId() : null, "network.manage");
+        assertProjectAccess(dto != null ? dto.getProjectId() : null, "network.manage", "survey.create", "field.ops.use");
         return ResponseEntity.status(HttpStatus.CREATED).body(annotationService.create(dto));
     }
 
@@ -59,11 +60,11 @@ public class CadAnnotationController {
     }
 
     @PostMapping("/photo")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage')")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.manage') or @tenantSecurity.hasEffectivePermission('survey.create') or @tenantSecurity.hasEffectivePermission('field.ops.use')")
     public ResponseEntity<Map<String, Object>> uploadPhoto(
             @RequestParam UUID projectId,
             @RequestParam("file") MultipartFile file) {
-        assertProjectAccess(projectId, "network.manage");
+        assertProjectAccess(projectId, "network.manage", "survey.create", "field.ops.use");
         return ResponseEntity.status(HttpStatus.CREATED).body(annotationService.uploadPhoto(projectId, file));
     }
 

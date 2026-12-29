@@ -92,7 +92,7 @@ public class CadAnnotationService {
             throw new IllegalArgumentException("projectId, lng, and lat are required.");
         }
         validateWgs84(dto.getLng(), dto.getLat());
-        Project project = resolveAndAuthorizeProject(orgId, dto.getProjectId(), "network.manage");
+        Project project = resolveAndAuthorizeProject(orgId, dto.getProjectId(), "network.manage", "survey.create", "field.ops.use");
         String code = StringUtils.hasText(dto.getCode())
                 ? dto.getCode().trim().substring(0, Math.min(dto.getCode().trim().length(), 80))
                 : "NOTE-" + (System.currentTimeMillis() % 100000);
@@ -155,7 +155,7 @@ public class CadAnnotationService {
     @AuditRequired(action = "CAD_ANNOTATION_PHOTO_UPLOADED", resourceType = "CAD_ANNOTATION", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public Map<String, Object> uploadPhoto(UUID projectId, MultipartFile file) {
         UUID orgId = requireOrgId();
-        Project project = resolveAndAuthorizeProject(orgId, projectId, "network.manage");
+        Project project = resolveAndAuthorizeProject(orgId, projectId, "network.manage", "survey.create", "field.ops.use");
         Organization org = project.getOrganization();
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Photo file is required.");
@@ -335,14 +335,21 @@ public class CadAnnotationService {
         return orgId;
     }
 
-    private Project resolveAndAuthorizeProject(UUID orgId, UUID projectId, String permission) {
+    private Project resolveAndAuthorizeProject(UUID orgId, UUID projectId, String... permissions) {
         Project project = projectRepository.findById(projectId)
                 .filter(p -> p.getOrganization() != null && orgId.equals(p.getOrganization().getId()))
                 .orElseThrow(() -> new EntityNotFoundException("Project not found: " + projectId));
-        if (spatialSecurityEvaluator != null
-                && !spatialSecurityEvaluator.isCurrentUserPlatformAdmin()
-                && !spatialSecurityEvaluator.hasProjectPermission(projectId, permission)) {
-            throw new AccessDeniedException("Missing project permission: " + permission);
+        if (spatialSecurityEvaluator != null && !spatialSecurityEvaluator.isCurrentUserPlatformAdmin()) {
+            boolean allowed = false;
+            for (String perm : permissions) {
+                if (spatialSecurityEvaluator.hasProjectPermission(projectId, perm)) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (!allowed) {
+                throw new AccessDeniedException("Missing project permission: " + String.join(" or ", permissions));
+            }
         }
         return project;
     }

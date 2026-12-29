@@ -65,6 +65,14 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
             @Param("customerId") String customerId
     );
 
+    @Query("SELECT t FROM Task t WHERE t.organization.id = :orgId AND t.projectId = :projectId AND t.deletedAt IS NULL AND t.scope = 'TENANT_INTERNAL' AND t.status NOT IN :terminalStatuses ORDER BY t.createdAt DESC")
+    List<Task> findActiveProjectTasksForField(
+            @Param("orgId") UUID orgId,
+            @Param("projectId") UUID projectId,
+            @Param("terminalStatuses") List<TaskStatus> terminalStatuses,
+            Pageable pageable
+    );
+
     @Query("SELECT COUNT(t) FROM Task t WHERE t.organization.id = :orgId AND t.scope = 'TENANT_INTERNAL' AND t.referenceType = 'CUSTOMER' AND t.referenceId = :customerId AND t.status NOT IN ('RESOLVED', 'CLOSED')")
     long countOpenSubscriberTicketsByOrgAndCustomer(
             @Param("orgId") UUID orgId,
