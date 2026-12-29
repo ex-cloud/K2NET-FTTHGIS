@@ -21,6 +21,7 @@ import {
   Archive,
   CheckCircle2,
   Loader2,
+  MapPin,
   Play,
 } from "lucide-react";
 
@@ -86,7 +87,8 @@ export function buildTicketColumns(
   t: ReturnType<typeof useTranslation>["t"],
   canUpdate: boolean,
   isPending: boolean,
-  onChangeStatus: (id: string, status: string) => void
+  onChangeStatus: (id: string, status: string) => void,
+  onViewFieldLogs: (ticket: TicketItem) => void
 ): ColumnDef<TicketItem>[] {
   return [
     {
@@ -134,21 +136,31 @@ export function buildTicketColumns(
       header: () => <div className="text-right">{t("common.actions")}</div>,
       cell: ({ row }) => {
         const st = (row.original.status || "").toUpperCase();
-        if (!canUpdate || st === "RESOLVED" || st === "CLOSED") {
-          return <span className="text-xs text-muted-foreground block text-right">—</span>;
-        }
+        const isTerminal = st === "RESOLVED" || st === "CLOSED";
         return (
           <div className="flex items-center justify-end gap-1">
-            {st !== "IN_PROGRESS" && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => onViewFieldLogs(row.original)}
+              className="gap-1"
+            >
+              <MapPin className="size-3" />
+              {t("fieldOps.noc_logs_btn")}
+            </Button>
+            {canUpdate && !isTerminal && st !== "IN_PROGRESS" && (
               <Button type="button" variant="outline" size="xs" disabled={isPending} onClick={() => onChangeStatus(row.original.id, "IN_PROGRESS")} className="gap-1">
                 <Play className="size-3" />
                 {t("issues.action_start")}
               </Button>
             )}
-            <Button type="button" variant="outline" size="xs" disabled={isPending} onClick={() => onChangeStatus(row.original.id, "RESOLVED")} className="gap-1">
-              <CheckCircle2 className="size-3" />
-              {t("issues.action_resolve")}
-            </Button>
+            {canUpdate && !isTerminal && (
+              <Button type="button" variant="outline" size="xs" disabled={isPending} onClick={() => onChangeStatus(row.original.id, "RESOLVED")} className="gap-1">
+                <CheckCircle2 className="size-3" />
+                {t("issues.action_resolve")}
+              </Button>
+            )}
           </div>
         );
       },

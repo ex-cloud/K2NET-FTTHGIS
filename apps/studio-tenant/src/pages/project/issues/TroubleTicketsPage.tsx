@@ -27,6 +27,7 @@ import {
   CreateTicketModal,
   type CreateTicketPayload,
 } from "../../../components/issues/CreateTicketModal";
+import { FieldWorkLogsDialog } from "../../../components/issues/FieldWorkLogsDialog";
 import {
   ArchiveResolvedTicketsModal,
   buildTicketColumns,
@@ -86,6 +87,7 @@ export function TroubleTicketsPage() {
   const [createOpen, setCreateOpen] = React.useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = React.useState(false);
   const [archiveDays, setArchiveDays] = React.useState("30");
+  const [fieldLogTicket, setFieldLogTicket] = React.useState<TicketItem | null>(null);
 
   React.useEffect(() => {
     setPage(0);
@@ -155,7 +157,14 @@ export function TroubleTicketsPage() {
   });
 
   const columns = React.useMemo(
-    () => buildTicketColumns(t, canUpdate, statusMutation.isPending, (id, status) => statusMutation.mutate({ id, status })),
+    () =>
+      buildTicketColumns(
+        t,
+        canUpdate,
+        statusMutation.isPending,
+        (id, status) => statusMutation.mutate({ id, status }),
+        (ticket) => setFieldLogTicket(ticket)
+      ),
     [t, canUpdate, statusMutation]
   );
 
@@ -277,6 +286,13 @@ export function TroubleTicketsPage() {
         onChangeDays={setArchiveDays}
         isPending={archiveMutation.isPending}
         onConfirm={() => archiveMutation.mutate(Number(archiveDays) || 30)}
+      />
+      <FieldWorkLogsDialog
+        open={Boolean(fieldLogTicket)}
+        onOpenChange={(open) => !open && setFieldLogTicket(null)}
+        projectId={projectId}
+        taskId={fieldLogTicket?.id ?? null}
+        taskTitle={fieldLogTicket?.title ?? ""}
       />
     </>
   );

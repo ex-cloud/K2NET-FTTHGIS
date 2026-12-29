@@ -115,5 +115,13 @@
   "toast_synced_conflict": "{{count}} update(s) preserved as audit log (ticket already closed by NOC).",
   "toast_photo_error": "Failed to process camera photo.",
   "toast_barcode_detected": "Barcode detected: {{code}}",
-  "toast_install_accepted": "Field Operations app installed to your device."
+  "toast_install_accepted": "Field Operations app installed to your device.",
+  "noc_logs_btn": "Field Logs",
+  "noc_logs_title": "Field Check-In & Evidence Logs",
+  "noc_logs_desc": "Mobile technician GPS check-ins, optical Rx power, ONT serial installs, and watermarked survey photos synced from the field.",
+  "noc_logs_empty": "No mobile field logs recorded for this ticket yet.",
+  "noc_logs_recorded": "Recorded",
+  "noc_logs_synced": "Synced",
+  "noc_logs_photo_loading": "Loading evidence photo...",
+  "noc_logs_open_map": "Open Map"
 }

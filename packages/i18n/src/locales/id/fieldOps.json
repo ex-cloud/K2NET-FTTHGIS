@@ -115,5 +115,13 @@
   "toast_synced_conflict": "{{count}} pembaruan disimpan sebagai log audit (tiket sudah ditutup oleh NOC).",
   "toast_photo_error": "Gagal memproses foto kamera.",
   "toast_barcode_detected": "Barcode terbaca: {{code}}",
-  "toast_install_accepted": "Aplikasi Operasi Lapangan berhasil dipasang di perangkat Anda."
+  "toast_install_accepted": "Aplikasi Operasi Lapangan berhasil dipasang di perangkat Anda.",
+  "noc_logs_btn": "Log Lapangan",
+  "noc_logs_title": "Log Check-In & Bukti Lapangan",
+  "noc_logs_desc": "Riwayat check-in GPS teknisi mobile, redaman optik Rx, pemasangan S/N ONT, dan foto bukti ber-watermark yang tersinkron dari lapangan.",
+  "noc_logs_empty": "Belum ada log aktivitas teknisi mobile untuk tiket ini.",
+  "noc_logs_recorded": "Dicatat",
+  "noc_logs_synced": "Tersinkron",
+  "noc_logs_photo_loading": "Memuat foto bukti...",
+  "noc_logs_open_map": "Buka Peta"
 }
