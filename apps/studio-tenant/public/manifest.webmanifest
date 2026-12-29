@@ -1,0 +1,59 @@
+{
+  "id": "/field",
+  "name": "K2NET Field Ops — FTTH GIS",
+  "short_name": "K2NET Field",
+  "description": "Offline-first FTTH field technician workbench for work orders, ODP navigation, ONT barcode scanning, and GPS survey photos.",
+  "start_url": "/field?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#09090b",
+  "background_color": "#09090b",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/field-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/field-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/field-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/field-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/field-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Field Work Orders",
+      "short_name": "Work Orders",
+      "url": "/field?tab=work-orders",
+      "icons": [{ "src": "/icons/field-icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Scan ONT Barcode",
+      "short_name": "Scan ONT",
+      "url": "/field?tab=scanner",
+      "icons": [{ "src": "/icons/field-icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

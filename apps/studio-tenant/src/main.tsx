@@ -8,6 +8,7 @@ import { ThemeProvider } from "@k2net/ui";
 import { I18nProvider } from "@k2net/i18n";
 import { getImpersonationSessionId, setApiAuthToken } from "./lib/api-client";
 import { initWebVitals } from "./lib/web-vitals";
+import { initFieldPwaLifecycle } from "./lib/field-ops";
 import { ImpersonationProvider } from "./lib/useImpersonationSession";
 import { SudoReauthHost } from "./components/system/SudoReauthHost";
 import { App } from "./App";
@@ -15,6 +16,9 @@ import "./index.css";
 
 // Initialize Core Web Vitals telemetry
 initWebVitals();
+
+// Initialize K2NET Field Ops safe PWA Service Worker & install prompt capture (ADR-0046)
+initFieldPwaLifecycle();
 
 // Canonical Subdomain Enforcement (Plan Pillar 2 / Option A):
 // Any request reaching the tenant SPA via legacy patterns (*-gis.kdua.net or *.gis.kdua.net)

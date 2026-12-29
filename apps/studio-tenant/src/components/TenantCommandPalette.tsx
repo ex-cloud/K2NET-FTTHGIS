@@ -23,11 +23,13 @@ import {
   CommandPaletteGroup,
   CommandPaletteItem,
   useTheme,
+  clearBrowserStorageForLogout,
 } from "@k2net/ui";
 import { useAuth } from "@k2net/auth/client";
 import { useTranslation } from "@k2net/i18n";
 import { useMapStore } from "../store/map-store";
 import { usePermissions } from "../hooks/use-permissions";
+import { clearAllFieldOpsStorage } from "../lib/field-ops";
 
 export interface TenantCommandPaletteContentProps {
   query: string;
@@ -225,9 +227,12 @@ export function TenantCommandPaletteContent({
             icon={LogOut}
             badgeText="Logout"
             onSelect={() =>
-              onSelectAction(() =>
-                logout({ redirectUri: `${window.location.origin}/login` })
-              )
+              onSelectAction(() => {
+                clearBrowserStorageForLogout();
+                void clearAllFieldOpsStorage().finally(() => {
+                  void logout({ redirectUri: `${window.location.origin}/login` });
+                });
+              })
             }
           >
             {t("nav.logout_session")}

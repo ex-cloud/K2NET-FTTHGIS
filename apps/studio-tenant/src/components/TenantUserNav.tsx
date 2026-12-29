@@ -19,6 +19,7 @@ import { useTranslation, type SupportedLocale } from "@k2net/i18n";
 import { useTenantInfo } from "../hooks/useTenantInfo";
 import { useImpersonationSession } from "../lib/useImpersonationSession";
 import { usePermissions } from "../hooks/use-permissions";
+import { clearAllFieldOpsStorage } from "../lib/field-ops";
 
 function useMonoMode(mounted: boolean) {
   const [isMono, setIsMono] = React.useState(false);
@@ -252,6 +253,7 @@ export function TenantUserNav() {
       });
       if (res.ok) {
         const data = await res.json();
+        await clearAllFieldOpsStorage();
         toast.success(t("auth.workspace_switch_success"));
         if (data.redirectUrl) {
           window.location.href = data.redirectUrl;
@@ -271,6 +273,7 @@ export function TenantUserNav() {
   const handleLogout = async () => {
     // Preserves `k2net_saved_profiles` so the Account Chooser / "View saved profiles" survives logout.
     clearBrowserStorageForLogout();
+    await clearAllFieldOpsStorage();
     await logout({
       redirectUri: `${window.location.origin}/login`,
     });
