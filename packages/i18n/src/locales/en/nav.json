@@ -326,5 +326,6 @@
   "usage_sec_vault": "Object Storage Vault",
   "usage_file_manager": "File Manager",
   "settings_compliance": "Legal & B2B Compliance",
-  "settings_ai_knowledge": "AI Knowledge Hub"
+  "settings_ai_knowledge": "AI Knowledge Hub",
+  "tenant_field_ops": "Field Operations"
 }

@@ -19,6 +19,7 @@ import {
   Radio,
   UserCheck,
   Package,
+  Smartphone,
   type LucideIcon,
 } from "lucide-react";
 
@@ -77,6 +78,15 @@ export const ORG_NAV_ITEMS: NavItem[] = [
     icon: Boxes,
     shortcut: "G then P",
     requiredPermission: ["projects.view", "projects.create", "projects.edit"],
+  },
+  {
+    id: "field-ops",
+    title: "Field Ops PWA",
+    translationKey: "nav.tenant_field_ops",
+    href: "/field",
+    icon: Smartphone,
+    shortcut: "G then O",
+    requiredPermission: ["field.ops.use"],
   },
   {
     id: "subscribers",

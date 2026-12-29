@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Search,
   HelpCircle,
@@ -6,8 +7,11 @@ import {
   ClipboardList,
   MapPin,
   Menu,
+  Smartphone,
 } from "lucide-react";
 import { MobileFloatingDock, type FloatingDockItem, type MobileTabId } from "@k2net/ui";
+import { useTranslation } from "@k2net/i18n";
+import { usePermissions } from "../../hooks/use-permissions";
 import { TenantMobileNavigationSheet } from "./TenantMobileNavigationSheet";
 
 interface TenantMobileFloatingDockProps {
@@ -21,6 +25,9 @@ interface TenantMobileFloatingDockProps {
 export function TenantMobileFloatingDock({
   projectId,
 }: TenantMobileFloatingDockProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { canAccess } = usePermissions();
   const [navSheetOpen, setNavSheetOpen] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<MobileTabId>("menu");
 
@@ -36,6 +43,16 @@ export function TenantMobileFloatingDock({
       icon: Search,
       onClick: () => openTab("search"),
     },
+    ...(canAccess("field.ops.use")
+      ? [
+          {
+            id: "field",
+            label: t("nav.tenant_field_ops"),
+            icon: Smartphone,
+            onClick: () => void navigate({ to: "/field" }),
+          },
+        ]
+      : []),
     {
       id: "help",
       label: "Help & SOP Guide",

@@ -28,7 +28,11 @@ export function formatPhotoWatermarkLines(options: PhotoWatermarkOptions): strin
   const recorded = options.recordedAt ?? new Date();
   const isoStamp = recorded.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 
-  const headerParts: string[] = ["K2NET FIELD OPS"];
+  const orgTag =
+    options.organizationName && options.organizationName.trim()
+      ? options.organizationName.trim().toUpperCase().slice(0, 40)
+      : "FIELD OPS";
+  const headerParts: string[] = [orgTag];
   if (options.workOrderRef && options.workOrderRef.trim()) {
     headerParts.push(`WO ${options.workOrderRef.trim().slice(0, 32)}`);
   }

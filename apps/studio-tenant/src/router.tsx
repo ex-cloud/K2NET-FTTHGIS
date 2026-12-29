@@ -23,6 +23,7 @@ import {
   FileManagerPageWrapper,
   CompliancePageWrapper,
   AiKnowledgePageWrapper,
+  FieldOpsPageWrapper,
   BillingPageWrapper,
   OrgSettingsPageWrapper,
   GisPageWrapper,
@@ -117,6 +118,9 @@ const FileManagerPage = lazyWithRetry(() =>
 );
 const ComplianceDocumentsPage = lazyWithRetry(() =>
   import("./pages/org/ComplianceDocumentsPage").then((m) => ({ default: m.ComplianceDocumentsPage }))
+);
+const FieldOpsPage = lazyWithRetry(() =>
+  import("./pages/field/FieldOpsPage").then((m) => ({ default: m.FieldOpsPage }))
 );
 const AiKnowledgeHubPage = lazyWithRetry(() =>
   import("./pages/org/AiKnowledgeHubPage").then((m) => ({ default: m.AiKnowledgeHubPage }))
@@ -458,6 +462,28 @@ const publicSelfCarePortalRoute = createRoute({
     <Lazy>
       <PublicSelfCarePortalPage />
     </Lazy>
+  ),
+  errorComponent: RouterErrorComponent,
+});
+
+// ================================================================
+// MOBILE-FIRST PWA ROUTE: /field (Offline-First Field Ops — ADR-0046)
+// ================================================================
+const fieldOpsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/field",
+  component: () => (
+    <ProtectedRoute
+      fallback={<AppShellSkeleton />}
+      unauthorizedFallback={<ForbiddenError statusCode={403} backUrl="/projects" />}
+      sessionExpiredFallback={<SessionExpiredError statusCode={419} loginUrl="/login" />}
+    >
+      <FieldOpsPageWrapper>
+        <Lazy>
+          <FieldOpsPage />
+        </Lazy>
+      </FieldOpsPageWrapper>
+    </ProtectedRoute>
   ),
   errorComponent: RouterErrorComponent,
 });
@@ -1652,7 +1678,7 @@ const projectTree = projectAuthenticatedRoute.addChildren([
   projectSettingsFallbackRoute,
 ]);
 
-const routeTree = rootRoute.addChildren([orgTree, projectTree, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute, publicInvoicePayRoute, publicSelfCarePortalRoute]);
+const routeTree = rootRoute.addChildren([orgTree, projectTree, fieldOpsRoute, loginRoute, resetPasswordRoute, activateRoute, inviteAcceptRoute, publicCoverageRoute, publicInvoicePayRoute, publicSelfCarePortalRoute]);
 
 export const router = createRouter({
   routeTree,

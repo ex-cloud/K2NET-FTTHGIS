@@ -221,6 +221,7 @@ describe("Field Ops Photo Compression, Watermark & Service Worker Security", () 
     });
 
     const lines = formatPhotoWatermarkLines({
+      organizationName: "PT Fiber Nusantara",
       latitude: -6.914744,
       longitude: 107.60981,
       accuracyMeters: 12.4,
@@ -228,6 +229,8 @@ describe("Field Ops Photo Compression, Watermark & Service Worker Security", () 
       label: "ODP-ZN-001",
       recordedAt: new Date("2026-12-29T12:00:00Z"),
     });
+    expect(lines[0]).toContain("PT FIBER NUSANTARA");
+    expect(lines[0]).not.toContain("K2NET");
     expect(lines[0]).toContain("WO WO-19817207");
     expect(lines[0]).toContain("ODP-ZN-001");
     expect(lines[1]).toContain("-6.914744, 107.609810 (±12m)");

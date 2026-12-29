@@ -207,6 +207,7 @@ export interface FieldSyncMetaRecord {
 }
 
 export interface PhotoWatermarkOptions {
+  organizationName?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   accuracyMeters?: number | null;

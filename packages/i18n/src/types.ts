@@ -19,6 +19,7 @@ import packagesId from './locales/id/packages.json';
 import workspaceId from './locales/id/workspace.json';
 import supportId from './locales/id/support.json';
 import modulesId from './locales/id/modules.json';
+import fieldOpsId from './locales/id/fieldOps.json';
 
 export type SupportedLocale = 'id' | 'en';
 
@@ -44,6 +45,7 @@ export interface TranslationsSchema {
   workspace: typeof workspaceId;
   support: typeof supportId;
   modules: typeof modulesId;
+  fieldOps: typeof fieldOpsId;
 }
 
 export type TranslationNamespace = keyof TranslationsSchema;
