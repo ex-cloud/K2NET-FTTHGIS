@@ -254,6 +254,43 @@ export function mapSessionMessagesToUi(
   }));
 }
 
+const VALID_TASK_PRIORITIES = new Set(["URGENT", "HIGH", "NORMAL", "LOW"]);
+
+function normalizeTaskPriority(raw: unknown): "URGENT" | "HIGH" | "NORMAL" | "LOW" {
+  const upper = String(raw ?? "NORMAL").toUpperCase();
+  return (VALID_TASK_PRIORITIES.has(upper) ? upper : "NORMAL") as "URGENT" | "HIGH" | "NORMAL" | "LOW";
+}
+
+async function createAiNocTicket(
+  action: AgentSafeAction,
+  msg: ChatMessage,
+  effectiveProjectId: string | null
+): Promise<void> {
+  const projectId = String(action.payload?.projectId || effectiveProjectId || "");
+  if (!projectId) {
+    toast.error("Pilih konteks proyek terlebih dahulu (gunakan @project).");
+    throw new Error("Missing projectId");
+  }
+  try {
+    await apiClient("/api/v1/tasks", {
+      method: "POST",
+      body: JSON.stringify({
+        title: String(action.payload?.title || "[AI Copilot] Tindak Lanjut Jaringan"),
+        description: (msg.content || msg.text || "").slice(0, 2000),
+        type: "TICKET",
+        priority: normalizeTaskPriority(action.payload?.priority),
+        scope: "TENANT_INTERNAL",
+        projectId,
+        ticketSource: "MANUAL",
+      }),
+    });
+    toast.success("Trouble Ticket NOC berhasil dibuat & disinkronkan ke proyek aktif.");
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : "Gagal membuat Trouble Ticket NOC.");
+    throw err;
+  }
+}
+
 export async function executeAgentSafeAction(
   action: AgentSafeAction,
   msg: ChatMessage,
@@ -277,22 +314,6 @@ export async function executeAgentSafeAction(
     return;
   }
   if (action.type === "CREATE_TICKET") {
-    const projectId = String(action.payload?.projectId || effectiveProjectId || "");
-    if (!projectId) {
-      toast.error("Pilih konteks proyek terlebih dahulu (gunakan @project).");
-      return;
-    }
-    await apiClient("/api/v1/tasks", {
-      method: "POST",
-      body: JSON.stringify({
-        title: String(action.payload?.title || "[AI Copilot] Tindak Lanjut Jaringan"),
-        description: (msg.content || msg.text || "").slice(0, 2000),
-        type: "TICKET",
-        priority: String(action.payload?.priority || "MEDIUM"),
-        scope: "TENANT_INTERNAL",
-        projectId,
-      }),
-    });
-    toast.success("Trouble Ticket NOC berhasil dibuat & disinkronkan ke proyek aktif.");
+    await createAiNocTicket(action, msg, effectiveProjectId);
   }
 }

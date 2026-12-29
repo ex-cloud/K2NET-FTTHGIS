@@ -391,7 +391,7 @@ async def route_and_execute_live_tools(
             "payload": {
                 "projectId": active_project_id,
                 "title": f"[AI Copilot] Tindak Lanjut {odp_mention or 'Jaringan FTTH'}",
-                "priority": "HIGH" if "active_outages" in unique_tools else "MEDIUM",
+                "priority": "HIGH" if "active_outages" in unique_tools else "NORMAL",
             },
         })
 

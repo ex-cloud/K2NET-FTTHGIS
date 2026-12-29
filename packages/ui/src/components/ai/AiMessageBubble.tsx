@@ -220,6 +220,8 @@ export function AiMessageBubble({
     try {
       await onExecuteAction(action, message);
       setCompletedActionIds((prev) => ({ ...prev, [action.id]: true }));
+    } catch {
+      // Error feedback is handled by onExecuteAction caller
     } finally {
       setRunningActionId(null);
     }
