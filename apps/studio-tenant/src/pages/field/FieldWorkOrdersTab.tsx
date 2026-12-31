@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   Camera,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Clock,
   Gauge,
@@ -21,6 +22,7 @@ import { FieldSignoffSheet } from "./FieldSignoffSheet";
 
 interface FieldWorkOrdersTabProps {
   session: FieldOpsSessionState;
+  onOpenSyncTab?: () => void;
 }
 
 type FilterKey = "all" | "mine" | "urgent" | "sla_critical";
@@ -70,6 +72,7 @@ function WorkOrderCardItem({
   onOpenSignoff: (task: FieldOfflineTaskItem) => void;
 }) {
   const { t } = useTranslation();
+  const [toolboxOpen, setToolboxOpen] = React.useState(false);
 
   const formattedSlaDuration = React.useMemo(() => {
     if (!slaMeta) return "";
@@ -82,9 +85,20 @@ function WorkOrderCardItem({
     return t("fieldOps.wo_duration_m", { mins: slaMeta.mins });
   }, [slaMeta, t]);
 
+  const isStarted = task.status === "IN_PROGRESS" || task.status === "WAITING_ON_CLIENT";
+  const hasUrgentAccent =
+    Boolean(slaMeta?.breached || slaMeta?.critical) || task.priority === "URGENT";
+
   return (
-    <Card className={slaMeta?.breached ? "border-destructive/50" : "border-border/80"}>
-      <CardContent className="p-3.5 space-y-3">
+    <Card
+      className={
+        hasUrgentAccent
+          ? "border-border border-l-2 border-l-destructive"
+          : "border-border/80"
+      }
+    >
+      <CardContent className="p-3 space-y-2.5">
+        {/* Compact Metadata & Title Row */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -109,7 +123,7 @@ function WorkOrderCardItem({
                 </Badge>
               )}
               {pendingCount > 0 && (
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="outline" className="text-[10px] font-mono">
                   {t("fieldOps.pending_badge", { count: pendingCount })}
                 </Badge>
               )}
@@ -128,6 +142,8 @@ function WorkOrderCardItem({
               size="xs"
               variant="outline"
               className="shrink-0"
+              title={t("fieldOps.wo_nav_maps")}
+              aria-label={t("fieldOps.wo_nav_maps")}
               onClick={() =>
                 window.open(
                   `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${task.latitude},${task.longitude}`)}`,
@@ -136,8 +152,8 @@ function WorkOrderCardItem({
                 )
               }
             >
-              <Navigation className="size-3 mr-1" />
-              {t("fieldOps.wo_nav_maps")}
+              <Navigation className="size-3" />
+              <span className="hidden sm:inline ml-1">{t("fieldOps.wo_nav_maps")}</span>
             </Button>
           )}
         </div>
@@ -146,75 +162,152 @@ function WorkOrderCardItem({
           <p className="text-xs text-muted-foreground line-clamp-2">{task.description}</p>
         )}
 
-        {/* Mobile-Friendly Action Grid (6 Actions: 4 Core + Material BoM + e-Sign BAA) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 border-t border-border/60">
+        {/* Progressive Disclosure 2+1 Action Footer (1 Dynamic Primary CTA + 1 Contextual Action + Expandable Toolbox) */}
+        <div className="flex items-center gap-1.5 pt-2 border-t border-border/60">
+          {isStarted ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              className="flex-1 justify-center"
+              onClick={() => onOpenAction(task, "STATUS_UPDATE")}
+            >
+              <CheckCircle2 className="size-3.5 mr-1.5" />
+              {t("fieldOps.wo_action_resolve_short")}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              className="flex-1 justify-center"
+              onClick={() => onOpenAction(task, "CHECK_IN")}
+            >
+              <MapPin className="size-3.5 mr-1.5" />
+              {t("fieldOps.wo_action_checkin")}
+            </Button>
+          )}
+
+          {isStarted ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => onOpenSignoff(task)}
+            >
+              <PenTool className="size-3.5 mr-1" />
+              {t("fieldOps.wo_action_esign_short")}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => onOpenAction(task, "OPTICAL_MEASUREMENT")}
+            >
+              <Gauge className="size-3.5 mr-1" />
+              {t("fieldOps.wo_action_optical_short")}
+            </Button>
+          )}
+
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="min-h-9 justify-center"
-            onClick={() => onOpenAction(task, "CHECK_IN")}
+            className="shrink-0"
+            aria-expanded={toolboxOpen}
+            onClick={() => setToolboxOpen((prev) => !prev)}
           >
-            <MapPin className="size-3.5 mr-1.5" />
-            {t("fieldOps.wo_action_checkin")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-9 justify-center"
-            onClick={() => onOpenAction(task, "OPTICAL_MEASUREMENT")}
-          >
-            <Gauge className="size-3.5 mr-1.5" />
-            {t("fieldOps.wo_action_optical")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-9 justify-center"
-            onClick={() => onOpenAction(task, "SURVEY_PHOTO")}
-          >
-            <Camera className="size-3.5 mr-1.5" />
-            {t("fieldOps.wo_action_photo")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-9 justify-center"
-            onClick={() => onOpenBom(task)}
-          >
-            <Package className="size-3.5 mr-1.5" />
-            {t("fieldOps.wo_action_bom")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-9 justify-center"
-            onClick={() => onOpenSignoff(task)}
-          >
-            <PenTool className="size-3.5 mr-1.5" />
-            {t("fieldOps.wo_action_esign")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="default"
-            className="min-h-9 justify-center"
-            onClick={() => onOpenAction(task, "STATUS_UPDATE")}
-          >
-            <CheckCircle2 className="size-3.5 mr-1.5" />
-            {t("fieldOps.wo_action_update")}
+            {t("fieldOps.wo_actions_more")}
+            <ChevronDown
+              className={`size-3.5 ml-1 transition-transform ${toolboxOpen ? "rotate-180" : ""}`}
+            />
           </Button>
         </div>
+
+        {/* Expandable Field Toolbox Strip (All Remaining Actions 1 Tap Away) */}
+        {toolboxOpen && (
+          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-border/60">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="justify-start"
+              onClick={() => onOpenBom(task)}
+            >
+              <Package className="size-3 mr-1.5" />
+              {t("fieldOps.wo_action_bom")}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="justify-start"
+              onClick={() => onOpenAction(task, "SURVEY_PHOTO")}
+            >
+              <Camera className="size-3 mr-1.5" />
+              {t("fieldOps.wo_action_photo")}
+            </Button>
+            {isStarted ? (
+              <>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="justify-start"
+                  onClick={() => onOpenAction(task, "OPTICAL_MEASUREMENT")}
+                >
+                  <Gauge className="size-3 mr-1.5" />
+                  {t("fieldOps.wo_action_optical")}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="justify-start"
+                  onClick={() => onOpenAction(task, "CHECK_IN")}
+                >
+                  <MapPin className="size-3 mr-1.5" />
+                  {t("fieldOps.wo_action_checkin")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="justify-start"
+                  onClick={() => onOpenSignoff(task)}
+                >
+                  <PenTool className="size-3 mr-1.5" />
+                  {t("fieldOps.wo_action_esign")}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="justify-start"
+                  onClick={() => onOpenAction(task, "STATUS_UPDATE")}
+                >
+                  <CheckCircle2 className="size-3 mr-1.5" />
+                  {t("fieldOps.wo_action_update")}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
 }
 
-export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
+export function FieldWorkOrdersTab({
+  session,
+  onOpenSyncTab,
+}: FieldWorkOrdersTabProps) {
   const { t } = useTranslation();
   const [search, setSearch] = React.useState("");
   const [filter, setFilter] = React.useState<FilterKey>("all");
@@ -236,13 +329,24 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
     return map;
   }, [session.offlinePack]);
 
-  const filteredTasks = React.useMemo(() => {
+  const scopedTasks = React.useMemo(() => {
     const list = session.offlinePack?.tasks ?? [];
+    if (!session.selectedProjectId) return list;
+    return list.filter((item) => item.projectId === session.selectedProjectId);
+  }, [session.offlinePack, session.selectedProjectId]);
+
+  const slaCriticalCount = React.useMemo(() => {
+    return scopedTasks.filter((item) => {
+      const sla = computeSlaMeta(item.dueDate, item.status, nowMs);
+      return Boolean(sla && (sla.breached || sla.critical));
+    }).length;
+  }, [scopedTasks, nowMs]);
+
+  const pendingSyncCount = session.storageEstimate?.pendingCount ?? 0;
+
+  const filteredTasks = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    const matched = list.filter((item) => {
-      if (session.selectedProjectId && item.projectId !== session.selectedProjectId) {
-        return false;
-      }
+    const matched = scopedTasks.filter((item) => {
       if (filter === "mine" && session.actorId && item.assigneeId !== session.actorId) {
         return false;
       }
@@ -265,7 +369,7 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
       return [...matched].sort((a, b) => Date.parse(a.dueDate ?? "") - Date.parse(b.dueDate ?? ""));
     }
     return matched;
-  }, [session.offlinePack, session.selectedProjectId, session.actorId, filter, search, nowMs]);
+  }, [scopedTasks, session.actorId, filter, search, nowMs]);
 
   const openAction = (task: FieldOfflineTaskItem, mode: WorkOrderActionMode) => {
     setActiveTask(task);
@@ -274,15 +378,69 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
 
   return (
     <div className="space-y-3">
-      {/* Search + Quick Filter Strip */}
+      {/* Clickable 3-KPI Monochrome Mini Strip */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => setFilter("all")}
+          className={`rounded-md border bg-card px-2.5 py-2 text-left transition-colors cursor-pointer ${
+            filter === "all"
+              ? "border-foreground"
+              : "border-border hover:bg-muted/40"
+          }`}
+        >
+          <p className="text-[11px] text-muted-foreground truncate">
+            {t("fieldOps.wo_kpi_active")}
+          </p>
+          <p className="text-base font-mono font-semibold text-foreground leading-tight mt-0.5">
+            {scopedTasks.length}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter(filter === "sla_critical" ? "all" : "sla_critical")}
+          className={`rounded-md border bg-card px-2.5 py-2 text-left transition-colors cursor-pointer ${
+            filter === "sla_critical"
+              ? "border-foreground"
+              : "border-border hover:bg-muted/40"
+          }`}
+        >
+          <p className="text-[11px] text-muted-foreground truncate">
+            {t("fieldOps.wo_kpi_sla")}
+          </p>
+          <p
+            className={`text-base font-mono font-semibold leading-tight mt-0.5 ${
+              slaCriticalCount > 0 ? "text-destructive" : "text-foreground"
+            }`}
+          >
+            {slaCriticalCount}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenSyncTab?.()}
+          className="rounded-md border border-border bg-card px-2.5 py-2 text-left transition-colors hover:bg-muted/40 cursor-pointer"
+        >
+          <p className="text-[11px] text-muted-foreground truncate">
+            {t("fieldOps.wo_kpi_pending")}
+          </p>
+          <p className="text-base font-mono font-semibold text-foreground leading-tight mt-0.5">
+            {pendingSyncCount}
+          </p>
+        </button>
+      </div>
+
+      {/* Compact Search + Quick Filter Strip */}
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
-          <Search className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("fieldOps.wo_search_placeholder")}
-            className="pl-8 h-9 text-xs"
+            className="pl-8 h-8 text-xs"
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -298,7 +456,7 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
               key={key}
               type="button"
               size="sm"
-              variant={filter === key ? "default" : "outline"}
+              variant={filter === key ? "secondary" : "outline"}
               onClick={() => setFilter(key)}
             >
               {t(labelKey)}

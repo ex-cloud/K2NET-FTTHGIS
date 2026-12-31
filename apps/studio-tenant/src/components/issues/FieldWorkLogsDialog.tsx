@@ -26,15 +26,15 @@ import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
 import {
   downloadFieldSignoffBaaPdf,
+  fetchFieldPhotoBlob,
   fetchFieldTaskSummary,
+  getOpticalQualityMeta,
   regenerateFieldSignoffBaa,
   type FieldCustomerSignoffDto,
   type FieldTaskSummaryDto,
   type FieldWorkLogDto,
   type FieldWorkOrderMaterialDto,
 } from "../../lib/field-ops";
-import { getApiAuthToken, getImpersonationSessionId } from "../../lib/api-client";
-import { extractTenantSlug } from "../../lib/keycloak-config";
 
 interface FieldWorkLogsDialogProps {
   open: boolean;
@@ -54,19 +54,9 @@ function AuthenticatedFieldPhoto({ objectKey, alt }: { objectKey: string; alt: s
   React.useEffect(() => {
     let active = true;
     let createdUrl: string | null = null;
-    const headers: Record<string, string> = {};
-    const token = getApiAuthToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const imp = getImpersonationSessionId();
-    if (imp) headers["X-Impersonation-Session-Id"] = imp;
-    const slug = extractTenantSlug();
-    if (slug && slug !== "__invalid_reserved__") headers["X-Tenant-Slug"] = slug;
 
     setLoading(true);
-    fetch(`/api/v1/network/cad/annotations/photo?key=${encodeURIComponent(objectKey)}`, {
-      headers,
-    })
-      .then((res) => (res.ok ? res.blob() : null))
+    fetchFieldPhotoBlob(objectKey)
       .then((blob) => {
         if (!active || !blob) return;
         createdUrl = URL.createObjectURL(blob);
@@ -110,18 +100,6 @@ function AuthenticatedFieldPhoto({ objectKey, alt }: { objectKey: string; alt: s
       />
     </a>
   );
-}
-
-function getOpticalQualityMeta(dbm: number): {
-  labelKey:
-    | "fieldOps.wo_optical_critical"
-    | "fieldOps.wo_optical_warning"
-    | "fieldOps.wo_optical_optimal";
-  variant: "destructive" | "secondary" | "outline";
-} {
-  if (dbm < -25) return { labelKey: "fieldOps.wo_optical_critical", variant: "destructive" };
-  if (dbm < -22) return { labelKey: "fieldOps.wo_optical_warning", variant: "secondary" };
-  return { labelKey: "fieldOps.wo_optical_optimal", variant: "outline" };
 }
 
 function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {

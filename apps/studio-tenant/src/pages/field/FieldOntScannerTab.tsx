@@ -3,6 +3,7 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
+  ChevronDown,
   Loader2,
   QrCode,
   Search,
@@ -141,7 +142,7 @@ function SubscriberContractField({
       <Label className="text-xs">{label}</Label>
       {subscriptions.length > 0 ? (
         <Select value={value} onValueChange={onChange}>
-          <SelectTrigger className="h-9 text-xs">
+          <SelectTrigger className="h-8 text-xs">
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>
           <SelectContent>
@@ -183,7 +184,7 @@ function OntInventorySelectField({
     <div className="space-y-1.5">
       <Label className="text-xs">{label}</Label>
       <Select value={matchedValue} onValueChange={onSelectSerial}>
-        <SelectTrigger className="h-9 text-xs font-mono">
+        <SelectTrigger className="h-8 text-xs font-mono">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
@@ -203,41 +204,57 @@ function OntInventorySelectField({
 }
 
 function CachedWarehouseOntCard({
-  title,
+  toggleLabel,
   items,
+  expanded,
+  onToggle,
   onSelect,
 }: {
-  title: string;
+  toggleLabel: string;
   items: FieldOfflineOntItem[];
+  expanded: boolean;
+  onToggle: () => void;
   onSelect: (ont: FieldOfflineOntItem) => void;
 }) {
   if (items.length === 0) return null;
   return (
     <Card>
-      <CardContent className="p-3.5 space-y-2">
-        <p className="text-xs font-semibold text-foreground">{title}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-          {items.map((ont) => (
-            <button
-              key={ont.id}
-              type="button"
-              onClick={() => onSelect(ont)}
-              className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2 text-left hover:bg-muted/50 transition-colors cursor-pointer"
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-mono font-medium text-foreground truncate">
-                  {ont.serialNumber}
-                </p>
-                <p className="text-[11px] text-muted-foreground truncate">
-                  {[ont.vendor, ont.model].filter(Boolean).join(" ")}
-                </p>
-              </div>
-              <Badge variant="outline" className="text-[10px] shrink-0">
-                {ont.status}
-              </Badge>
-            </button>
-          ))}
-        </div>
+      <CardContent className="p-3 space-y-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="w-full flex items-center justify-between gap-2 text-xs font-medium text-foreground cursor-pointer"
+        >
+          <span>{toggleLabel}</span>
+          <ChevronDown
+            className={`size-3.5 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
+        </button>
+        {expanded && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-border/60">
+            {items.map((ont) => (
+              <button
+                key={ont.id}
+                type="button"
+                onClick={() => onSelect(ont)}
+                className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2 text-left hover:bg-muted/50 transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-mono font-medium text-foreground truncate">
+                    {ont.serialNumber}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {[ont.vendor, ont.model].filter(Boolean).join(" ")}
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-[10px] shrink-0">
+                  {ont.status}
+                </Badge>
+              </button>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -310,6 +327,7 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
   const [opticalRxInput, setOpticalRxInput] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [showCachedDrawer, setShowCachedDrawer] = React.useState(false);
 
   const cachedOnts = React.useMemo(
     () => session.offlinePack?.onts ?? [],
@@ -478,13 +496,13 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
                   value={serialInput}
                   onChange={(e) => setSerialInput(e.target.value)}
                   placeholder={t("fieldOps.ont_serial_placeholder")}
-                  className="font-mono text-xs h-9"
+                  className="font-mono text-xs h-8"
                 />
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-9 shrink-0"
+                  className="h-8 shrink-0"
                   disabled={!serialInput.trim() || isLookingUp}
                   onClick={() => void handleLookup(serialInput)}
                 >
@@ -512,7 +530,7 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
             <div className="space-y-1.5">
               <Label className="text-xs">{t("fieldOps.ont_target_status_label")}</Label>
               <Select value={ontTargetStatus} onValueChange={setOntTargetStatus}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -524,7 +542,7 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
             <div className="space-y-1.5">
               <Label className="text-xs">{t("fieldOps.ont_link_wo_label")}</Label>
               <Select value={linkedTaskId} onValueChange={setLinkedTaskId}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -559,7 +577,7 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
                 value={opticalRxInput}
                 onChange={(e) => setOpticalRxInput(e.target.value)}
                 placeholder={t("fieldOps.wo_optical_placeholder")}
-                className="font-mono text-xs h-9"
+                className="font-mono text-xs h-8"
               />
             </div>
             <div className="space-y-1.5">
@@ -569,7 +587,7 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t("fieldOps.wo_notes_placeholder")}
-                className="min-h-9 text-xs"
+                className="min-h-8 text-xs"
               />
             </div>
           </div>
@@ -597,10 +615,12 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
         </CardContent>
       </Card>
 
-      {/* Cached Offline Warehouse ONTs Quick Picker */}
+      {/* Collapsible Cached Offline Warehouse ONTs Quick Picker */}
       <CachedWarehouseOntCard
-        title={t("fieldOps.ont_cached_inventory", { count: cachedOnts.length })}
+        toggleLabel={t("fieldOps.ont_cached_toggle", { count: cachedOnts.length })}
         items={matchingCachedOnts}
+        expanded={showCachedDrawer || serialInput.trim().length > 0}
+        onToggle={() => setShowCachedDrawer((prev) => !prev)}
         onSelect={handleSelectCachedOnt}
       />
     </div>

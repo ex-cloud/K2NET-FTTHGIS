@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Camera, Loader2, MapPin } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -24,6 +24,7 @@ import {
   type CompressedPhotoResult,
 } from "../../lib/field-ops";
 import type { FieldOpsSessionState, GpsPosition } from "./useFieldOpsSession";
+import { FieldGpsStrip, FieldPhotoPicker } from "./FieldSharedControls";
 
 interface FieldSurveyCaptureSheetProps {
   open: boolean;
@@ -137,7 +138,7 @@ export function FieldSurveyCaptureSheet({
             <div className="space-y-1.5">
               <Label className="text-xs">{t("fieldOps.project_label")}</Label>
               <Select value={projectId} onValueChange={setProjectId}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -154,7 +155,7 @@ export function FieldSurveyCaptureSheet({
           <div className="space-y-1.5">
             <Label className="text-xs">{t("fieldOps.survey_category_label")}</Label>
             <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-8 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -172,77 +173,29 @@ export function FieldSurveyCaptureSheet({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t("fieldOps.survey_title_placeholder")}
-              className="h-9 text-xs"
+              className="h-8 text-xs"
             />
           </div>
 
-          {/* GPS Capture Strip */}
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
-            <div className="flex items-center gap-1.5 text-xs min-w-0">
-              <MapPin className="size-3.5 text-muted-foreground shrink-0" />
-              <span className="font-mono text-[11px] truncate">
-                {gps
-                  ? t("fieldOps.wo_gps_acquired", {
-                      lat: gps.latitude.toFixed(5),
-                      lng: gps.longitude.toFixed(5),
-                      acc: Math.round(gps.accuracyMeters ?? 0),
-                    })
-                  : t("fieldOps.wo_gps_unavailable")}
-              </span>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={session.isCapturingGps}
-              onClick={() =>
-                void session.captureCurrentGps().then((acquired) => {
-                  if (acquired) setGps(acquired);
-                })
-              }
-            >
-              {t("fieldOps.map_locate_me")}
-            </Button>
-          </div>
+          <FieldGpsStrip
+            gps={gps}
+            emptyLabelKey="fieldOps.wo_gps_unavailable"
+            isCapturingGps={session.isCapturingGps}
+            onCapture={() =>
+              void session.captureCurrentGps().then((acquired) => {
+                if (acquired) setGps(acquired);
+              })
+            }
+          />
 
-          {/* Camera Input */}
-          <div className="space-y-1.5">
-            <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-4 text-xs font-medium cursor-pointer hover:bg-muted/40 transition-colors min-h-11">
-              {isCompressing ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Camera className="size-4" />
-              )}
-              <span>
-                {isCompressing
-                  ? t("fieldOps.survey_photo_compressing")
-                  : t("fieldOps.survey_photo_pick")}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => void handlePickPhoto(e)}
-              />
-            </label>
-            {photo && previewUrl && (
-              <div className="space-y-1">
-                <img
-                  src={previewUrl}
-                  alt={title || category}
-                  className="w-full max-h-48 object-cover rounded-md border border-border"
-                />
-                <p className="text-[11px] font-mono text-muted-foreground">
-                  {t("fieldOps.survey_photo_ready", {
-                    size: Math.round(photo.sizeBytes / 1024),
-                    width: photo.width,
-                    height: photo.height,
-                  })}
-                </p>
-              </div>
-            )}
-          </div>
+          <FieldPhotoPicker
+            altText={title || category}
+            labelText=""
+            photo={photo}
+            photoPreviewUrl={previewUrl}
+            isCompressing={isCompressing}
+            onPick={(e) => void handlePickPhoto(e)}
+          />
 
           <div className="space-y-1.5">
             <Label className="text-xs">{t("fieldOps.wo_notes_label")}</Label>
@@ -251,6 +204,7 @@ export function FieldSurveyCaptureSheet({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t("fieldOps.wo_notes_placeholder")}
+              className="text-xs"
             />
           </div>
         </div>

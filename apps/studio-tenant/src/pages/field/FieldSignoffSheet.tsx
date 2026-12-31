@@ -118,13 +118,13 @@ export function FieldSignoffSheet({ task, session, onClose }: FieldSignoffSheetP
                 value={signerName}
                 onChange={(e) => setSignerName(e.target.value)}
                 placeholder={t("fieldOps.esign_signer_name_placeholder")}
-                className="h-9 text-xs"
+                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">{t("fieldOps.esign_relation_label")}</Label>
               <Select value={signerRelation} onValueChange={setSignerRelation}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -150,7 +150,7 @@ export function FieldSignoffSheet({ task, session, onClose }: FieldSignoffSheetP
                   }
                 }}
               >
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

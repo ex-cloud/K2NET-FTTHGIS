@@ -149,7 +149,7 @@ export function FieldMaterialUsageSheet({
               <div className="space-y-1.5">
                 <Label className="text-xs">{t("fieldOps.bom_item_label")}</Label>
                 <Select value={selectedItemId} onValueChange={setSelectedItemId}>
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-8 text-xs">
                     <SelectValue placeholder={t("fieldOps.bom_item_placeholder")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -175,14 +175,14 @@ export function FieldMaterialUsageSheet({
                     step={1}
                     value={qtyInput}
                     onChange={(e) => setQtyInput(e.target.value)}
-                    className="h-9 font-mono text-xs"
+                    className="h-8 font-mono text-xs"
                   />
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-9 shrink-0"
+                  className="h-8 shrink-0"
                   disabled={!activeItem || !isValidQty}
                   onClick={handleAddLine}
                 >

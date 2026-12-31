@@ -47,11 +47,12 @@ export function FieldSyncQueueTab({ session }: FieldSyncQueueTabProps) {
 
   return (
     <div className="space-y-3">
-      {/* Action Toolbar */}
+      {/* Action Toolbar — Single Primary CTA Hierarchy */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           type="button"
           size="sm"
+          variant={pendingCount > 0 ? "outline" : "default"}
           onClick={() => setSurveyOpen(true)}
           disabled={!session.offlinePack || session.offlinePack.projects.length === 0}
         >
@@ -62,6 +63,7 @@ export function FieldSyncQueueTab({ session }: FieldSyncQueueTabProps) {
         <Button
           type="button"
           size="sm"
+          variant={pendingCount > 0 ? "default" : "outline"}
           disabled={!session.isOnline || session.isSyncing}
           onClick={() => void session.syncNow()}
         >

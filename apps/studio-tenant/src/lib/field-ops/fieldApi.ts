@@ -94,7 +94,7 @@ export async function regenerateFieldSignoffBaa(
   );
 }
 
-export async function downloadFieldSignoffBaaPdf(signoffId: string): Promise<{ blob: Blob; fileName: string }> {
+export function buildFieldAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   const token = getApiAuthToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -102,10 +102,25 @@ export async function downloadFieldSignoffBaaPdf(signoffId: string): Promise<{ b
   if (imp) headers["X-Impersonation-Session-Id"] = imp;
   const slug = extractTenantSlug();
   if (slug && slug !== "__invalid_reserved__") headers["X-Tenant-Slug"] = slug;
+  return headers;
+}
 
+export async function fetchFieldPhotoBlob(objectKey: string): Promise<Blob | null> {
+  const res = await fetch(
+    `/api/v1/network/cad/annotations/photo?key=${encodeURIComponent(objectKey)}`,
+    {
+      method: "GET",
+      headers: buildFieldAuthHeaders(),
+    }
+  );
+  if (!res.ok) return null;
+  return res.blob();
+}
+
+export async function downloadFieldSignoffBaaPdf(signoffId: string): Promise<{ blob: Blob; fileName: string }> {
   const res = await fetch(`/api/v1/field/signoffs/${encodeURIComponent(signoffId)}/baa-pdf`, {
     method: "GET",
-    headers,
+    headers: buildFieldAuthHeaders(),
   });
   if (!res.ok) {
     throw new Error(`Failed to download BAA PDF (HTTP ${res.status})`);

@@ -1,12 +1,5 @@
 import * as React from "react";
-import {
-  Camera,
-  CheckCircle2,
-  Gauge,
-  Loader2,
-  MapPin,
-  AlertTriangle,
-} from "lucide-react";
+import { Gauge, Loader2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -30,10 +23,12 @@ import { useTranslation } from "@k2net/i18n";
 import {
   compressAndWatermarkPhoto,
   computeHaversineMeters,
+  getOpticalQualityMeta,
   type CompressedPhotoResult,
   type FieldOfflineTaskItem,
 } from "../../lib/field-ops";
 import type { FieldOpsSessionState, GpsPosition } from "./useFieldOpsSession";
+import { FieldGpsStrip, FieldPhotoPicker } from "./FieldSharedControls";
 
 export type WorkOrderActionMode =
   | "CHECK_IN"
@@ -47,134 +42,6 @@ interface FieldWorkOrderSheetProps {
   geofenceLimitMeters: number;
   session: FieldOpsSessionState;
   onClose: () => void;
-}
-
-function getOpticalBadgeKey(dbm: number | null): string | null {
-  if (dbm === null || !Number.isFinite(dbm)) return null;
-  if (dbm < -25) return "fieldOps.wo_optical_critical";
-  if (dbm < -22) return "fieldOps.wo_optical_warning";
-  return "fieldOps.wo_optical_optimal";
-}
-
-function WorkOrderGpsStrip({
-  gps,
-  distanceMeters,
-  geofenceLimitMeters,
-  isCapturingGps,
-  onCapture,
-}: {
-  gps: GpsPosition | null;
-  distanceMeters: number | null;
-  geofenceLimitMeters: number;
-  isCapturingGps: boolean;
-  onCapture: () => void;
-}) {
-  const { t } = useTranslation();
-  const isGeofenceWarn = distanceMeters !== null && distanceMeters > geofenceLimitMeters;
-
-  return (
-    <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-medium">
-          <MapPin className="size-3.5 text-muted-foreground" />
-          {gps ? (
-            <span className="font-mono text-[11px]">
-              {t("fieldOps.wo_gps_acquired", {
-                lat: gps.latitude.toFixed(5),
-                lng: gps.longitude.toFixed(5),
-                acc: Math.round(gps.accuracyMeters ?? 0),
-              })}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">{t("fieldOps.wo_action_checkin")}</span>
-          )}
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onCapture}
-          disabled={isCapturingGps}
-        >
-          {isCapturingGps ? (
-            <Loader2 className="size-3.5 mr-1 animate-spin" />
-          ) : (
-            <MapPin className="size-3.5 mr-1" />
-          )}
-          {isCapturingGps ? t("fieldOps.wo_gps_capturing") : t("fieldOps.map_locate_me")}
-        </Button>
-      </div>
-      {distanceMeters !== null && (
-        <div className="flex items-start gap-1.5 text-xs">
-          {isGeofenceWarn ? (
-            <AlertTriangle className="size-3.5 mt-0.5 shrink-0 text-destructive" />
-          ) : (
-            <CheckCircle2 className="size-3.5 mt-0.5 shrink-0 text-foreground" />
-          )}
-          <span className="text-muted-foreground">
-            {isGeofenceWarn
-              ? t("fieldOps.wo_geofence_warn", {
-                  distance: distanceMeters,
-                  limit: Math.round(geofenceLimitMeters),
-                })
-              : t("fieldOps.wo_geofence_ok", { distance: distanceMeters })}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function WorkOrderPhotoField({
-  taskTitle,
-  labelText,
-  photo,
-  photoPreviewUrl,
-  isCompressing,
-  onPick,
-}: {
-  taskTitle: string;
-  labelText?: string;
-  photo: CompressedPhotoResult | null;
-  photoPreviewUrl: string | null;
-  isCompressing: boolean;
-  onPick: (e: React.ChangeEvent<HTMLInputElement>) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="space-y-2">
-      <Label className="text-xs">{labelText ?? t("fieldOps.survey_photo_pick")}</Label>
-      <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-4 text-xs font-medium cursor-pointer hover:bg-muted/40 transition-colors min-h-11">
-        {isCompressing ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
-        <span>
-          {isCompressing ? t("fieldOps.survey_photo_compressing") : t("fieldOps.survey_photo_pick")}
-        </span>
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={onPick}
-        />
-      </label>
-      {photo && photoPreviewUrl && (
-        <div className="space-y-1.5">
-          <img
-            src={photoPreviewUrl}
-            alt={taskTitle}
-            className="w-full max-h-48 object-cover rounded-md border border-border"
-          />
-          <p className="text-[11px] font-mono text-muted-foreground">
-            {t("fieldOps.survey_photo_ready", {
-              size: Math.round(photo.sizeBytes / 1024),
-              width: photo.width,
-              height: photo.height,
-            })}
-          </p>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function FieldWorkOrderSheet({
@@ -216,7 +83,7 @@ export function FieldWorkOrderSheet({
   if (!task) return null;
 
   const parsedDbm = opticalInput.trim() ? Number(opticalInput) : null;
-  const opticalStatusKey = getOpticalBadgeKey(parsedDbm);
+  const opticalMeta = getOpticalQualityMeta(parsedDbm);
   const distanceMeters =
     gps && task.latitude !== null && task.longitude !== null
       ? Math.round(computeHaversineMeters(gps.latitude, gps.longitude, task.latitude, task.longitude))
@@ -297,8 +164,8 @@ export function FieldWorkOrderSheet({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
-          <WorkOrderGpsStrip
+        <div className="space-y-3 py-1">
+          <FieldGpsStrip
             gps={gps}
             distanceMeters={distanceMeters}
             geofenceLimitMeters={geofenceLimitMeters}
@@ -322,11 +189,11 @@ export function FieldWorkOrderSheet({
                 value={opticalInput}
                 onChange={(e) => setOpticalInput(e.target.value)}
                 placeholder={t("fieldOps.wo_optical_placeholder")}
-                className="font-mono"
+                className="h-8 text-xs font-mono"
               />
-              {opticalStatusKey && (
-                <Badge variant="outline" className="text-[11px]">
-                  {t(opticalStatusKey)}
+              {opticalMeta && (
+                <Badge variant={opticalMeta.variant} className="text-[11px]">
+                  {t(opticalMeta.labelKey)}
                 </Badge>
               )}
             </div>
@@ -336,7 +203,7 @@ export function FieldWorkOrderSheet({
             <div className="space-y-1.5">
               <Label className="text-xs">{t("fieldOps.wo_status_label")}</Label>
               <Select value={targetStatus} onValueChange={setTargetStatus}>
-                <SelectTrigger>
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -349,8 +216,8 @@ export function FieldWorkOrderSheet({
           )}
 
           {(mode === "SURVEY_PHOTO" || mode === "STATUS_UPDATE") && (
-            <WorkOrderPhotoField
-              taskTitle={task.title}
+            <FieldPhotoPicker
+              altText={task.title}
               labelText={
                 mode === "STATUS_UPDATE"
                   ? t("fieldOps.wo_photo_optional_label")
@@ -370,6 +237,7 @@ export function FieldWorkOrderSheet({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t("fieldOps.wo_notes_placeholder")}
+              className="text-xs"
             />
           </div>
         </div>
