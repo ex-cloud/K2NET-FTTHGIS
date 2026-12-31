@@ -124,6 +124,35 @@ export async function getOfflinePack(scopeKey: string): Promise<OfflinePackRecor
   return (await db.get("offline_packs", scopeKey)) ?? null;
 }
 
+/**
+ * Finds the most recent cached offline pack strictly matching the current tenant slug.
+ * Used for offline cold-reload resume on `/field` when the auth server is unreachable.
+ * Because Sign Out & Workspace Switch call `clearAllFieldOpsStorage()`, a signed-out
+ * device always returns `null` (fail-closed).
+ */
+export async function findLatestOfflinePackForTenant(
+  tenantSlug: string
+): Promise<{ record: OfflinePackRecord; actorId: string } | null> {
+  const cleanSlug = (tenantSlug || "").trim().toLowerCase();
+  if (!cleanSlug || cleanSlug === "__invalid_reserved__") return null;
+  const prefix = `${cleanSlug}::`;
+
+  const db = await getDb();
+  const allPacks = db
+    ? await db.getAll("offline_packs")
+    : Array.from(memoryFallback.offlinePacks.values());
+
+  const matching = allPacks
+    .filter((rec) => rec.scopeKey.startsWith(prefix))
+    .sort((a, b) => b.downloadedAt - a.downloadedAt);
+
+  const latest = matching[0];
+  if (!latest) return null;
+  const actorId = latest.scopeKey.slice(prefix.length);
+  if (!actorId) return null;
+  return { record: latest, actorId };
+}
+
 // ── Outbox Mutations ─────────────────────────────────────────────────────────
 
 export async function enqueueOutboxMutation(

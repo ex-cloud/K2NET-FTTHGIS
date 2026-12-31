@@ -1,7 +1,7 @@
 {
   "id": "/field",
-  "name": "K2NET Field Ops — FTTH GIS",
-  "short_name": "K2NET Field",
+  "name": "Field Operations — FTTH GIS",
+  "short_name": "Field Ops",
   "description": "Offline-first FTTH field technician workbench for work orders, ODP navigation, ONT barcode scanning, and GPS survey photos.",
   "start_url": "/field?source=pwa",
   "scope": "/",

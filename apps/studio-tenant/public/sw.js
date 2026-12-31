@@ -11,7 +11,7 @@
  * ============================================================================ */
 
 const SHELL_CACHE_PREFIX = "k2net-field-shell-";
-const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v1`;
+const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v2`;
 
 const PRECACHE_SHELL_URLS = [
   "/index.html",
@@ -29,6 +29,7 @@ const NEVER_CACHE_PATH_PREFIXES = [
   "/get_mvt_data",
   "/tiles/",
   "/catalog/",
+  "/cdn-cgi/",
 ];
 
 function isExcludedPath(pathname) {
@@ -118,7 +119,7 @@ self.addEventListener("fetch", (event) => {
           const cache = await caches.open(SHELL_CACHE_NAME);
           const fallback = await cache.match("/index.html");
           if (fallback) return fallback;
-          return new Response("Offline — please reconnect to load K2NET Field Ops.", {
+          return new Response("Offline — please reconnect to load Field Operations.", {
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8" },
           });
@@ -127,7 +128,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. Hashed Static Bundles & Icons: Cache-first with background refresh
+  // 2. Hashed Static Bundles & Icons: Cache-first with safe offline fallback (never rejects promise)
   if (isStaticAssetPath(url.pathname)) {
     event.respondWith(
       caches.open(SHELL_CACHE_NAME).then(async (cache) => {
@@ -135,11 +136,19 @@ self.addEventListener("fetch", (event) => {
         if (cached) {
           return cached;
         }
-        const networkResponse = await fetch(request);
-        if (isSafeToCache(request, networkResponse)) {
-          cache.put(request, networkResponse.clone());
+        try {
+          const networkResponse = await fetch(request);
+          if (isSafeToCache(request, networkResponse)) {
+            cache.put(request, networkResponse.clone());
+          }
+          return networkResponse;
+        } catch {
+          if (url.pathname === "/favicon.ico") {
+            const iconFallback = await cache.match("/icons/field-icon.svg");
+            if (iconFallback) return iconFallback;
+          }
+          return new Response("", { status: 404 });
         }
-        return networkResponse;
       })
     );
   }

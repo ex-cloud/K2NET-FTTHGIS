@@ -7,6 +7,7 @@ import {
   clearAllFieldOpsStorage,
   computeHaversineMeters,
   computeNextBackoffMs,
+  findLatestOfflinePackForTenant,
   flushFieldOutbox,
   formatPhotoWatermarkLines,
   getOfflinePack,
@@ -59,9 +60,16 @@ describe("Field Ops Scoped Storage & Outbox Sync Engine (ADR-0046)", () => {
     expect((await getOfflinePack(scopeA))?.pack.organizationSlug).toBe("isp-alpha");
     expect((await getOfflinePack(scopeB))?.pack.organizationSlug).toBe("isp-beta");
 
+    // Offline cold-reload lookup stays strictly scoped to matching tenantSlug
+    const resumedAlpha = await findLatestOfflinePackForTenant("isp-alpha");
+    expect(resumedAlpha?.actorId).toBe("tech-01");
+    expect(resumedAlpha?.record.pack.organizationSlug).toBe("isp-alpha");
+    expect(await findLatestOfflinePackForTenant("isp-unknown")).toBeNull();
+
     await clearAllFieldOpsStorage();
     expect(await getOfflinePack(scopeA)).toBeNull();
     expect(await getOfflinePack(scopeB)).toBeNull();
+    expect(await findLatestOfflinePackForTenant("isp-alpha")).toBeNull();
   });
 
   it("uploads local photo then syncs batch when online and removes local blob", async () => {

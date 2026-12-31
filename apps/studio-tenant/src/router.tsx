@@ -473,17 +473,11 @@ const fieldOpsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/field",
   component: () => (
-    <ProtectedRoute
-      fallback={<AppShellSkeleton />}
-      unauthorizedFallback={<ForbiddenError statusCode={403} backUrl="/projects" />}
-      sessionExpiredFallback={<SessionExpiredError statusCode={419} loginUrl="/login" />}
-    >
-      <FieldOpsPageWrapper>
-        <Lazy>
-          <FieldOpsPage />
-        </Lazy>
-      </FieldOpsPageWrapper>
-    </ProtectedRoute>
+    <FieldOpsPageWrapper>
+      <Lazy>
+        <FieldOpsPage />
+      </Lazy>
+    </FieldOpsPageWrapper>
   ),
   errorComponent: RouterErrorComponent,
 });

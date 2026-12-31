@@ -8,6 +8,7 @@ import {
   deleteOutboxMutation,
   estimateFieldStorageUsage,
   fetchFieldOfflinePack,
+  findLatestOfflinePackForTenant,
   flushFieldOutbox,
   getOfflinePack,
   getSyncMeta,
@@ -110,11 +111,32 @@ function useConnectivityAndInstall() {
   return { isOnline, installPrompt };
 }
 
+function useResolvedFieldActorId(liveActorId: string | null, tenantSlug: string): string | null {
+  const [offlineActorId, setOfflineActorId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (liveActorId) {
+      setOfflineActorId(null);
+      return;
+    }
+    let active = true;
+    void findLatestOfflinePackForTenant(tenantSlug).then((found) => {
+      if (active && found) setOfflineActorId(found.actorId);
+    });
+    return () => {
+      active = false;
+    };
+  }, [liveActorId, tenantSlug]);
+
+  return liveActorId ?? offlineActorId;
+}
+
 export function useFieldOpsSession(): FieldOpsSessionState {
   const { t } = useTranslation();
   const { user } = usePermissions();
   const tenantSlug = extractTenantSlug();
-  const actorId = (user && "id" in user && typeof user.id === "string" ? user.id : null) ?? null;
+  const liveActorId = (user && "id" in user && typeof user.id === "string" ? user.id : null) ?? null;
+  const actorId = useResolvedFieldActorId(liveActorId, tenantSlug);
   const { isOnline, installPrompt } = useConnectivityAndInstall();
 
   const scopeKey = React.useMemo(() => {
