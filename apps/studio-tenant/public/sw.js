@@ -4,14 +4,16 @@
  * SECURITY INVARIANTS (ZERO-TRUST):
  * 1. ONLY caches static app-shell assets from self.location.origin.
  * 2. NEVER intercepts or caches /api/*, /webhooks/*, /silent-check-sso.html,
- *    /auth/*, /get_mvt_data, /tiles/*, /catalog/*, or cross-origin requests.
- * 3. NEVER caches responses carrying Authorization headers or Cache-Control: no-store.
+ *    /auth/*, /get_mvt_data, /tiles/*, /catalog/*, /cdn-cgi/*, or cross-origin.
+ * 3. NEVER caches responses carrying Authorization headers or Cache-Control: no-store
+ *    for non-shell resources; SPA HTML shell (/index.html) is static public markup
+ *    with zero user/tenant secrets and is stored strictly for offline navigation fallback.
  * 4. All operational tenant data lives strictly in scoped IndexedDB (idb),
  *    which is automatically purged on Sign Out or workspace/account switch.
  * ============================================================================ */
 
 const SHELL_CACHE_PREFIX = "k2net-field-shell-";
-const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v2`;
+const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v3`;
 
 const PRECACHE_SHELL_URLS = [
   "/index.html",
@@ -54,6 +56,14 @@ function isSafeToCache(request, response) {
   return true;
 }
 
+function isSafeHtmlShell(request, response) {
+  if (!response || !response.ok || response.status !== 200) return false;
+  if (response.type !== "basic") return false;
+  if (request.headers && request.headers.has("Authorization")) return false;
+  const ct = (response.headers.get("Content-Type") || "").toLowerCase();
+  return ct.includes("text/html");
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
@@ -61,7 +71,7 @@ self.addEventListener("install", (event) => {
       .then((cache) =>
         Promise.allSettled(
           PRECACHE_SHELL_URLS.map((url) =>
-            fetch(url, { cache: "no-cache" }).then((resp) => {
+            fetch(url, { cache: "reload", credentials: "same-origin" }).then((resp) => {
               if (resp && resp.ok && resp.type === "basic") {
                 return cache.put(url, resp);
               }
@@ -104,12 +114,12 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (isExcludedPath(url.pathname)) return;
 
-  // 1. SPA HTML Navigation: Network-first, fallback to cached /index.html when offline
+  // 1. SPA HTML Navigation: Network-first, always refresh /index.html shell & fallback offline
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (isSafeToCache(request, response)) {
+          if (isSafeHtmlShell(request, response)) {
             const copy = response.clone();
             caches.open(SHELL_CACHE_NAME).then((cache) => cache.put("/index.html", copy));
           }
