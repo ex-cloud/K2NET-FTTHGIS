@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   Compass,
   ExternalLink,
+  Layers,
   List,
   Loader2,
   Map as MapIcon,
@@ -11,7 +12,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Badge, Button, Card, CardContent, Input, useTheme } from "@k2net/ui";
-import { Map, Marker, NavigationControl, getBasemapStyle } from "@k2net/map";
+import { Map, Marker, NavigationControl, getBasemapStyle, type BasemapMode } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
 import {
   computeHaversineMeters,
@@ -29,19 +30,103 @@ function formatDistance(meters: number): string {
   return `${(meters / 1000).toFixed(2)} km`;
 }
 
+type FieldBasemapPreset = "satellite-hybrid" | "satellite" | "streets" | "dark" | "light";
+
+const BASEMAP_STORAGE_KEY = "k2net_field_ops_basemap";
+
+function readInitialBasemap(resolvedTheme: string | undefined): FieldBasemapPreset {
+  if (typeof window !== "undefined") {
+    try {
+      const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
+      if (
+        saved === "satellite-hybrid" ||
+        saved === "satellite" ||
+        saved === "streets" ||
+        saved === "dark" ||
+        saved === "light"
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return resolvedTheme === "light" ? "light" : "satellite-hybrid";
+}
+
+function buildFieldBasemapStyle(
+  preset: FieldBasemapPreset,
+  resolvedTheme: string | undefined
+) {
+  const theme: "dark" | "light" = resolvedTheme === "light" ? "light" : "dark";
+  if (preset === "streets") {
+    return getBasemapStyle({ provider: "carto", theme });
+  }
+  return getBasemapStyle({ mode: preset as BasemapMode, theme });
+}
+
+function BasemapModeSwitcher({
+  value,
+  onChange,
+}: {
+  value: FieldBasemapPreset;
+  onChange: (next: FieldBasemapPreset) => void;
+}) {
+  const { t } = useTranslation();
+  const options: ReadonlyArray<
+    readonly [FieldBasemapPreset, "fieldOps.map_basemap_hybrid" | "fieldOps.map_basemap_satellite" | "fieldOps.map_basemap_streets" | "fieldOps.map_basemap_dark" | "fieldOps.map_basemap_light"]
+  > = [
+    ["satellite-hybrid", "fieldOps.map_basemap_hybrid"],
+    ["satellite", "fieldOps.map_basemap_satellite"],
+    ["streets", "fieldOps.map_basemap_streets"],
+    ["dark", "fieldOps.map_basemap_dark"],
+    ["light", "fieldOps.map_basemap_light"],
+  ];
+
+  return (
+    <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1 rounded-md border border-border bg-card/90 backdrop-blur px-1.5 py-1 shadow-sm max-w-[calc(100%-3.5rem)]">
+      <Layers className="size-3.5 text-muted-foreground mx-0.5 shrink-0" />
+      {options.map(([key, labelKey]) => (
+        <Button
+          key={key}
+          type="button"
+          size="xs"
+          variant={value === key ? "default" : "ghost"}
+          className="h-6 px-2 text-[11px]"
+          onClick={() => onChange(key)}
+        >
+          {t(labelKey)}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
   const [viewMode, setViewMode] = React.useState<"map" | "list">(() =>
     session.isOnline ? "map" : "list"
   );
+  const [basemapPreset, setBasemapPreset] = React.useState<FieldBasemapPreset>(() =>
+    readInitialBasemap(resolvedTheme)
+  );
   const [search, setSearch] = React.useState("");
   const [selectedOdp, setSelectedOdp] = React.useState<FieldOfflineOdpItem | null>(null);
   const [selectedTask, setSelectedTask] = React.useState<FieldOfflineTaskItem | null>(null);
 
+  const handleBasemapChange = React.useCallback((next: FieldBasemapPreset) => {
+    setBasemapPreset(next);
+    try {
+      window.localStorage.setItem(BASEMAP_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const mapStyle = React.useMemo(
-    () => getBasemapStyle({ theme: resolvedTheme === "dark" ? "dark" : "light" }),
-    [resolvedTheme]
+    () => buildFieldBasemapStyle(basemapPreset, resolvedTheme),
+    [basemapPreset, resolvedTheme]
   );
 
   const filteredOdps = React.useMemo(() => {
@@ -178,6 +263,7 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
             </Badge>
           </div>
           <div className="h-[360px] sm:h-[440px] w-full rounded-lg overflow-hidden border border-border bg-card relative">
+            <BasemapModeSwitcher value={basemapPreset} onChange={handleBasemapChange} />
             <Map
               initialViewState={initialCenter}
               mapStyle={mapStyle}
