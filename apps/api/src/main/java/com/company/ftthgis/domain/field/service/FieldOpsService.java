@@ -3,6 +3,8 @@ package com.company.ftthgis.domain.field.service;
 import com.company.ftthgis.config.logging.AuditRequired;
 import com.company.ftthgis.config.security.SpatialSecurityEvaluator;
 import com.company.ftthgis.config.tenant.OrganizationContext;
+import com.company.ftthgis.domain.bss.entity.SubscriberSubscription;
+import com.company.ftthgis.domain.bss.repository.SubscriberSubscriptionRepository;
 import com.company.ftthgis.domain.cad.dto.CadAnnotationDto;
 import com.company.ftthgis.domain.cad.service.CadAnnotationService;
 import com.company.ftthgis.domain.field.dto.FieldOpsDtos.*;
@@ -31,7 +33,12 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.UnexpectedRollbackException;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -39,6 +46,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +60,7 @@ public class FieldOpsService {
     private static final double EARTH_RADIUS_METERS = 6_371_000.0;
     private static final int MAX_OFFLINE_TASKS = 200;
     private static final int MAX_OFFLINE_ONTS = 300;
+    private static final int MAX_OFFLINE_SUBSCRIPTIONS = 300;
     private static final List<TaskStatus> TERMINAL_TASK_STATUSES = List.of(TaskStatus.RESOLVED, TaskStatus.CLOSED);
     private static final Set<String> VALID_ACTIONS = Set.of(
             "CHECK_IN", "OPTICAL_MEASUREMENT", "ONT_SCAN_INSTALL", "SURVEY_PHOTO", "STATUS_UPDATE", "CHECK_OUT"
@@ -70,6 +79,12 @@ public class FieldOpsService {
 
     @Autowired(required = false)
     private SpatialSecurityEvaluator spatialSecurityEvaluator;
+
+    @Autowired(required = false)
+    private SubscriberSubscriptionRepository subscriberSubscriptionRepository;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     // ── 1. Download Offline Pack (Scoped to Organization + Authorized Projects) ──
 
@@ -169,6 +184,27 @@ public class FieldOpsService {
                 ))
                 .toList();
 
+        List<FieldOfflineSubscriptionItem> subscriptions = new ArrayList<>();
+        if (subscriberSubscriptionRepository != null && !targetProjects.isEmpty()) {
+            int perProjectSubCap = Math.max(30, MAX_OFFLINE_SUBSCRIPTIONS / targetProjects.size());
+            for (Project proj : targetProjects) {
+                List<SubscriberSubscription> projSubs = subscriberSubscriptionRepository.findNonTerminatedForFieldPack(
+                        orgId, proj.getId(), PageRequest.of(0, perProjectSubCap));
+                for (SubscriberSubscription s : projSubs) {
+                    if (subscriptions.size() >= MAX_OFFLINE_SUBSCRIPTIONS) break;
+                    subscriptions.add(new FieldOfflineSubscriptionItem(
+                            s.getId(),
+                            s.getProject() != null ? s.getProject().getId() : proj.getId(),
+                            s.getContractNumber(),
+                            s.getCustomer() != null ? s.getCustomer().getName() : s.getContractNumber(),
+                            s.getPlan() != null ? s.getPlan().getName() : null,
+                            s.getStatus(),
+                            s.getOntSerialNumber()
+                    ));
+                }
+            }
+        }
+
         return new FieldOfflinePackDto(
                 org.getId(),
                 org.getSlug(),
@@ -179,12 +215,14 @@ public class FieldOpsService {
                 projectItems,
                 tasks,
                 odps,
-                onts
+                onts,
+                subscriptions
         );
     }
 
     // ── 2. Idempotent Offline Sync Batch Engine ──────────────────────────────
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @AuditRequired(action = "FIELD_OFFLINE_SYNC_BATCH", resourceType = "FIELD_WORK_LOG", logGroup = "OPERATIONS", scope = "PROJECT", category = "FIELD_OPS")
     public FieldSyncBatchResponse syncBatch(FieldSyncBatchRequest request, UUID actorUserId, String actorLabel) {
         UUID orgId = requireOrgId();
@@ -203,7 +241,7 @@ public class FieldOpsService {
         List<FieldSyncMutationResult> results = new ArrayList<>();
 
         for (FieldSyncMutationRequest m : request.mutations()) {
-            FieldSyncMutationResult res = processSingleMutation(org, actorUserId, actorLabel, m);
+            FieldSyncMutationResult res = processSingleMutationIsolated(orgId, org.getSlug(), actorUserId, actorLabel, m);
             results.add(res);
             if (res.duplicate()) {
                 duplicates++;
@@ -227,12 +265,50 @@ public class FieldOpsService {
         );
     }
 
-    private FieldSyncMutationResult processSingleMutation(
-            Organization org,
+    private FieldSyncMutationResult processSingleMutationIsolated(
+            UUID orgId,
+            String orgSlug,
             UUID actorUserId,
             String actorLabel,
             FieldSyncMutationRequest m) {
-        UUID orgId = org.getId();
+        String normalizedAction = normalizeAction(m.actionType());
+        String actionLabel = normalizedAction != null ? normalizedAction : String.valueOf(m.actionType());
+        try {
+            return executeInNewTransaction(() ->
+                    processSingleMutation(orgId, orgSlug, actorUserId, actorLabel, m));
+        } catch (ResponseStatusException ex) {
+            String reason = StringUtils.hasText(ex.getReason()) ? ex.getReason() : ex.getMessage();
+            log.warn("Field mutation {} ({}) rejected with status {}: {}", m.clientMutationId(), actionLabel, ex.getStatusCode(), reason);
+            return executeInNewTransaction(() ->
+                    recordRejected(orgId, actorUserId, m.clientMutationId(), actionLabel, reason));
+        } catch (IllegalArgumentException | EntityNotFoundException | AccessDeniedException ex) {
+            String reason = StringUtils.hasText(ex.getMessage()) ? ex.getMessage() : "Rejected by domain validation.";
+            log.warn("Field mutation {} ({}) rejected: {}", m.clientMutationId(), actionLabel, reason);
+            return executeInNewTransaction(() ->
+                    recordRejected(orgId, actorUserId, m.clientMutationId(), actionLabel, reason));
+        } catch (UnexpectedRollbackException ex) {
+            String reason = "Mutation failed validation and was safely isolated from the sync batch.";
+            log.warn("Field mutation {} ({}) rolled back cleanly in isolated transaction: {}", m.clientMutationId(), actionLabel, ex.getMessage());
+            return executeInNewTransaction(() ->
+                    recordRejected(orgId, actorUserId, m.clientMutationId(), actionLabel, reason));
+        }
+    }
+
+    private <T> T executeInNewTransaction(Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template.execute(status -> action.get());
+    }
+
+    private FieldSyncMutationResult processSingleMutation(
+            UUID orgId,
+            String orgSlug,
+            UUID actorUserId,
+            String actorLabel,
+            FieldSyncMutationRequest m) {
         UUID mutationId = m.clientMutationId();
         String action = normalizeAction(m.actionType());
 
@@ -278,7 +354,7 @@ public class FieldOpsService {
         // 4. Validate Optional Photo Object Key (Anti-Traversal + Tenant Boundary)
         String sanitizedPhotoKey = null;
         if (StringUtils.hasText(m.photoObjectKey())) {
-            sanitizedPhotoKey = sanitizePhotoKey(m.photoObjectKey(), org.getSlug());
+            sanitizedPhotoKey = sanitizePhotoKey(m.photoObjectKey(), orgSlug);
             if (sanitizedPhotoKey == null) {
                 return recordRejected(orgId, actorUserId, mutationId, action, "Invalid photoObjectKey outside tenant storage boundary.");
             }
@@ -309,121 +385,126 @@ public class FieldOpsService {
         }
 
         // 6. Execute Domain Side-Effects per Action Type
+        // NOTE: Do NOT catch RuntimeExceptions from @Transactional delegates (WarehouseService/CadAnnotationService)
+        // inside this transaction; let them unwind this REQUIRES_NEW transaction cleanly so processSingleMutationIsolated
+        // records a REJECTED receipt in a fresh transaction without poisoning the rest of the batch.
         String syncStatus = "APPLIED";
         UUID targetResourceId = task != null ? task.getId() : project.getId();
         String message = "Synchronized successfully.";
 
-        try {
-            switch (action) {
-                case "CHECK_IN" -> {
-                    if (task != null) {
-                        if (TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
-                            syncStatus = "CONFLICT_PRESERVED";
-                            message = "Ticket already " + task.getStatus().name() + " by NOC; check-in preserved in audit log.";
-                        } else if (task.getStatus() == TaskStatus.TODO || task.getStatus() == TaskStatus.BACKLOG) {
-                            task.setStatus(TaskStatus.IN_PROGRESS);
-                            taskRepository.save(task);
-                            message = geofenceWarning
-                                    ? "Checked in (geofence warning: " + distanceMeters + "m > 250m) and task moved to IN_PROGRESS."
-                                    : "Checked in and task moved to IN_PROGRESS.";
-                        }
-                    }
-                }
-                case "CHECK_OUT" -> message = "Field check-out recorded.";
-                case "OPTICAL_MEASUREMENT" -> {
-                    if (m.opticalRxDbm() == null) {
-                        return recordRejected(orgId, actorUserId, mutationId, action, "opticalRxDbm is required for OPTICAL_MEASUREMENT.");
-                    }
-                    if (task != null && !TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
-                        appendFieldNoteToTask(task, String.format(Locale.US, "[Field Optical Rx] %.2f dBm%s",
-                                m.opticalRxDbm(), StringUtils.hasText(m.notes()) ? " — " + m.notes().trim() : ""));
-                    }
-                    message = String.format(Locale.US, "Optical measurement %.2f dBm recorded.", m.opticalRxDbm());
-                }
-                case "STATUS_UPDATE" -> {
-                    if (task == null) {
-                        return recordRejected(orgId, actorUserId, mutationId, action, "taskId is required for STATUS_UPDATE.");
-                    }
+        switch (action) {
+            case "CHECK_IN" -> {
+                if (task != null) {
                     if (TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
                         syncStatus = "CONFLICT_PRESERVED";
-                        message = "Conflict resolved safely: ticket already " + task.getStatus().name() + " by NOC; field log preserved.";
-                    } else if (StringUtils.hasText(m.targetStatus())) {
-                        TaskStatus next = parseTechnicianTargetStatus(m.targetStatus());
-                        if (next == null) {
-                            return recordRejected(orgId, actorUserId, mutationId, action, "Invalid targetStatus for field technician.");
-                        }
-                        task.setStatus(next);
-                        if (next == TaskStatus.RESOLVED) {
-                            task.setResolvedAt(LocalDateTime.now());
-                        }
-                        if (StringUtils.hasText(m.notes())) {
-                            appendFieldNoteToTask(task, "[Field Update] " + m.notes().trim());
-                        }
+                        message = "Ticket already " + task.getStatus().name() + " by NOC; check-in preserved in audit log.";
+                    } else if (task.getStatus() == TaskStatus.TODO || task.getStatus() == TaskStatus.BACKLOG) {
+                        task.setStatus(TaskStatus.IN_PROGRESS);
                         taskRepository.save(task);
-                        message = "Ticket status updated to " + next.name() + ".";
+                        message = geofenceWarning
+                                ? "Checked in (geofence warning: " + distanceMeters + "m > 250m) and task moved to IN_PROGRESS."
+                                : "Checked in and task moved to IN_PROGRESS.";
                     }
-                }
-                case "ONT_SCAN_INSTALL" -> {
-                    if (!StringUtils.hasText(m.ontSerialNumber())) {
-                        return recordRejected(orgId, actorUserId, mutationId, action, "ontSerialNumber is required for ONT_SCAN_INSTALL.");
-                    }
-                    String sn = m.ontSerialNumber().trim();
-                    Optional<CpeOntAsset> ontOpt = ontAssetRepository.findByOrganizationIdAndSerialNumberIgnoreCase(orgId, sn);
-                    if (ontOpt.isEmpty()) {
-                        return recordRejected(orgId, actorUserId, mutationId, action, "ONT serial number not found in tenant warehouse: " + sn);
-                    }
-                    CpeOntAsset ont = ontOpt.get();
-                    targetResourceId = ont.getId();
-                    String desiredStatus = StringUtils.hasText(m.ontTargetStatus())
-                            ? m.ontTargetStatus().trim().toUpperCase(Locale.ROOT)
-                            : (m.subscriptionId() != null ? "INSTALLED_SUBSCRIBER" : "ASSIGNED_TECH");
-
-                    if (!desiredStatus.equalsIgnoreCase(ont.getStatus())) {
-                        warehouseService.transitionOntLifecycle(
-                                ont.getId(),
-                                desiredStatus,
-                                StringUtils.hasText(actorLabel) ? actorLabel : actorUserId.toString(),
-                                project.getId(),
-                                m.subscriptionId(),
-                                StringUtils.hasText(m.notes()) ? m.notes().trim() : "Synced from Field Ops PWA"
-                        );
-                        message = "ONT " + sn + " transitioned to " + desiredStatus + ".";
-                    } else {
-                        message = "ONT " + sn + " already in status " + desiredStatus + "; field scan logged.";
-                    }
-                    if (task != null && !TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
-                        appendFieldNoteToTask(task, "[ONT Scanned] S/N: " + sn + " (" + desiredStatus + ")");
-                    }
-                }
-                case "SURVEY_PHOTO" -> {
-                    if (m.latitude() == null || m.longitude() == null) {
-                        return recordRejected(orgId, actorUserId, mutationId, action, "GPS latitude and longitude are required for SURVEY_PHOTO.");
-                    }
-                    CadAnnotationDto annDto = CadAnnotationDto.builder()
-                            .projectId(project.getId())
-                            .title(StringUtils.hasText(m.surveyTitle()) ? m.surveyTitle().trim() : "Field Survey Photo")
-                            .body(StringUtils.hasText(m.notes()) ? m.notes().trim() : "Captured via K2NET Field Ops PWA")
-                            .category(StringUtils.hasText(m.surveyCategory()) ? m.surveyCategory().trim() : "PHOTO_PIN")
-                            .photoObjectKey(sanitizedPhotoKey)
-                            .lat(m.latitude())
-                            .lng(m.longitude())
-                            .build();
-                    CadAnnotationDto createdAnn = cadAnnotationService.create(annDto);
-                    targetResourceId = createdAnn.getId();
-                    message = "Survey photo pin synchronized to GIS CAD annotations.";
-                }
-                default -> {
-                    return recordRejected(orgId, actorUserId, mutationId, action, "Unsupported field actionType.");
                 }
             }
-        } catch (ResponseStatusException | IllegalArgumentException ex) {
-            return recordRejected(orgId, actorUserId, mutationId, action, ex.getMessage());
+            case "CHECK_OUT" -> message = "Field check-out recorded.";
+            case "OPTICAL_MEASUREMENT" -> {
+                if (m.opticalRxDbm() == null) {
+                    return recordRejected(orgId, actorUserId, mutationId, action, "opticalRxDbm is required for OPTICAL_MEASUREMENT.");
+                }
+                if (task != null && !TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
+                    appendFieldNoteToTask(task, String.format(Locale.US, "[Field Optical Rx] %.2f dBm%s",
+                            m.opticalRxDbm(), StringUtils.hasText(m.notes()) ? " — " + m.notes().trim() : ""));
+                }
+                message = String.format(Locale.US, "Optical measurement %.2f dBm recorded.", m.opticalRxDbm());
+            }
+            case "STATUS_UPDATE" -> {
+                if (task == null) {
+                    return recordRejected(orgId, actorUserId, mutationId, action, "taskId is required for STATUS_UPDATE.");
+                }
+                if (TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
+                    syncStatus = "CONFLICT_PRESERVED";
+                    message = "Conflict resolved safely: ticket already " + task.getStatus().name() + " by NOC; field log preserved.";
+                } else if (StringUtils.hasText(m.targetStatus())) {
+                    TaskStatus next = parseTechnicianTargetStatus(m.targetStatus());
+                    if (next == null) {
+                        return recordRejected(orgId, actorUserId, mutationId, action, "Invalid targetStatus for field technician.");
+                    }
+                    task.setStatus(next);
+                    if (next == TaskStatus.RESOLVED) {
+                        task.setResolvedAt(LocalDateTime.now());
+                    }
+                    if (StringUtils.hasText(m.notes())) {
+                        appendFieldNoteToTask(task, "[Field Update] " + m.notes().trim());
+                    }
+                    taskRepository.save(task);
+                    message = "Ticket status updated to " + next.name() + ".";
+                }
+            }
+            case "ONT_SCAN_INSTALL" -> {
+                if (!StringUtils.hasText(m.ontSerialNumber())) {
+                    return recordRejected(orgId, actorUserId, mutationId, action, "ontSerialNumber is required for ONT_SCAN_INSTALL.");
+                }
+                String sn = m.ontSerialNumber().trim();
+                Optional<CpeOntAsset> ontOpt = ontAssetRepository.findByOrganizationIdAndSerialNumberIgnoreCase(orgId, sn);
+                if (ontOpt.isEmpty()) {
+                    return recordRejected(orgId, actorUserId, mutationId, action, "ONT serial number not found in tenant warehouse: " + sn);
+                }
+                CpeOntAsset ont = ontOpt.get();
+                targetResourceId = ont.getId();
+                String desiredStatus = StringUtils.hasText(m.ontTargetStatus())
+                        ? m.ontTargetStatus().trim().toUpperCase(Locale.ROOT)
+                        : (m.subscriptionId() != null ? "INSTALLED_SUBSCRIBER" : "ASSIGNED_TECH");
+
+                if ("INSTALLED_SUBSCRIBER".equals(desiredStatus) && m.subscriptionId() == null) {
+                    return recordRejected(orgId, actorUserId, mutationId, action,
+                            "Subscriber contract (subscriptionId) is required to install an ONT at a subscriber.");
+                }
+
+                if (!desiredStatus.equalsIgnoreCase(ont.getStatus())) {
+                    warehouseService.transitionOntLifecycle(
+                            ont.getId(),
+                            desiredStatus,
+                            StringUtils.hasText(actorLabel) ? actorLabel : actorUserId.toString(),
+                            project.getId(),
+                            m.subscriptionId(),
+                            StringUtils.hasText(m.notes()) ? m.notes().trim() : "Synced from Field Ops PWA"
+                    );
+                    message = "ONT " + sn + " transitioned to " + desiredStatus + ".";
+                } else {
+                    message = "ONT " + sn + " already in status " + desiredStatus + "; field scan logged.";
+                }
+                if (task != null && !TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
+                    appendFieldNoteToTask(task, "[ONT Scanned] S/N: " + sn + " (" + desiredStatus + ")");
+                }
+            }
+            case "SURVEY_PHOTO" -> {
+                if (m.latitude() == null || m.longitude() == null) {
+                    return recordRejected(orgId, actorUserId, mutationId, action, "GPS latitude and longitude are required for SURVEY_PHOTO.");
+                }
+                CadAnnotationDto annDto = CadAnnotationDto.builder()
+                        .projectId(project.getId())
+                        .title(StringUtils.hasText(m.surveyTitle()) ? m.surveyTitle().trim() : "Field Survey Photo")
+                        .body(StringUtils.hasText(m.notes()) ? m.notes().trim() : "Captured via Field Ops PWA")
+                        .category(StringUtils.hasText(m.surveyCategory()) ? m.surveyCategory().trim() : "PHOTO_PIN")
+                        .photoObjectKey(sanitizedPhotoKey)
+                        .lat(m.latitude())
+                        .lng(m.longitude())
+                        .build();
+                CadAnnotationDto createdAnn = cadAnnotationService.create(annDto);
+                targetResourceId = createdAnn.getId();
+                message = "Survey photo pin synchronized to GIS CAD annotations.";
+            }
+            default -> {
+                return recordRejected(orgId, actorUserId, mutationId, action, "Unsupported field actionType.");
+            }
         }
 
         // 7. Persist Work Log & Idempotency Receipt
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        Organization managedOrg = project.getOrganization();
         FieldWorkLog savedLog = workLogRepository.save(FieldWorkLog.builder()
-                .organization(org)
+                .organization(managedOrg)
                 .projectId(project.getId())
                 .taskId(task != null ? task.getId() : null)
                 .technicianUserId(actorUserId)
@@ -509,6 +590,16 @@ public class FieldOpsService {
         }
         String sn = rawSerial.trim();
         Optional<CpeOntAsset> found = ontAssetRepository.findByOrganizationIdAndSerialNumberIgnoreCase(orgId, sn);
+        if (found.isEmpty() && sn.length() >= 2) {
+            String lower = sn.toLowerCase(Locale.ROOT);
+            List<CpeOntAsset> orgOnts = ontAssetRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId);
+            found = orgOnts.stream()
+                    .filter(o -> o.getSerialNumber() != null && o.getSerialNumber().toLowerCase(Locale.ROOT).startsWith(lower))
+                    .findFirst()
+                    .or(() -> orgOnts.stream()
+                            .filter(o -> o.getSerialNumber() != null && o.getSerialNumber().toLowerCase(Locale.ROOT).contains(lower))
+                            .findFirst());
+        }
         if (found.isEmpty()) {
             return new FieldOntLookupDto(false, null, sn, null, null, null, null, null, null, null, null, null, null);
         }

@@ -1,6 +1,7 @@
 package com.company.ftthgis.domain.bss.repository;
 
 import com.company.ftthgis.domain.bss.entity.SubscriberSubscription;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -44,4 +45,10 @@ public interface SubscriberSubscriptionRepository
     List<SubscriberSubscription> findAllWithPlanByScope(
             @Param("orgId") UUID orgId,
             @Param("projectId") UUID projectId);
+
+    @Query("SELECT s FROM SubscriberSubscription s JOIN FETCH s.customer JOIN FETCH s.plan LEFT JOIN FETCH s.project WHERE s.organization.id = :orgId AND s.status <> 'TERMINATED' AND (:projectId IS NULL OR s.project.id = :projectId) ORDER BY s.createdAt DESC")
+    List<SubscriberSubscription> findNonTerminatedForFieldPack(
+            @Param("orgId") UUID orgId,
+            @Param("projectId") UUID projectId,
+            Pageable pageable);
 }

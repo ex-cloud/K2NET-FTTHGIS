@@ -283,6 +283,7 @@ function emptySummary(overrides: Partial<FieldSyncRunSummary> = {}): FieldSyncRu
     applied: 0,
     conflictPreserved: 0,
     rejected: 0,
+    rejectedMessages: [],
     reauthRequired: false,
     offlineSkipped: false,
     error: null,
@@ -326,6 +327,7 @@ async function runFlushOutbox(
   let conflictPreserved = 0;
   let rejected = 0;
   let processed = 0;
+  const rejectedMessages: string[] = [];
 
   for (let i = 0; i < readyForBatch.length; i += MAX_BATCH_CHUNK_SIZE) {
     const chunk = readyForBatch.slice(i, i + MAX_BATCH_CHUNK_SIZE);
@@ -339,9 +341,10 @@ async function runFlushOutbox(
       const syncTimestamp = Date.now();
 
       for (const row of chunk) {
+        const resItem = resultById.get(row.clientMutationId);
         const outcome = await applyMutationResult(
           row,
-          resultById.get(row.clientMutationId),
+          resItem,
           syncTimestamp
         );
         if (outcome === "APPLIED") {
@@ -353,6 +356,9 @@ async function runFlushOutbox(
         } else if (outcome === "REJECTED") {
           processed += 1;
           rejected += 1;
+          if (resItem?.message) {
+            rejectedMessages.push(resItem.message);
+          }
         }
       }
 
@@ -372,6 +378,7 @@ async function runFlushOutbox(
         applied,
         conflictPreserved,
         rejected,
+        rejectedMessages,
         reauthRequired: failure.reauthRequired,
         offlineSkipped: false,
         error: failure.error,
@@ -385,6 +392,7 @@ async function runFlushOutbox(
     applied,
     conflictPreserved,
     rejected,
+    rejectedMessages,
     reauthRequired: false,
     offlineSkipped: false,
     error: null,

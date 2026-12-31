@@ -223,4 +223,63 @@ class FieldOpsServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.getOfflinePack(projectId));
         assertEquals(HttpStatus.PAYMENT_REQUIRED, ex.getStatusCode());
     }
+
+    @Test
+    void syncBatchIsolatesRejectedOntInstallWithoutPoisoningOtherMutations() {
+        UUID badOntMutId = UUID.randomUUID();
+        UUID goodPhotoMutId = UUID.randomUUID();
+        UUID ontId = UUID.randomUUID();
+        UUID annId = UUID.randomUUID();
+
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(syncReceiptRepository.findByOrganizationIdAndClientMutationId(eq(orgId), any())).thenReturn(Optional.empty());
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialSecurityEvaluator.isCurrentUserPlatformAdmin()).thenReturn(true);
+        when(ontAssetRepository.findByOrganizationIdAndSerialNumberIgnoreCase(orgId, "HWTC123"))
+                .thenReturn(Optional.of(CpeOntAsset.builder().id(ontId).serialNumber("HWTC123").status("IN_WAREHOUSE").build()));
+        when(cadAnnotationService.create(any())).thenReturn(CadAnnotationDto.builder().id(annId).build());
+        when(workLogRepository.save(any())).thenAnswer(inv -> {
+            FieldWorkLog l = inv.getArgument(0);
+            l.setId(UUID.randomUUID());
+            return l;
+        });
+
+        FieldSyncMutationRequest badOntReq = new FieldSyncMutationRequest(
+                badOntMutId, projectId, null, "ONT_SCAN_INSTALL",
+                -6.9175, 107.6191, 5.0, null, null,
+                null, null, "HWTC123", "INSTALLED_SUBSCRIBER", null, null, null, null, "Missing subscriptionId", OffsetDateTime.now()
+        );
+        FieldSyncMutationRequest goodPhotoReq = new FieldSyncMutationRequest(
+                goodPhotoMutId, projectId, null, "SURVEY_PHOTO",
+                -6.9175, 107.6191, 5.0, null, null,
+                null, null, null, null, null, "tenants/ops/field/evidence/sukarajin.jpg",
+                "PHOTO_PIN", "Sukarajin", "Foto survei GPS", OffsetDateTime.now()
+        );
+
+        FieldSyncBatchResponse resp = service.syncBatch(new FieldSyncBatchRequest(List.of(badOntReq, goodPhotoReq)), actorId, "tech@ops.kdua.net");
+
+        assertEquals(2, resp.totalReceived());
+        assertEquals(1, resp.rejectedCount());
+        assertEquals(1, resp.appliedCount());
+        assertEquals("REJECTED", resp.results().get(0).status());
+        assertTrue(resp.results().get(0).message().contains("subscriptionId"));
+        assertEquals("APPLIED", resp.results().get(1).status());
+        verify(warehouseService, never()).transitionOntLifecycle(any(), any(), any(), any(), any(), any());
+        verify(cadAnnotationService).create(any(CadAnnotationDto.class));
+    }
+
+    @Test
+    void lookupOntBySerialSupportsPrefixFallbackWhenExactMatchMissing() {
+        UUID ontId = UUID.randomUUID();
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(ontAssetRepository.findByOrganizationIdAndSerialNumberIgnoreCase(orgId, "hw")).thenReturn(Optional.empty());
+        when(ontAssetRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId))
+                .thenReturn(List.of(CpeOntAsset.builder().id(ontId).serialNumber("HWTC123").vendor("HUAWEI").model("HG82456").status("IN_WAREHOUSE").build()));
+
+        FieldOntLookupDto dto = service.lookupOntBySerial("hw");
+        assertTrue(dto.found());
+        assertEquals("HWTC123", dto.serialNumber());
+        assertEquals("HUAWEI", dto.vendor());
+    }
 }

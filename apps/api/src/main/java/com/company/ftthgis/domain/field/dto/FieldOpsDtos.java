@@ -62,6 +62,16 @@ public final class FieldOpsDtos {
             String warehouseLocation
     ) {}
 
+    public record FieldOfflineSubscriptionItem(
+            UUID id,
+            UUID projectId,
+            String contractNumber,
+            String customerName,
+            String planName,
+            String status,
+            String ontSerialNumber
+    ) {}
+
     public record FieldOfflinePackDto(
             UUID organizationId,
             String organizationSlug,
@@ -72,7 +82,8 @@ public final class FieldOpsDtos {
             List<FieldOfflineProjectItem> projects,
             List<FieldOfflineTaskItem> tasks,
             List<FieldOfflineOdpItem> odps,
-            List<FieldOfflineOntItem> onts
+            List<FieldOfflineOntItem> onts,
+            List<FieldOfflineSubscriptionItem> subscriptions
     ) {}
 
     public record FieldSyncMutationRequest(

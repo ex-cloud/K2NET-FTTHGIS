@@ -53,6 +53,16 @@ export interface FieldOfflineOntItem {
   warehouseLocation: string | null;
 }
 
+export interface FieldOfflineSubscriptionItem {
+  id: string;
+  projectId: string | null;
+  contractNumber: string;
+  customerName: string;
+  planName: string | null;
+  status: string;
+  ontSerialNumber: string | null;
+}
+
 export interface FieldOfflinePackDto {
   organizationId: string;
   organizationSlug: string;
@@ -64,6 +74,7 @@ export interface FieldOfflinePackDto {
   tasks: FieldOfflineTaskItem[];
   odps: FieldOfflineOdpItem[];
   onts: FieldOfflineOntItem[];
+  subscriptions?: FieldOfflineSubscriptionItem[];
 }
 
 export interface FieldSyncMutationRequest {
@@ -234,6 +245,7 @@ export interface FieldSyncRunSummary {
   applied: number;
   conflictPreserved: number;
   rejected: number;
+  rejectedMessages?: string[];
   reauthRequired: boolean;
   offlineSkipped: boolean;
   error: string | null;

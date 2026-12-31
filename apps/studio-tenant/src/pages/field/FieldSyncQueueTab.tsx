@@ -55,35 +55,19 @@ export function FieldSyncQueueTab({ session }: FieldSyncQueueTabProps) {
           {t("fieldOps.survey_btn_new")}
         </Button>
 
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!session.isOnline || session.isLoadingPack}
-            onClick={() => void session.downloadOfflinePack()}
-          >
-            {session.isLoadingPack ? (
-              <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3.5 mr-1.5" />
-            )}
-            {t("fieldOps.btn_refresh_pack")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!session.isOnline || session.isSyncing}
-            onClick={() => void session.syncNow()}
-          >
-            {session.isSyncing ? (
-              <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-            ) : (
-              <CloudUpload className="size-3.5 mr-1.5" />
-            )}
-            {session.isSyncing ? t("fieldOps.btn_syncing") : t("fieldOps.btn_sync_now")}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!session.isOnline || session.isSyncing}
+          onClick={() => void session.syncNow()}
+        >
+          {session.isSyncing ? (
+            <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+          ) : (
+            <CloudUpload className="size-3.5 mr-1.5" />
+          )}
+          {session.isSyncing ? t("fieldOps.btn_syncing") : t("fieldOps.btn_sync_now")}
+        </Button>
       </div>
 
       {/* Telemetry Summary Strip */}

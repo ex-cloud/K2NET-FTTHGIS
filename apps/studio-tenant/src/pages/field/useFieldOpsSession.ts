@@ -26,6 +26,7 @@ import {
   type FieldStorageEstimate,
   type FieldSyncMetaRecord,
   type FieldSyncMutationRequest,
+  type FieldSyncRunSummary,
   type OutboxMutationRecord,
 } from "../../lib/field-ops";
 
@@ -132,6 +133,28 @@ function useResolvedFieldActorId(liveActorId: string | null, tenantSlug: string)
   return liveActorId ?? offlineActorId;
 }
 
+function notifySyncSummary(
+  summary: FieldSyncRunSummary,
+  t: ReturnType<typeof useTranslation>["t"],
+  includeError: boolean
+) {
+  if (summary.applied > 0) {
+    toast.success(t("fieldOps.toast_synced_ok", { count: summary.applied }));
+  }
+  if (summary.conflictPreserved > 0) {
+    toast.warning(t("fieldOps.toast_synced_conflict", { count: summary.conflictPreserved }));
+  }
+  if (summary.rejected > 0) {
+    toast.error(
+      summary.rejectedMessages?.[0] ||
+        t("fieldOps.toast_synced_rejected", { count: summary.rejected })
+    );
+  }
+  if (includeError && summary.error && !summary.reauthRequired) {
+    toast.error(summary.error);
+  }
+}
+
 export function useFieldOpsSession(): FieldOpsSessionState {
   const { t } = useTranslation();
   const { user } = usePermissions();
@@ -233,19 +256,13 @@ export function useFieldOpsSession(): FieldOpsSessionState {
     try {
       const summary = await flushFieldOutbox(scopeKey, { forceRetry: true });
       await refreshLocalState();
-      if (summary.applied > 0) {
-        toast.success(t("fieldOps.toast_synced_ok", { count: summary.applied }));
-        if (navigator.onLine !== false) {
-          void fetchFieldOfflinePack(selectedProjectId || undefined)
-            .then((pack) => saveOfflinePack(scopeKey, pack, selectedProjectId || pack.selectedProjectId))
-            .then(() => refreshLocalState())
-            .catch(() => {});
-        }
+      notifySyncSummary(summary, t, true);
+      if (summary.applied > 0 && navigator.onLine !== false) {
+        void fetchFieldOfflinePack(selectedProjectId || undefined)
+          .then((pack) => saveOfflinePack(scopeKey, pack, selectedProjectId || pack.selectedProjectId))
+          .then(() => refreshLocalState())
+          .catch(() => {});
       }
-      if (summary.conflictPreserved > 0) {
-        toast.warning(t("fieldOps.toast_synced_conflict", { count: summary.conflictPreserved }));
-      }
-      if (summary.error && !summary.reauthRequired) toast.error(summary.error);
     } finally {
       setIsSyncing(false);
     }
@@ -255,10 +272,7 @@ export function useFieldOpsSession(): FieldOpsSessionState {
     if (!scopeKey) return;
     return startFieldAutoSyncLoop(scopeKey, (summary) => {
       void refreshLocalState();
-      if (summary.applied > 0) toast.success(t("fieldOps.toast_synced_ok", { count: summary.applied }));
-      if (summary.conflictPreserved > 0) {
-        toast.warning(t("fieldOps.toast_synced_conflict", { count: summary.conflictPreserved }));
-      }
+      notifySyncSummary(summary, t, false);
     });
   }, [scopeKey, refreshLocalState, t]);
 
