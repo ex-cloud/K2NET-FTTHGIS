@@ -69,7 +69,7 @@ public class CadAnnotationController {
     }
 
     @GetMapping("/photo")
-    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view')")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('network.view') or @tenantSecurity.hasEffectivePermission('ticket.view') or @tenantSecurity.hasEffectivePermission('field.ops.use')")
     public ResponseEntity<byte[]> viewPhoto(@RequestParam String key) {
         return annotationService.fetchTenantPhoto(key);
     }

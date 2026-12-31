@@ -65,21 +65,28 @@ export function FieldMaterialUsageSheet({
   if (!task) return null;
 
   const activeItem = consumables.find((c) => c.id === selectedItemId) ?? null;
-  const parsedQty = Math.max(1, Math.floor(Number(qtyInput) || 0));
+  const alreadyQueuedQty = activeItem
+    ? (lines.find((l) => l.item.id === activeItem.id)?.quantity ?? 0)
+    : 0;
+  const remainingSelectable = activeItem
+    ? Math.max(0, activeItem.quantityOnHand - alreadyQueuedQty)
+    : 0;
+  const rawQtyNum = Number(qtyInput);
+  const isValidQty =
+    Number.isInteger(rawQtyNum) && rawQtyNum >= 1 && rawQtyNum <= remainingSelectable;
 
   const handleAddLine = () => {
-    if (!activeItem || parsedQty <= 0) return;
-    const cappedQty = Math.min(parsedQty, Math.max(1, activeItem.quantityOnHand));
+    if (!activeItem || !isValidQty) return;
     setLines((prev) => {
       const existing = prev.find((l) => l.item.id === activeItem.id);
       if (existing) {
         return prev.map((l) =>
           l.item.id === activeItem.id
-            ? { ...l, quantity: Math.min(l.quantity + cappedQty, activeItem.quantityOnHand) }
+            ? { ...l, quantity: Math.min(l.quantity + rawQtyNum, activeItem.quantityOnHand) }
             : l
         );
       }
-      return [...prev, { item: activeItem, quantity: cappedQty }];
+      return [...prev, { item: activeItem, quantity: rawQtyNum }];
     });
     setQtyInput("1");
   };
@@ -111,7 +118,7 @@ export function FieldMaterialUsageSheet({
           gpsAccuracyMeters: gps?.accuracyMeters ?? null,
           notes: notes.trim() || null,
         },
-        summaryLabel: `BoM: ${summary}`,
+        summaryLabel: t("fieldOps.bom_summary_label", { summary }),
       });
       onClose();
     } finally {
@@ -164,7 +171,8 @@ export function FieldMaterialUsageSheet({
                   <Input
                     type="number"
                     min={1}
-                    max={activeItem?.quantityOnHand ?? 10000}
+                    max={Math.max(1, remainingSelectable)}
+                    step={1}
                     value={qtyInput}
                     onChange={(e) => setQtyInput(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -175,13 +183,21 @@ export function FieldMaterialUsageSheet({
                   size="sm"
                   variant="outline"
                   className="h-9 shrink-0"
-                  disabled={!activeItem || parsedQty <= 0}
+                  disabled={!activeItem || !isValidQty}
                   onClick={handleAddLine}
                 >
                   <Plus className="size-3.5 mr-1" />
                   {t("fieldOps.bom_btn_add")}
                 </Button>
               </div>
+              {activeItem && (
+                <p className="text-[11px] font-mono text-muted-foreground">
+                  {t("fieldOps.bom_remaining_stock", {
+                    remaining: remainingSelectable,
+                    unit: activeItem.unit,
+                  })}
+                </p>
+              )}
             </div>
           )}
 

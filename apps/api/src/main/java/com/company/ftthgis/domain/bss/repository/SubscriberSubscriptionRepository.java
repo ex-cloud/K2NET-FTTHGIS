@@ -19,6 +19,8 @@ public interface SubscriberSubscriptionRepository
 
     Optional<SubscriberSubscription> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
+    List<SubscriberSubscription> findByOrganizationIdAndCustomerIdOrderByCreatedAtDesc(UUID organizationId, UUID customerId);
+
     @Query("SELECT s FROM SubscriberSubscription s JOIN FETCH s.plan JOIN FETCH s.customer c LEFT JOIN FETCH c.odp LEFT JOIN FETCH s.project WHERE s.organization.id = :orgId AND s.customer.id IN :customerIds AND s.status <> 'TERMINATED'")
     List<SubscriberSubscription> findActiveOrPendingByOrgAndCustomerIds(
             @Param("orgId") UUID orgId,

@@ -523,6 +523,7 @@ public class TenantFileManagerService {
      */
     public VaultFileItemResponse uploadBytesForOrganization(
             Organization org,
+            Project project,
             String rawFilename,
             String contentType,
             byte[] rawBytes,
@@ -535,6 +536,9 @@ public class TenantFileManagerService {
         String slug = requireTenantSlug(org);
         if (rawBytes == null || rawBytes.length == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded file must not be empty.");
+        }
+        if (project != null && (project.getOrganization() == null || !org.getId().equals(project.getOrganization().getId()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Project does not belong to target organization.");
         }
         String originalName = sanitizeOriginalFilename(rawFilename);
         String ext = extractExtension(originalName);
@@ -565,6 +569,7 @@ public class TenantFileManagerService {
                         .objectKey(storedKey)
                         .bucket(TENANT_ASSETS_BUCKET)
                         .build());
+        meta.setProject(project);
         meta.setFolder(safeFolder);
         meta.setDisplayName(effectiveDisplayName);
         meta.setDescription(StringUtils.hasText(description) ? description.trim() : null);
@@ -574,6 +579,9 @@ public class TenantFileManagerService {
         meta.setSha256Checksum(sha256);
 
         TenantFileMetadata saved = metadataRepository.save(meta);
+        if (aiKnowledgeEventPublisher != null) {
+            aiKnowledgeEventPublisher.publishFileUpsert(org.getId(), saved.getObjectKey(), project != null ? project.getId() : null);
+        }
         return new VaultFileItemResponse(
                 saved.getId(),
                 saved.getObjectKey(),
@@ -586,8 +594,8 @@ public class TenantFileManagerService {
                 saved.getSha256Checksum(),
                 saved.getDescription(),
                 cleanTags,
-                null,
-                null,
+                project != null ? project.getId() : null,
+                project != null ? project.getName() : null,
                 true,
                 "Field Ops BAA",
                 false,
@@ -1330,6 +1338,36 @@ public class TenantFileManagerService {
         } catch (Exception e) {
             log.debug("Non-fatal: failed reading tenant_compliance_documents references: {}", e.getMessage());
         }
+        try {
+            jdbcTemplate.query(
+                    "SELECT signer_name, signature_object_key, baa_pdf_object_key FROM field_customer_signoffs WHERE organization_id = ?",
+                    rs -> {
+                        String signer = rs.getString("signer_name");
+                        String sigKey = rs.getString("signature_object_key");
+                        String pdfKey = rs.getString("baa_pdf_object_key");
+                        if (StringUtils.hasText(sigKey)) {
+                            refs.putIfAbsent(sigKey.trim(), "Field Customer e-Sign · " + (signer != null ? signer : "BAA"));
+                        }
+                        if (StringUtils.hasText(pdfKey)) {
+                            refs.putIfAbsent(pdfKey.trim(), "Field Ops BAA · " + (signer != null ? signer : "Activation"));
+                        }
+                    },
+                    orgId
+            );
+            jdbcTemplate.query(
+                    "SELECT action_type, photo_object_key FROM field_work_logs WHERE organization_id = ? AND photo_object_key IS NOT NULL",
+                    rs -> {
+                        String action = rs.getString("action_type");
+                        String key = rs.getString("photo_object_key");
+                        if (StringUtils.hasText(key)) {
+                            refs.putIfAbsent(key.trim(), "Field Evidence · " + (action != null ? action : "LOG"));
+                        }
+                    },
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading field ops references: {}", e.getMessage());
+        }
         return refs;
     }
 
@@ -1379,6 +1417,47 @@ public class TenantFileManagerService {
             );
         } catch (Exception e) {
             log.debug("Non-fatal: failed reading utility_pole_permits project ownership: {}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.query(
+                    """
+                    SELECT s.signature_object_key, s.baa_pdf_object_key, p.id AS project_id, p.name AS project_name
+                    FROM field_customer_signoffs s
+                    JOIN projects p ON p.id = s.project_id
+                    WHERE s.organization_id = ?
+                    """,
+                    rs -> {
+                        UUID pid = (UUID) rs.getObject("project_id");
+                        String pname = rs.getString("project_name");
+                        String sigKey = rs.getString("signature_object_key");
+                        String pdfKey = rs.getString("baa_pdf_object_key");
+                        if (pid != null) {
+                            ProjectRef pr = new ProjectRef(pid, pname);
+                            if (StringUtils.hasText(sigKey)) map.putIfAbsent(sigKey.trim(), pr);
+                            if (StringUtils.hasText(pdfKey)) map.putIfAbsent(pdfKey.trim(), pr);
+                        }
+                    },
+                    orgId
+            );
+            jdbcTemplate.query(
+                    """
+                    SELECT wl.photo_object_key, p.id AS project_id, p.name AS project_name
+                    FROM field_work_logs wl
+                    JOIN projects p ON p.id = wl.project_id
+                    WHERE wl.organization_id = ? AND wl.photo_object_key IS NOT NULL
+                    """,
+                    rs -> {
+                        UUID pid = (UUID) rs.getObject("project_id");
+                        String pname = rs.getString("project_name");
+                        String key = rs.getString("photo_object_key");
+                        if (pid != null && StringUtils.hasText(key)) {
+                            map.putIfAbsent(key.trim(), new ProjectRef(pid, pname));
+                        }
+                    },
+                    orgId
+            );
+        } catch (Exception e) {
+            log.debug("Non-fatal: failed reading field ops project ownership: {}", e.getMessage());
         }
         return map;
     }

@@ -33,6 +33,16 @@ export const FieldSignaturePad = React.forwardRef<
     if (!ctx) return;
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    // Subtle signature baseline guide for legible handover signing
+    ctx.save();
+    ctx.strokeStyle = "#e4e4e7";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(32, CANVAS_HEIGHT - 44);
+    ctx.lineTo(CANVAS_WIDTH - 32, CANVAS_HEIGHT - 44);
+    ctx.stroke();
+    ctx.restore();
     ctx.strokeStyle = "#111827";
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
@@ -128,15 +138,11 @@ export const FieldSignaturePad = React.forwardRef<
           onPointerCancel={handlePointerUp}
           className="w-full h-40 touch-none cursor-crosshair block"
         />
-        {!hasStroke && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="text-xs text-muted-foreground">
-              {t("fieldOps.esign_canvas_hint")}
-            </span>
-          </div>
-        )}
       </div>
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-muted-foreground">
+          {t("fieldOps.esign_canvas_hint")}
+        </span>
         <Button
           type="button"
           size="xs"

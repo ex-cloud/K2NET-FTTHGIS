@@ -213,7 +213,7 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
       {item.photoObjectKey && (
         <AuthenticatedFieldPhoto
           objectKey={item.photoObjectKey}
-          alt={`${item.actionType} evidence`}
+          alt={t("fieldOps.noc_evidence_alt", { action: item.actionType })}
         />
       )}
 
@@ -347,7 +347,7 @@ function SignoffBaaSection({
             {s.signatureObjectKey && (
               <AuthenticatedFieldPhoto
                 objectKey={s.signatureObjectKey}
-                alt={`Signature by ${s.signerName}`}
+                alt={t("fieldOps.noc_signature_alt", { signer: s.signerName })}
               />
             )}
 
@@ -400,6 +400,10 @@ export function FieldWorkLogsDialog({
 }: FieldWorkLogsDialogProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = React.useState<NocDrawerTab>("logs");
+
+  React.useEffect(() => {
+    setActiveTab("logs");
+  }, [taskId, open]);
 
   const summaryQuery = useQuery<FieldTaskSummaryDto>({
     queryKey: ["field-task-summary", projectId, taskId],

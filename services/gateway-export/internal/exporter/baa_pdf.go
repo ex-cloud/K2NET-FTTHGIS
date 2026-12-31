@@ -74,12 +74,23 @@ func sanitizePdfText(raw string, fallback string) string {
 	return out
 }
 
+func truncatePdfCell(raw string, fallback string, maxLen int) string {
+	clean := sanitizePdfText(raw, fallback)
+	if maxLen > 3 && len(clean) > maxLen {
+		return clean[:maxLen-3] + "..."
+	}
+	return clean
+}
+
 func opticalQualityLabel(dbm float64) string {
 	if dbm < -25.0 {
 		return "CRITICAL (< -25 dBm)"
 	}
 	if dbm < -22.0 {
 		return "WARNING (-22 to -25 dBm)"
+	}
+	if dbm > -15.0 {
+		return "HIGH / SATURATED (> -15 dBm)"
 	}
 	return "OPTIMAL (-15 to -22 dBm)"
 }
@@ -140,7 +151,7 @@ func GenerateFieldBaaPDF(req *FieldBaaPdfRequest) ([]byte, error) {
 		pdf.CellFormat(50, 6, " "+label, "1", 0, "L", true, 0, "")
 		pdf.SetFont("Arial", "", 8.5)
 		pdf.SetFillColor(255, 255, 255)
-		pdf.CellFormat(130, 6, " "+sanitizePdfText(val, "-"), "1", 1, "L", true, 0, "")
+		pdf.CellFormat(130, 6, " "+truncatePdfCell(val, "-", 72), "1", 1, "L", true, 0, "")
 	}
 
 	writeKV("Nomor Work Order", "#"+woRef)
@@ -186,9 +197,9 @@ func GenerateFieldBaaPDF(req *FieldBaaPdfRequest) ([]byte, error) {
 			} else {
 				pdf.SetFillColor(255, 255, 255)
 			}
-			pdf.CellFormat(28, 6, sanitizePdfText(m.Sku, "-"), "1", 0, "L", true, 0, "")
-			pdf.CellFormat(67, 6, sanitizePdfText(m.Name, "-"), "1", 0, "L", true, 0, "")
-			pdf.CellFormat(25, 6, fmt.Sprintf("%d %s", m.Quantity, sanitizePdfText(m.Unit, "PCS")), "1", 0, "C", true, 0, "")
+			pdf.CellFormat(28, 6, truncatePdfCell(m.Sku, "-", 16), "1", 0, "L", true, 0, "")
+			pdf.CellFormat(67, 6, truncatePdfCell(m.Name, "-", 38), "1", 0, "L", true, 0, "")
+			pdf.CellFormat(25, 6, truncatePdfCell(fmt.Sprintf("%d %s", m.Quantity, sanitizePdfText(m.Unit, "PCS")), "-", 14), "1", 0, "C", true, 0, "")
 			pdf.CellFormat(30, 6, formatRupiah(m.UnitCostIdr), "1", 0, "R", true, 0, "")
 			pdf.CellFormat(30, 6, formatRupiah(m.TotalCostIdr), "1", 1, "R", true, 0, "")
 		}

@@ -420,8 +420,8 @@ class FieldOpsServiceTest {
         when(materialRepository.findByOrganizationIdAndTaskIdOrderByRecordedAtDesc(orgId, taskId)).thenReturn(List.of());
         byte[] fakePdf = ("%PDF-1.4\n" + "0".repeat(200)).getBytes();
         when(baaExportClient.renderFieldBaaPdf(eq("ops"), anyMap())).thenReturn(fakePdf);
-        when(fileManagerService.uploadBytesForOrganization(eq(org), anyString(), eq("application/pdf"), eq(fakePdf), eq("documents/technical"), anyString(), anyString(), anyList(), eq(false)))
-                .thenReturn(new VaultFileItemResponse(UUID.randomUUID(), "tenants/ops/documents/technical/BAA-test.pdf", "BAA-test.pdf", "BAA", "documents/technical", "DOCUMENT", "application/pdf", fakePdf.length, "sha", null, List.of("BAA"), null, null, true, "Field Ops BAA", false, true, "sys", Instant.now()));
+        when(fileManagerService.uploadBytesForOrganization(eq(org), eq(project), anyString(), eq("application/pdf"), eq(fakePdf), eq("documents/technical"), anyString(), anyString(), anyList(), eq(false)))
+                .thenReturn(new VaultFileItemResponse(UUID.randomUUID(), "tenants/ops/documents/technical/BAA-test.pdf", "BAA-test.pdf", "BAA", "documents/technical", "DOCUMENT", "application/pdf", fakePdf.length, "sha", null, List.of("BAA"), projectId, project.getName(), true, "Field Ops BAA", false, true, "sys", Instant.now()));
         when(workLogRepository.save(any())).thenAnswer(inv -> {
             FieldWorkLog l = inv.getArgument(0);
             l.setId(UUID.randomUUID());
@@ -440,6 +440,90 @@ class FieldOpsServiceTest {
         assertEquals(1, resp.appliedCount());
         assertTrue(resp.results().get(0).message().contains("BAA PDF archived"));
         verify(baaExportClient).renderFieldBaaPdf(eq("ops"), anyMap());
-        verify(fileManagerService).uploadBytesForOrganization(eq(org), anyString(), eq("application/pdf"), eq(fakePdf), eq("documents/technical"), anyString(), anyString(), anyList(), eq(false));
+        verify(fileManagerService).uploadBytesForOrganization(eq(org), eq(project), anyString(), eq("application/pdf"), eq(fakePdf), eq("documents/technical"), anyString(), anyString(), anyList(), eq(false));
+    }
+
+    @Test
+    void syncBatchMaterialUsageBlocksCrossProjectWarehouseItem() {
+        UUID mutId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        Project otherProject = Project.builder().id(UUID.randomUUID()).organization(org).name("Other Area").code("OTH").build();
+        Task openTask = Task.builder().id(taskId).organization(org).projectId(projectId).status(TaskStatus.IN_PROGRESS).title("PSB Area 1").build();
+        WarehouseItem foreignItem = WarehouseItem.builder()
+                .id(itemId)
+                .organization(org)
+                .project(otherProject)
+                .sku("DC-OTH")
+                .name("Dropcore Other Project")
+                .unit("METER")
+                .quantityOnHand(200)
+                .unitCostIdr(BigDecimal.valueOf(1500))
+                .build();
+
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(syncReceiptRepository.findByOrganizationIdAndClientMutationId(orgId, mutId)).thenReturn(Optional.empty());
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialSecurityEvaluator.isCurrentUserPlatformAdmin()).thenReturn(true);
+        when(taskRepository.findById(taskId)).thenReturn(Optional.of(openTask));
+        when(warehouseItemRepository.findByIdAndOrganizationId(itemId, orgId)).thenReturn(Optional.of(foreignItem));
+
+        FieldSyncMutationRequest req = new FieldSyncMutationRequest(
+                mutId, projectId, taskId, "MATERIAL_USAGE",
+                -6.9039, 107.6382, 5.0, null, null,
+                null, null, null, null, null, null, null, null, "Attempt cross-project deduction", OffsetDateTime.now(),
+                null, null, null, List.of(new FieldMaterialLineRequest(itemId, 10))
+        );
+
+        FieldSyncBatchResponse resp = service.syncBatch(new FieldSyncBatchRequest(List.of(req)), actorId, "tech@ops.kdua.net");
+
+        assertEquals(1, resp.rejectedCount());
+        assertEquals(0, resp.appliedCount());
+        assertTrue(resp.results().get(0).message().contains("another project"));
+        verify(warehouseService, never()).adjustStock(any(), anyInt(), any(), any());
+    }
+
+    @Test
+    void syncBatchMaterialUsageAggregatesDuplicateLineItems() {
+        UUID mutId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        Task openTask = Task.builder().id(taskId).organization(org).projectId(projectId).status(TaskStatus.IN_PROGRESS).title("PSB Aggregated").build();
+        WarehouseItem clamp = WarehouseItem.builder()
+                .id(itemId)
+                .organization(org)
+                .sku("CLAMP-S")
+                .name("S-Clamp")
+                .unit("PCS")
+                .quantityOnHand(50)
+                .unitCostIdr(BigDecimal.valueOf(2500))
+                .build();
+
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(syncReceiptRepository.findByOrganizationIdAndClientMutationId(orgId, mutId)).thenReturn(Optional.empty());
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialSecurityEvaluator.isCurrentUserPlatformAdmin()).thenReturn(true);
+        when(taskRepository.findById(taskId)).thenReturn(Optional.of(openTask));
+        when(warehouseItemRepository.findByIdAndOrganizationId(itemId, orgId)).thenReturn(Optional.of(clamp));
+        when(workLogRepository.save(any())).thenAnswer(inv -> {
+            FieldWorkLog l = inv.getArgument(0);
+            l.setId(UUID.randomUUID());
+            return l;
+        });
+
+        FieldSyncMutationRequest req = new FieldSyncMutationRequest(
+                mutId, projectId, taskId, "MATERIAL_USAGE",
+                -6.9039, 107.6382, 5.0, null, null,
+                null, null, null, null, null, null, null, null, "Duplicate clamp rows", OffsetDateTime.now(),
+                null, null, null, List.of(new FieldMaterialLineRequest(itemId, 2), new FieldMaterialLineRequest(itemId, 3))
+        );
+
+        FieldSyncBatchResponse resp = service.syncBatch(new FieldSyncBatchRequest(List.of(req)), actorId, "tech@ops.kdua.net");
+
+        assertEquals(1, resp.appliedCount());
+        verify(warehouseService, times(1)).adjustStock(eq(itemId), eq(-5), startsWith("WO-"), anyString());
+        verify(materialRepository, times(1)).save(argThat(m -> Integer.valueOf(5).equals(m.getQuantityUsed())));
     }
 }

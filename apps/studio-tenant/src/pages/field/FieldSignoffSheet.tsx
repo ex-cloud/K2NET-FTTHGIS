@@ -86,7 +86,10 @@ export function FieldSignoffSheet({ task, session, onClose }: FieldSignoffSheetP
           fileName: `esign-${task.id.slice(0, 8)}.png`,
           mimeType: "image/png",
         },
-        summaryLabel: `e-Sign BAA: ${cleanName} (#${task.id.slice(0, 8).toUpperCase()})`,
+        summaryLabel: t("fieldOps.esign_summary_label", {
+          signer: cleanName,
+          wo: task.id.slice(0, 8).toUpperCase(),
+        }),
       });
       onClose();
     } finally {

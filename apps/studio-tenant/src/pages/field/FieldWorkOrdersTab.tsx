@@ -28,28 +28,27 @@ type FilterKey = "all" | "mine" | "urgent" | "sla_critical";
 interface SlaBadgeMeta {
   breached: boolean;
   critical: boolean;
-  formattedDuration: string;
+  days: number;
+  hours: number;
+  mins: number;
 }
 
-function formatDurationCompact(absMs: number): string {
-  const totalMinutes = Math.max(1, Math.round(absMs / 60_000));
-  const days = Math.floor(totalMinutes / 1440);
-  const hours = Math.floor((totalMinutes % 1440) / 60);
-  const mins = totalMinutes % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
-}
-
-function computeSlaMeta(dueDate: string | null, nowMs: number): SlaBadgeMeta | null {
-  if (!dueDate) return null;
+function computeSlaMeta(
+  dueDate: string | null,
+  status: string,
+  nowMs: number
+): SlaBadgeMeta | null {
+  if (!dueDate || status === "RESOLVED" || status === "CLOSED") return null;
   const dueMs = Date.parse(dueDate);
   if (!Number.isFinite(dueMs)) return null;
   const diffMs = dueMs - nowMs;
+  const totalMinutes = Math.max(1, Math.round(Math.abs(diffMs) / 60_000));
   return {
     breached: diffMs < 0,
     critical: diffMs <= 2 * 60 * 60 * 1000,
-    formattedDuration: formatDurationCompact(Math.abs(diffMs)),
+    days: Math.floor(totalMinutes / 1440),
+    hours: Math.floor((totalMinutes % 1440) / 60),
+    mins: totalMinutes % 60,
   };
 }
 
@@ -71,6 +70,17 @@ function WorkOrderCardItem({
   onOpenSignoff: (task: FieldOfflineTaskItem) => void;
 }) {
   const { t } = useTranslation();
+
+  const formattedSlaDuration = React.useMemo(() => {
+    if (!slaMeta) return "";
+    if (slaMeta.days > 0) {
+      return t("fieldOps.wo_duration_dh", { days: slaMeta.days, hours: slaMeta.hours });
+    }
+    if (slaMeta.hours > 0) {
+      return t("fieldOps.wo_duration_hm", { hours: slaMeta.hours, mins: slaMeta.mins });
+    }
+    return t("fieldOps.wo_duration_m", { mins: slaMeta.mins });
+  }, [slaMeta, t]);
 
   return (
     <Card className={slaMeta?.breached ? "border-destructive/50" : "border-border/80"}>
@@ -94,8 +104,8 @@ function WorkOrderCardItem({
                 >
                   <Clock className="size-2.5" />
                   {slaMeta.breached
-                    ? t("fieldOps.wo_sla_breached", { elapsed: slaMeta.formattedDuration })
-                    : t("fieldOps.wo_sla_remaining", { remaining: slaMeta.formattedDuration })}
+                    ? t("fieldOps.wo_sla_breached", { elapsed: formattedSlaDuration })
+                    : t("fieldOps.wo_sla_remaining", { remaining: formattedSlaDuration })}
                 </Badge>
               )}
               {pendingCount > 0 && (
@@ -240,7 +250,7 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
         return false;
       }
       if (filter === "sla_critical") {
-        const sla = computeSlaMeta(item.dueDate, nowMs);
+        const sla = computeSlaMeta(item.dueDate, item.status, nowMs);
         if (!sla || (!sla.breached && !sla.critical)) return false;
       }
       if (!q) return true;
@@ -320,7 +330,7 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
                 task={task}
                 projectName={projectNameById.get(task.projectId) ?? task.projectId.slice(0, 8)}
                 pendingCount={pendingForTask}
-                slaMeta={computeSlaMeta(task.dueDate, nowMs)}
+                slaMeta={computeSlaMeta(task.dueDate, task.status, nowMs)}
                 onOpenAction={openAction}
                 onOpenBom={setBomTask}
                 onOpenSignoff={setSignoffTask}

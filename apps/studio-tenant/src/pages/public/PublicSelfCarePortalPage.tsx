@@ -313,10 +313,14 @@ export function PublicSelfCarePortalPage() {
         throw new Error(`HTTP ${res.status}`);
       }
       const blob = await res.blob();
+      const cd = res.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename="?([^";]+)"?/i);
+      const fileName =
+        match?.[1] || `BAA-${report.contractNumber || report.id.slice(0, 8)}.pdf`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `BAA-${report.contractNumber || report.id.slice(0, 8)}.pdf`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();

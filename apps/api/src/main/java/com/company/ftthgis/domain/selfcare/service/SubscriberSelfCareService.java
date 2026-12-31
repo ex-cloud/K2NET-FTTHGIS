@@ -909,7 +909,7 @@ public class SubscriberSelfCareService {
         }
 
         List<SubscriberSubscription> subs = subscriptionRepository
-                .findActiveOrPendingByOrgAndCustomerIds(org.getId(), List.of(customer.getId()));
+                .findByOrganizationIdAndCustomerIdOrderByCreatedAtDesc(org.getId(), customer.getId());
         if (subs.isEmpty()) {
             return List.of();
         }
@@ -951,7 +951,7 @@ public class SubscriberSelfCareService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Activation report not found."));
 
         List<SubscriberSubscription> subs = subscriptionRepository
-                .findActiveOrPendingByOrgAndCustomerIds(org.getId(), List.of(customer.getId()));
+                .findByOrganizationIdAndCustomerIdOrderByCreatedAtDesc(org.getId(), customer.getId());
         boolean ownsSubscription = signoff.getSubscriptionId() != null
                 && subs.stream().anyMatch(s -> s.getId().equals(signoff.getSubscriptionId()));
         if (!ownsSubscription) {

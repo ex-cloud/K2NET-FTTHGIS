@@ -239,7 +239,9 @@ public class FieldOpsService {
         }
 
         Set<UUID> allowedProjectIds = targetProjects.stream().map(Project::getId).collect(Collectors.toSet());
-        List<FieldOfflineConsumableItem> consumables = warehouseItemRepository == null
+        boolean warehouseEntitled = packageSubscriptionService == null
+                || packageSubscriptionService.hasActiveFeature(orgId, WarehouseService.WAREHOUSE_FEATURE_KEY);
+        List<FieldOfflineConsumableItem> consumables = (warehouseItemRepository == null || !warehouseEntitled)
                 ? List.of()
                 : warehouseItemRepository.findByOrganizationIdOrderByNameAsc(orgId).stream()
                         .filter(i -> i.getQuantityOnHand() != null && i.getQuantityOnHand() > 0)
@@ -517,6 +519,15 @@ public class FieldOpsService {
                     return recordRejected(orgId, actorUserId, mutationId, action,
                             "Subscriber contract (subscriptionId) is required to install an ONT at a subscriber.");
                 }
+                if (m.subscriptionId() != null && subscriberSubscriptionRepository != null) {
+                    SubscriberSubscription targetSub = subscriberSubscriptionRepository
+                            .findByIdAndOrganizationId(m.subscriptionId(), orgId)
+                            .orElseThrow(() -> new IllegalArgumentException("Subscriber contract not found: " + m.subscriptionId()));
+                    if (targetSub.getProject() != null && !project.getId().equals(targetSub.getProject().getId())) {
+                        return recordRejected(orgId, actorUserId, mutationId, action,
+                                "Forbidden: subscriber contract belongs to another project.");
+                    }
+                }
 
                 if (!desiredStatus.equalsIgnoreCase(ont.getStatus())) {
                     warehouseService.transitionOntLifecycle(
@@ -564,15 +575,29 @@ public class FieldOpsService {
                 }
                 OffsetDateTime recordedAt = m.deviceRecordedAt() != null ? m.deviceRecordedAt() : OffsetDateTime.now(ZoneOffset.UTC);
                 String woRef = "WO-" + task.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-                List<String> summaryParts = new ArrayList<>();
+                // Aggregate duplicate warehouseItemId entries within one mutation to prevent split rows & cap bypass
+                Map<UUID, Integer> qtyByItemId = new LinkedHashMap<>();
                 for (FieldMaterialLineRequest line : m.materials()) {
                     if (line == null || line.warehouseItemId() == null || line.quantityUsed() == null
                             || line.quantityUsed() <= 0 || line.quantityUsed() > 10_000) {
                         return recordRejected(orgId, actorUserId, mutationId, action, "Invalid material quantity (allowed: 1..10000).");
                     }
-                    WarehouseItem item = warehouseItemRepository.findByIdAndOrganizationId(line.warehouseItemId(), orgId)
-                            .orElseThrow(() -> new IllegalArgumentException("Warehouse item not found: " + line.warehouseItemId()));
-                    int qty = line.quantityUsed();
+                    int mergedQty = qtyByItemId.getOrDefault(line.warehouseItemId(), 0) + line.quantityUsed();
+                    if (mergedQty > 10_000) {
+                        return recordRejected(orgId, actorUserId, mutationId, action, "Aggregated material quantity exceeds maximum (10000).");
+                    }
+                    qtyByItemId.put(line.warehouseItemId(), mergedQty);
+                }
+
+                List<String> summaryParts = new ArrayList<>();
+                for (Map.Entry<UUID, Integer> entry : qtyByItemId.entrySet()) {
+                    UUID itemId = entry.getKey();
+                    int qty = entry.getValue();
+                    WarehouseItem item = warehouseItemRepository.findByIdAndOrganizationId(itemId, orgId)
+                            .orElseThrow(() -> new IllegalArgumentException("Warehouse item not found: " + itemId));
+                    if (item.getProject() != null && !project.getId().equals(item.getProject().getId())) {
+                        throw new AccessDeniedException("Forbidden: warehouse item '" + item.getSku() + "' belongs to another project.");
+                    }
                     String moveNote = StringUtils.hasText(m.notes())
                             ? "Field BoM (" + woRef + "): " + m.notes().trim()
                             : "Field BoM deduction for " + woRef;
@@ -623,6 +648,10 @@ public class FieldOpsService {
                 if (m.subscriptionId() != null && subscriberSubscriptionRepository != null) {
                     matchedSub = subscriberSubscriptionRepository.findByIdAndOrganizationId(m.subscriptionId(), orgId)
                             .orElseThrow(() -> new IllegalArgumentException("Subscriber contract not found: " + m.subscriptionId()));
+                    if (matchedSub.getProject() != null && !project.getId().equals(matchedSub.getProject().getId())) {
+                        return recordRejected(orgId, actorUserId, mutationId, action,
+                                "Forbidden: subscriber contract belongs to another project.");
+                    }
                 }
 
                 byte[] sigBytes = null;
@@ -963,14 +992,18 @@ public class FieldOpsService {
             }
             String filename = "BAA-WO-" + woRef + "-" + signoff.getId().toString().substring(0, 6).toUpperCase(Locale.ROOT) + ".pdf";
             String displayName = "Berita Acara Aktivasi (WO #" + woRef + ") - " + signoff.getSignerName();
+            String shaPrefix = signoff.getSignatureSha256() != null
+                    ? signoff.getSignatureSha256().substring(0, Math.min(16, signoff.getSignatureSha256().length()))
+                    : "-";
             VaultFileItemResponse archived = fileManagerService.uploadBytesForOrganization(
                     org,
+                    project,
                     filename,
                     "application/pdf",
                     pdfBytes,
                     "documents/technical",
                     displayName,
-                    "Automated Field Ops BAA PDF (SHA-256 e-Sign: " + signoff.getSignatureSha256().substring(0, 16) + ")",
+                    "Automated Field Ops BAA PDF (SHA-256 e-Sign: " + shaPrefix + ")",
                     List.of("BAA", "FIELD_OPS", "ACTIVATION"),
                     false
             );

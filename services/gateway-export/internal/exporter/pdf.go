@@ -3,6 +3,7 @@ package exporter
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/go-pdf/fpdf"
@@ -115,7 +116,10 @@ func GenerateInvoicePDF(data *InvoiceData) ([]byte, error) {
 }
 
 func formatRupiah(amount float64) string {
-	val := int(amount)
+	if math.IsNaN(amount) || math.IsInf(amount, 0) || amount < 0 {
+		amount = 0
+	}
+	val := int64(math.Round(amount))
 	strVal := fmt.Sprintf("%d", val)
 	n := len(strVal)
 	if n <= 3 {
