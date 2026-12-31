@@ -59,6 +59,17 @@ public class FieldWorkLog extends OrganizationAwareEntity {
     @Column(name = "optical_rx_dbm")
     private Double opticalRxDbm;
 
+    @Builder.Default
+    @Column(name = "measurement_source", nullable = false, length = 32)
+    private String measurementSource = "MANUAL";
+
+    @Column(name = "measurement_device_name", length = 128)
+    private String measurementDeviceName;
+
+    @Builder.Default
+    @Column(name = "mock_location_detected", nullable = false)
+    private Boolean mockLocationDetected = false;
+
     @Column(name = "ont_serial_number", length = 128)
     private String ontSerialNumber;
 

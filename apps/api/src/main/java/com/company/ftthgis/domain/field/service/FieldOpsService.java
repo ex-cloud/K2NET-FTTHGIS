@@ -83,6 +83,9 @@ public class FieldOpsService {
     private static final Set<String> VALID_SIGNER_RELATIONS = Set.of(
             "SUBSCRIBER", "FAMILY", "BUILDING_PIC", "OTHER"
     );
+    private static final Set<String> VALID_MEASUREMENT_SOURCES = Set.of(
+            "MANUAL", "BLE_OPM", "BLE_OTDR"
+    );
 
     private final FieldWorkLogRepository workLogRepository;
     private final FieldSyncReceiptRepository syncReceiptRepository;
@@ -118,6 +121,9 @@ public class FieldOpsService {
 
     @Autowired(required = false)
     private FieldBaaExportClient baaExportClient;
+
+    @Autowired(required = false)
+    private FieldNativeService fieldNativeService;
 
     // ── 1. Download Offline Pack (Scoped to Organization + Authorized Projects) ──
 
@@ -406,7 +412,17 @@ public class FieldOpsService {
             return recordRejected(orgId, actorUserId, mutationId, action, "Forbidden: project not found or not assigned to technician.");
         }
 
-        // 3. Validate Coordinates & Optical Rx dBm
+        // 3. Validate Coordinates, Anti-Mock GPS, Revoked Device & Optical Rx dBm
+        if (m.deviceId() != null && fieldNativeService != null && fieldNativeService.isDeviceRevoked(orgId, m.deviceId())) {
+            return recordRejected(orgId, actorUserId, mutationId, action, "DEVICE_REVOKED: Device revoked by Tenant Admin; local wipe required.");
+        }
+        if (Boolean.TRUE.equals(m.mockLocationDetected())) {
+            boolean blockMockGps = fieldNativeService == null || fieldNativeService.isMockGpsBlocked(orgId);
+            if (blockMockGps) {
+                log.warn("🚫 [ANTI-MOCK-GPS] Blocked field mutation {} ({}) from user={} org={}", mutationId, action, actorLabel, orgSlug);
+                return recordRejected(orgId, actorUserId, mutationId, action, "MOCK_GPS_BLOCKED: Fake or spoofed GPS location detected and rejected by tenant security policy.");
+            }
+        }
         if (!isValidOptionalCoords(m.latitude(), m.longitude())) {
             return recordRejected(orgId, actorUserId, mutationId, action, "Invalid WGS84 GPS coordinates.");
         }
@@ -724,6 +740,19 @@ public class FieldOpsService {
         // 7. Persist Work Log & Idempotency Receipt
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Organization managedOrg = project.getOrganization();
+        String measurementSource = StringUtils.hasText(m.measurementSource())
+                ? m.measurementSource().trim().toUpperCase(Locale.ROOT)
+                : "MANUAL";
+        if (!VALID_MEASUREMENT_SOURCES.contains(measurementSource)) {
+            measurementSource = "MANUAL";
+        }
+        String measurementDeviceName = StringUtils.hasText(m.measurementDeviceName())
+                ? m.measurementDeviceName().trim()
+                : null;
+        if (measurementDeviceName != null && measurementDeviceName.length() > 128) {
+            measurementDeviceName = measurementDeviceName.substring(0, 128);
+        }
+
         FieldWorkLog savedLog = workLogRepository.save(FieldWorkLog.builder()
                 .organization(managedOrg)
                 .projectId(project.getId())
@@ -736,6 +765,9 @@ public class FieldOpsService {
                 .distanceToTargetMeters(distanceMeters)
                 .geofenceWarning(geofenceWarning)
                 .opticalRxDbm(m.opticalRxDbm())
+                .measurementSource(measurementSource)
+                .measurementDeviceName(measurementDeviceName)
+                .mockLocationDetected(Boolean.TRUE.equals(m.mockLocationDetected()))
                 .ontSerialNumber(StringUtils.hasText(m.ontSerialNumber()) ? m.ontSerialNumber().trim() : null)
                 .photoObjectKey(sanitizedPhotoKey)
                 .notes(StringUtils.hasText(m.notes()) ? m.notes().trim() : null)
@@ -1224,6 +1256,9 @@ public class FieldOpsService {
                 l.getDistanceToTargetMeters(),
                 Boolean.TRUE.equals(l.getGeofenceWarning()),
                 l.getOpticalRxDbm(),
+                l.getMeasurementSource() != null ? l.getMeasurementSource() : "MANUAL",
+                l.getMeasurementDeviceName(),
+                Boolean.TRUE.equals(l.getMockLocationDetected()),
                 l.getOntSerialNumber(),
                 l.getPhotoObjectKey(),
                 l.getNotes(),

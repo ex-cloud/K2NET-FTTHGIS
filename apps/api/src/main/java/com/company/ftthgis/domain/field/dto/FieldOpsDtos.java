@@ -128,7 +128,11 @@ public final class FieldOpsDtos {
             String signerName,
             String signerRelation,
             String signatureObjectKey,
-            List<@Valid FieldMaterialLineRequest> materials
+            List<@Valid FieldMaterialLineRequest> materials,
+            String measurementSource,
+            String measurementDeviceName,
+            Boolean mockLocationDetected,
+            UUID deviceId
     ) {
         public FieldSyncMutationRequest(
                 UUID clientMutationId,
@@ -154,7 +158,38 @@ public final class FieldOpsDtos {
             this(clientMutationId, projectId, taskId, actionType, latitude, longitude, gpsAccuracyMeters,
                     targetLatitude, targetLongitude, opticalRxDbm, targetStatus, ontSerialNumber, ontTargetStatus,
                     subscriptionId, photoObjectKey, surveyCategory, surveyTitle, notes, deviceRecordedAt,
-                    null, null, null, null);
+                    null, null, null, null, null, null, null, null);
+        }
+
+        public FieldSyncMutationRequest(
+                UUID clientMutationId,
+                UUID projectId,
+                UUID taskId,
+                String actionType,
+                Double latitude,
+                Double longitude,
+                Double gpsAccuracyMeters,
+                Double targetLatitude,
+                Double targetLongitude,
+                Double opticalRxDbm,
+                String targetStatus,
+                String ontSerialNumber,
+                String ontTargetStatus,
+                UUID subscriptionId,
+                String photoObjectKey,
+                String surveyCategory,
+                String surveyTitle,
+                String notes,
+                OffsetDateTime deviceRecordedAt,
+                String signerName,
+                String signerRelation,
+                String signatureObjectKey,
+                List<@Valid FieldMaterialLineRequest> materials
+        ) {
+            this(clientMutationId, projectId, taskId, actionType, latitude, longitude, gpsAccuracyMeters,
+                    targetLatitude, targetLongitude, opticalRxDbm, targetStatus, ontSerialNumber, ontTargetStatus,
+                    subscriptionId, photoObjectKey, surveyCategory, surveyTitle, notes, deviceRecordedAt,
+                    signerName, signerRelation, signatureObjectKey, materials, null, null, null, null);
         }
     }
 
@@ -196,6 +231,9 @@ public final class FieldOpsDtos {
             Double distanceToTargetMeters,
             boolean geofenceWarning,
             Double opticalRxDbm,
+            String measurementSource,
+            String measurementDeviceName,
+            boolean mockLocationDetected,
             String ontSerialNumber,
             String photoObjectKey,
             String notes,
