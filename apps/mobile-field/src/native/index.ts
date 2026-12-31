@@ -7,3 +7,6 @@ export * from "./oidcNative";
 export * from "./pushBridge";
 export * from "./biometricGuard";
 export * from "./appUpdater";
+export * from "./pmtilesManager";
+export * from "./nativeBarcode";
+export * from "./bleOpm";

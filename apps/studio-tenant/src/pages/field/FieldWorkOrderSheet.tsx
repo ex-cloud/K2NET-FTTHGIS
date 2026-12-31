@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Gauge, Loader2 } from "lucide-react";
+import { Bluetooth, Gauge, Loader2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -23,8 +23,10 @@ import { useTranslation } from "@k2net/i18n";
 import {
   compressAndWatermarkPhoto,
   computeHaversineMeters,
+  getBleOpmBridge,
   getOpticalQualityMeta,
   type CompressedPhotoResult,
+  type FieldMeasurementSource,
   type FieldOfflineTaskItem,
 } from "../../lib/field-ops";
 import type { FieldOpsSessionState, GpsPosition } from "./useFieldOpsSession";
@@ -44,6 +46,80 @@ interface FieldWorkOrderSheetProps {
   onClose: () => void;
 }
 
+function OpticalMeasurementField({
+  opticalInput,
+  measurementSource,
+  measurementDeviceName,
+  isReadingBle,
+  onChangeManual,
+  onReadBleOpm,
+}: {
+  opticalInput: string;
+  measurementSource: FieldMeasurementSource;
+  measurementDeviceName: string | null;
+  isReadingBle: boolean;
+  onChangeManual: (val: string) => void;
+  onReadBleOpm: () => void;
+}) {
+  const { t } = useTranslation();
+  const parsedDbm = opticalInput.trim() ? Number(opticalInput) : null;
+  const opticalMeta = getOpticalQualityMeta(parsedDbm);
+  const hasValidDbm = parsedDbm !== null && Number.isFinite(parsedDbm);
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label className="text-xs flex items-center gap-1.5">
+          <Gauge className="size-3.5 text-muted-foreground" />
+          {t("fieldOps.wo_optical_label")}
+        </Label>
+        {getBleOpmBridge() && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isReadingBle}
+            onClick={onReadBleOpm}
+          >
+            {isReadingBle ? (
+              <Loader2 className="size-3.5 mr-1 animate-spin" />
+            ) : (
+              <Bluetooth className="size-3.5 mr-1" />
+            )}
+            {isReadingBle ? t("fieldOps.ble_opm_reading") : t("fieldOps.ble_opm_btn_read")}
+          </Button>
+        )}
+      </div>
+      <Input
+        type="number"
+        step="0.1"
+        value={opticalInput}
+        onChange={(e) => onChangeManual(e.target.value)}
+        placeholder={t("fieldOps.wo_optical_placeholder")}
+        className="h-8 text-xs font-mono"
+      />
+      <div className="flex flex-wrap items-center gap-1.5">
+        {opticalMeta && (
+          <Badge variant={opticalMeta.variant} className="text-[11px]">
+            {t(opticalMeta.labelKey)}
+          </Badge>
+        )}
+        {hasValidDbm && (
+          <Badge
+            variant={measurementSource === "MANUAL" ? "outline" : "secondary"}
+            className="text-[10px] font-mono gap-1"
+          >
+            {measurementSource !== "MANUAL" && <Bluetooth className="size-3" />}
+            {measurementSource === "MANUAL"
+              ? t("fieldOps.ble_opm_badge_manual")
+              : `${t("fieldOps.ble_opm_badge_verified")}${measurementDeviceName ? ` · ${measurementDeviceName}` : ""}`}
+          </Badge>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function FieldWorkOrderSheet({
   task,
   mode,
@@ -54,6 +130,9 @@ export function FieldWorkOrderSheet({
   const { t } = useTranslation();
   const [gps, setGps] = React.useState<GpsPosition | null>(session.currentGps);
   const [opticalInput, setOpticalInput] = React.useState("");
+  const [measurementSource, setMeasurementSource] = React.useState<FieldMeasurementSource>("MANUAL");
+  const [measurementDeviceName, setMeasurementDeviceName] = React.useState<string | null>(null);
+  const [isReadingBle, setIsReadingBle] = React.useState(false);
   const [targetStatus, setTargetStatus] = React.useState("IN_PROGRESS");
   const [notes, setNotes] = React.useState("");
   const [photo, setPhoto] = React.useState<CompressedPhotoResult | null>(null);
@@ -65,6 +144,8 @@ export function FieldWorkOrderSheet({
     if (!task) return;
     setGps(session.currentGps);
     setOpticalInput("");
+    setMeasurementSource("MANUAL");
+    setMeasurementDeviceName(null);
     setTargetStatus(task.status === "IN_PROGRESS" ? "RESOLVED" : "IN_PROGRESS");
     setNotes("");
     setPhoto(null);
@@ -83,7 +164,6 @@ export function FieldWorkOrderSheet({
   if (!task) return null;
 
   const parsedDbm = opticalInput.trim() ? Number(opticalInput) : null;
-  const opticalMeta = getOpticalQualityMeta(parsedDbm);
   const distanceMeters =
     gps && task.latitude !== null && task.longitude !== null
       ? Math.round(computeHaversineMeters(gps.latitude, gps.longitude, task.latitude, task.longitude))
@@ -117,6 +197,31 @@ export function FieldWorkOrderSheet({
     }
   };
 
+  const handleReadBleOpm = async () => {
+    const bridge = getBleOpmBridge();
+    if (!bridge || !bridge.isAvailable()) {
+      toast.info(t("fieldOps.ble_opm_toast_unavailable"));
+      return;
+    }
+    setIsReadingBle(true);
+    try {
+      const reading = await bridge.readOpticalPower();
+      setOpticalInput(reading.opticalRxDbm.toFixed(2));
+      setMeasurementSource(reading.measurementSource);
+      setMeasurementDeviceName(reading.deviceName);
+      toast.success(
+        t("fieldOps.ble_opm_toast_read_ok", {
+          dbm: reading.opticalRxDbm.toFixed(2),
+          device: reading.deviceName,
+        })
+      );
+    } catch {
+      toast.error(t("fieldOps.ble_opm_toast_failed"));
+    } finally {
+      setIsReadingBle(false);
+    }
+  };
+
   const handleSubmit = async (overrideAction?: "CHECK_IN" | "CHECK_OUT") => {
     setIsSubmitting(true);
     try {
@@ -135,6 +240,10 @@ export function FieldWorkOrderSheet({
           targetLatitude: task.latitude,
           targetLongitude: task.longitude,
           opticalRxDbm: parsedDbm !== null && Number.isFinite(parsedDbm) ? parsedDbm : null,
+          measurementSource:
+            parsedDbm !== null && Number.isFinite(parsedDbm) ? measurementSource : null,
+          measurementDeviceName:
+            parsedDbm !== null && Number.isFinite(parsedDbm) ? measurementDeviceName : null,
           targetStatus: actionType === "STATUS_UPDATE" ? targetStatus : null,
           surveyCategory: actionType === "SURVEY_PHOTO" ? "PHOTO_PIN" : null,
           surveyTitle:
@@ -178,25 +287,18 @@ export function FieldWorkOrderSheet({
           />
 
           {(mode === "OPTICAL_MEASUREMENT" || mode === "STATUS_UPDATE") && (
-            <div className="space-y-1.5">
-              <Label className="text-xs flex items-center gap-1.5">
-                <Gauge className="size-3.5 text-muted-foreground" />
-                {t("fieldOps.wo_optical_label")}
-              </Label>
-              <Input
-                type="number"
-                step="0.1"
-                value={opticalInput}
-                onChange={(e) => setOpticalInput(e.target.value)}
-                placeholder={t("fieldOps.wo_optical_placeholder")}
-                className="h-8 text-xs font-mono"
-              />
-              {opticalMeta && (
-                <Badge variant={opticalMeta.variant} className="text-[11px]">
-                  {t(opticalMeta.labelKey)}
-                </Badge>
-              )}
-            </div>
+            <OpticalMeasurementField
+              opticalInput={opticalInput}
+              measurementSource={measurementSource}
+              measurementDeviceName={measurementDeviceName}
+              isReadingBle={isReadingBle}
+              onChangeManual={(val) => {
+                setOpticalInput(val);
+                setMeasurementSource("MANUAL");
+                setMeasurementDeviceName(null);
+              }}
+              onReadBleOpm={() => void handleReadBleOpm()}
+            />
           )}
 
           {mode === "STATUS_UPDATE" && (

@@ -2,6 +2,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Bluetooth,
   Download,
   ExternalLink,
   FileCheck2,
@@ -165,7 +166,7 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
         )}
 
         {item.opticalRxDbm !== null && opticalMeta && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="outline" className="text-[11px] font-mono gap-1">
               <Gauge className="size-3" />
               {item.opticalRxDbm.toFixed(2)} dBm
@@ -173,6 +174,17 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
             <Badge variant={opticalMeta.variant} className="text-[10px]">
               {t(opticalMeta.labelKey)}
             </Badge>
+            {item.measurementSource === "BLE_OPM" || item.measurementSource === "BLE_OTDR" ? (
+              <Badge variant="secondary" className="text-[10px] font-mono gap-1">
+                <Bluetooth className="size-3" />
+                {t("fieldOps.ble_opm_badge_verified")}
+                {item.measurementDeviceName ? ` · ${item.measurementDeviceName}` : ""}
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                {t("fieldOps.ble_opm_badge_manual")}
+              </Badge>
+            )}
           </div>
         )}
 

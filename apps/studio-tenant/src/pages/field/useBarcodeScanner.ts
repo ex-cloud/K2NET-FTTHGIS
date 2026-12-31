@@ -1,4 +1,8 @@
 import * as React from "react";
+import {
+  getNativeBarcodeBridge,
+  normalizeOntBarcodePayload,
+} from "../../lib/field-ops";
 
 interface NativeBarcodeResult {
   rawValue?: string;
@@ -12,15 +16,18 @@ interface NativeBarcodeDetectorCtor {
   new (options?: { formats?: string[] }): NativeBarcodeDetectorInstance;
 }
 
-export type BarcodeScannerEngine = "native" | "zxing" | null;
+export type BarcodeScannerEngine = "mlkit" | "visionkit" | "native" | "zxing" | null;
 
 export interface UseBarcodeScannerResult {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   isScanning: boolean;
   engine: BarcodeScannerEngine;
+  torchSupported: boolean;
+  torchEnabled: boolean;
   cameraError: string | null;
   startScanning: () => Promise<void>;
   stopScanning: () => void;
+  toggleTorch: () => Promise<void>;
 }
 
 const SUPPORTED_NATIVE_FORMATS = [
@@ -50,7 +57,23 @@ export function useBarcodeScanner(
 
   const [isScanning, setIsScanning] = React.useState(false);
   const [engine, setEngine] = React.useState<BarcodeScannerEngine>(null);
+  const [torchSupported, setTorchSupported] = React.useState(false);
+  const [torchEnabled, setTorchEnabled] = React.useState(false);
   const [cameraError, setCameraError] = React.useState<string | null>(null);
+
+  const detectTrackTorchSupport = React.useCallback((stream: MediaStream | null) => {
+    const track = stream?.getVideoTracks?.()[0];
+    if (!track || typeof track.getCapabilities !== "function") {
+      setTorchSupported(false);
+      return;
+    }
+    try {
+      const caps = track.getCapabilities() as { torch?: boolean };
+      setTorchSupported(Boolean(caps?.torch));
+    } catch {
+      setTorchSupported(false);
+    }
+  }, []);
 
   const stopScanning = React.useCallback(() => {
     if (rafRef.current !== null) {
@@ -74,7 +97,33 @@ export function useBarcodeScanner(
     }
     setIsScanning(false);
     setEngine(null);
+    setTorchEnabled(false);
+    setTorchSupported(false);
   }, []);
+
+  const toggleTorch = React.useCallback(async () => {
+    const next = !torchEnabled;
+    const nativeBridge = getNativeBarcodeBridge();
+    if (nativeBridge?.setTorch && (engine === "mlkit" || engine === "visionkit")) {
+      try {
+        await nativeBridge.setTorch(next);
+        setTorchEnabled(next);
+      } catch {
+        // ignore unsupported torch toggle
+      }
+      return;
+    }
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track || typeof track.applyConstraints !== "function") return;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchEnabled(next);
+    } catch {
+      // ignore unsupported constraint error
+    }
+  }, [engine, torchEnabled]);
 
   React.useEffect(() => stopScanning, [stopScanning]);
 
@@ -85,6 +134,7 @@ export function useBarcodeScanner(
         audio: false,
       });
       streamRef.current = stream;
+      detectTrackTorchSupport(stream);
       videoEl.srcObject = stream;
       await videoEl.play();
 
@@ -99,7 +149,7 @@ export function useBarcodeScanner(
             const barcodes = await detector.detect(videoRef.current);
             const first = barcodes.find((b) => Boolean(b.rawValue?.trim()));
             if (first?.rawValue) {
-              const value = first.rawValue.trim();
+              const value = normalizeOntBarcodePayload(first.rawValue);
               stopScanning();
               onDetectedRef.current(value);
               return;
@@ -117,7 +167,7 @@ export function useBarcodeScanner(
         void scanFrame();
       });
     },
-    [stopScanning]
+    [detectTrackTorchSupport, stopScanning]
   );
 
   const startZxingFallback = React.useCallback(
@@ -134,21 +184,44 @@ export function useBarcodeScanner(
           const text = result?.getText()?.trim();
           if (text) {
             stopScanning();
-            onDetectedRef.current(text);
+            onDetectedRef.current(normalizeOntBarcodePayload(text));
           }
         }
       );
+
+      if (videoEl.srcObject instanceof MediaStream) {
+        streamRef.current = videoEl.srcObject;
+        detectTrackTorchSupport(videoEl.srcObject);
+      }
 
       zxingStopRef.current = () => {
         controls.stop();
       };
     },
-    [stopScanning]
+    [detectTrackTorchSupport, stopScanning]
   );
 
   const startScanning = React.useCallback(async () => {
     stopScanning();
     setCameraError(null);
+
+    const nativeBridge = getNativeBarcodeBridge();
+    if (nativeBridge) {
+      setEngine(nativeBridge.engineName);
+      setTorchSupported(nativeBridge.supportsTorch);
+      setIsScanning(true);
+      try {
+        const res = await nativeBridge.scanSingleBarcode({ torchEnabled });
+        stopScanning();
+        if (res?.normalizedSerial) {
+          onDetectedRef.current(res.normalizedSerial);
+        }
+      } catch (err) {
+        stopScanning();
+        setCameraError(err instanceof Error ? err.message : "Failed to initialize native scanner.");
+      }
+      return;
+    }
 
     if (
       typeof navigator === "undefined" ||
@@ -176,14 +249,17 @@ export function useBarcodeScanner(
       stopScanning();
       setCameraError(err instanceof Error ? err.message : "Failed to initialize camera.");
     }
-  }, [stopScanning, startNativeLoop, startZxingFallback]);
+  }, [stopScanning, startNativeLoop, startZxingFallback, torchEnabled]);
 
   return {
     videoRef,
     isScanning,
     engine,
+    torchSupported,
+    torchEnabled,
     cameraError,
     startScanning,
     stopScanning,
+    toggleTorch,
   };
 }

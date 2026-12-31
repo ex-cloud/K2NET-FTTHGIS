@@ -37,6 +37,7 @@ import { FieldSyncQueueTab } from "@tenant-field/pages/field/FieldSyncQueueTab";
 import { Geolocation } from "@capacitor/geolocation";
 import { Device } from "@capacitor/device";
 import {
+  bindOfflinePmtilesProvider,
   checkAppVersionUpdate,
   getInstalledPatchVersion,
   loadCachedVersionCheck,
@@ -51,6 +52,7 @@ import {
   ForceUpdateBlockingGate,
   UpdateAvailableBanner,
 } from "./AppVersionTab";
+import { OfflineMapBundlesSheet } from "./OfflineMapBundlesSheet";
 
 export type MobileFieldTabKey = "work-orders" | "odp-map" | "scanner" | "sync" | "app-info";
 type DutyStatus = "OFF_DUTY" | "ON_DUTY" | "EN_ROUTE" | "ON_SITE";
@@ -480,7 +482,13 @@ export function MobileFieldShell({
 
   const [activeTab, setActiveTab] = React.useState<MobileFieldTabKey>(initialTab);
   const [dutyStatus, setDutyStatus] = React.useState<DutyStatus>("OFF_DUTY");
+  const [showMapBundles, setShowMapBundles] = React.useState(false);
   const versionChecker = useAppVersionChecker(fieldSession.isOnline);
+
+  React.useEffect(() => {
+    bindOfflinePmtilesProvider(() => setShowMapBundles(true));
+    return () => bindOfflinePmtilesProvider(undefined);
+  }, []);
 
   React.useEffect(() => {
     setActiveTab(initialTab);
@@ -566,6 +574,13 @@ export function MobileFieldShell({
         pendingCount={pendingCount}
         hasUpdateAvailable={hasUpdateAvailable}
         onSelectTab={setActiveTab}
+      />
+
+      <OfflineMapBundlesSheet
+        open={showMapBundles}
+        projectId={fieldSession.selectedProjectId || undefined}
+        isOnline={fieldSession.isOnline}
+        onOpenChange={setShowMapBundles}
       />
     </div>
   );

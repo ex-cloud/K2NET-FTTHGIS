@@ -5,6 +5,7 @@ export * from "./basemap";
 export * from "./constants/layers";
 export * from "./utils/attenuation";
 export * from "./utils/tiles";
+export * from "./utils/pmtiles";
 export * as maplibregl from "maplibre-gl";
 export type {
   MapLayerMouseEvent,

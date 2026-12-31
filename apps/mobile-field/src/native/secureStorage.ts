@@ -9,6 +9,7 @@ import { setRuntimeTenantSlugOverride } from "@tenant-field/lib/keycloak-config"
 import { clearAllFieldOpsStorage } from "@tenant-field/lib/field-ops";
 import type { FieldClientPolicyDto, VerifiedWorkspaceContext } from "./nativeApi";
 import { resetDeviceFingerprint } from "./platform";
+import { wipeAllCachedMapBundles } from "./pmtilesManager";
 
 const SESSION_KEY = "k2net_mobile_oidc_session_v1";
 const WORKSPACE_KEY = "k2net_mobile_workspace_v1";
@@ -164,6 +165,7 @@ export async function performFullLocalSecurityWipe(options?: {
       ? []
       : [Preferences.remove({ key: WORKSPACE_KEY }), resetDeviceFingerprint()]),
     clearAllFieldOpsStorage(),
+    wipeAllCachedMapBundles(),
   ]);
 
   if (!options?.preserveWorkspace) {

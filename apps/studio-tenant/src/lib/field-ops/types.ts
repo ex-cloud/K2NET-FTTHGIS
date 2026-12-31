@@ -97,6 +97,8 @@ export interface FieldMaterialLineRequest {
   quantityUsed: number;
 }
 
+export type FieldMeasurementSource = "MANUAL" | "BLE_OPM" | "BLE_OTDR";
+
 export interface FieldSyncMutationRequest {
   clientMutationId: string;
   projectId: string;
@@ -108,6 +110,9 @@ export interface FieldSyncMutationRequest {
   targetLatitude?: number | null;
   targetLongitude?: number | null;
   opticalRxDbm?: number | null;
+  measurementSource?: FieldMeasurementSource | null;
+  measurementDeviceName?: string | null;
+  mockLocationDetected?: boolean | null;
   targetStatus?: string | null;
   ontSerialNumber?: string | null;
   ontTargetStatus?: string | null;
@@ -161,6 +166,9 @@ export interface FieldWorkLogDto {
   distanceToTargetMeters: number | null;
   geofenceWarning: boolean;
   opticalRxDbm: number | null;
+  measurementSource?: FieldMeasurementSource | string | null;
+  measurementDeviceName?: string | null;
+  mockLocationDetected?: boolean | null;
   ontSerialNumber: string | null;
   photoObjectKey: string | null;
   notes: string | null;

@@ -1,8 +1,8 @@
 import * as React from "react";
 import {
   Compass,
+  Download,
   ExternalLink,
-  Layers,
   List,
   Loader2,
   Map as MapIcon,
@@ -12,22 +12,23 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Badge, Button, Card, CardContent, Input, useTheme } from "@k2net/ui";
-import {
-  Map,
-  Marker,
-  NavigationControl,
-  getBasemapStyle,
-  type BasemapMode,
-  type MapRef,
-  type StyleSpecification,
-} from "@k2net/map";
+import { Map, Marker, NavigationControl, type MapRef } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
 import {
   computeHaversineMeters,
+  getOfflinePmtilesProvider,
   type FieldOfflineOdpItem,
   type FieldOfflineTaskItem,
+  type OfflinePmtilesArchiveEntry,
 } from "../../lib/field-ops";
 import type { FieldOpsSessionState } from "./useFieldOpsSession";
+import {
+  BASEMAP_STORAGE_KEY,
+  BasemapModeSwitcher,
+  buildFieldBasemapStyle,
+  readInitialBasemap,
+  type FieldBasemapPreset,
+} from "./FieldMapControls";
 
 interface FieldOdpMapTabProps {
   session: FieldOpsSessionState;
@@ -36,96 +37,6 @@ interface FieldOdpMapTabProps {
 function formatDistance(meters: number): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
   return `${(meters / 1000).toFixed(2)} km`;
-}
-
-type FieldBasemapPreset = "satellite-hybrid" | "satellite" | "streets" | "dark" | "light";
-
-const BASEMAP_STORAGE_KEY = "k2net_field_ops_basemap";
-
-function readInitialBasemap(resolvedTheme: string | undefined): FieldBasemapPreset {
-  if (typeof window !== "undefined") {
-    try {
-      const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
-      if (
-        saved === "satellite-hybrid" ||
-        saved === "satellite" ||
-        saved === "streets" ||
-        saved === "dark" ||
-        saved === "light"
-      ) {
-        return saved;
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }
-  return resolvedTheme === "light" ? "light" : "satellite-hybrid";
-}
-
-function buildOfflineEmptyStyle(resolvedTheme: string | undefined): StyleSpecification {
-  return {
-    version: 8,
-    name: "K2NET Offline Grid",
-    sources: {},
-    layers: [
-      {
-        id: "offline-bg",
-        type: "background",
-        paint: {
-          "background-color": resolvedTheme === "light" ? "#f4f4f5" : "#18181b",
-        },
-      },
-    ],
-  };
-}
-
-function buildFieldBasemapStyle(
-  preset: FieldBasemapPreset,
-  resolvedTheme: string | undefined,
-  isOnline: boolean
-): StyleSpecification {
-  if (!isOnline) {
-    return buildOfflineEmptyStyle(resolvedTheme);
-  }
-  const theme: "dark" | "light" = resolvedTheme === "light" ? "light" : "dark";
-  return getBasemapStyle({ mode: preset as BasemapMode, theme });
-}
-
-function BasemapModeSwitcher({
-  value,
-  onChange,
-}: {
-  value: FieldBasemapPreset;
-  onChange: (next: FieldBasemapPreset) => void;
-}) {
-  const { t } = useTranslation();
-  const options: ReadonlyArray<
-    readonly [FieldBasemapPreset, "fieldOps.map_basemap_hybrid" | "fieldOps.map_basemap_satellite" | "fieldOps.map_basemap_streets" | "fieldOps.map_basemap_dark" | "fieldOps.map_basemap_light"]
-  > = [
-    ["satellite-hybrid", "fieldOps.map_basemap_hybrid"],
-    ["satellite", "fieldOps.map_basemap_satellite"],
-    ["streets", "fieldOps.map_basemap_streets"],
-    ["dark", "fieldOps.map_basemap_dark"],
-    ["light", "fieldOps.map_basemap_light"],
-  ];
-
-  return (
-    <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1 rounded-md border border-border bg-card/90 backdrop-blur px-1.5 py-1 shadow-sm max-w-[calc(100%-3.5rem)]">
-      <Layers className="size-3.5 text-muted-foreground mx-0.5 shrink-0" />
-      {options.map(([key, labelKey]) => (
-        <Button
-          key={key}
-          type="button"
-          size="xs"
-          variant={value === key ? "default" : "ghost"}
-          className="h-6 px-2 text-[11px]"
-          onClick={() => onChange(key)}
-        >
-          {t(labelKey)}
-        </Button>
-      ))}
-    </div>
-  );
 }
 
 export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
@@ -141,12 +52,35 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   const [search, setSearch] = React.useState("");
   const [selectedOdp, setSelectedOdp] = React.useState<FieldOfflineOdpItem | null>(null);
   const [selectedTask, setSelectedTask] = React.useState<FieldOfflineTaskItem | null>(null);
+  const [offlineArchive, setOfflineArchive] = React.useState<OfflinePmtilesArchiveEntry | null>(null);
+
+  const pmtilesProvider = getOfflinePmtilesProvider();
 
   React.useEffect(() => {
-    if (!session.isOnline) {
+    let active = true;
+    const provider = getOfflinePmtilesProvider();
+    if (!provider) {
+      setOfflineArchive(null);
+      return;
+    }
+    void provider
+      .resolveOfflineArchiveForProject(session.selectedProjectId || null)
+      .then((entry) => {
+        if (active) setOfflineArchive(entry);
+      })
+      .catch(() => {
+        if (active) setOfflineArchive(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session.selectedProjectId, session.packDownloadedAt]);
+
+  React.useEffect(() => {
+    if (!session.isOnline && !offlineArchive) {
       setViewMode("list");
     }
-  }, [session.isOnline]);
+  }, [session.isOnline, offlineArchive]);
 
   const handleLocateMe = React.useCallback(async () => {
     const acquired = await session.captureCurrentGps();
@@ -169,8 +103,8 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   }, []);
 
   const mapStyle = React.useMemo(
-    () => buildFieldBasemapStyle(basemapPreset, resolvedTheme, session.isOnline),
-    [basemapPreset, resolvedTheme, session.isOnline]
+    () => buildFieldBasemapStyle(basemapPreset, resolvedTheme, session.isOnline, offlineArchive),
+    [basemapPreset, resolvedTheme, session.isOnline, offlineArchive]
   );
 
   const filteredOdps = React.useMemo(() => {
@@ -285,13 +219,35 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
             <List className="size-3.5 mr-1" />
             {t("fieldOps.map_mode_list")}
           </Button>
+          {pmtilesProvider?.openBundlesManager && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => pmtilesProvider.openBundlesManager?.()}
+            >
+              <Download className="size-3.5 mr-1" />
+              {t("fieldOps.pmtiles_btn_manage")}
+            </Button>
+          )}
         </div>
       </div>
 
-      {!session.isOnline && (
+      {!session.isOnline && !offlineArchive && (
         <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           <WifiOff className="size-3.5 shrink-0" />
           <span>{t("fieldOps.map_offline_notice")}</span>
+        </div>
+      )}
+
+      {!session.isOnline && offlineArchive && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+          <span className="text-foreground font-medium truncate">
+            {t("fieldOps.pmtiles_active_badge")} · {offlineArchive.name}
+          </span>
+          <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+            z{offlineArchive.maxZoom}
+          </Badge>
         </div>
       )}
 
