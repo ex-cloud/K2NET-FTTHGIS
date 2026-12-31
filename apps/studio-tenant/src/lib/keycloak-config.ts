@@ -2,6 +2,12 @@ import type { KeycloakAuthConfig } from "@k2net/auth/client";
 
 export const TENANT_SHARED_REALM = "k2net-tenants";
 
+let runtimeTenantSlugOverride: string | null = null;
+
+export function setRuntimeTenantSlugOverride(slug: string | null): void {
+  runtimeTenantSlugOverride = slug ? slug.trim().toLowerCase() : null;
+}
+
 const RESERVED_PLATFORM_SUBDOMAINS = new Set([
   "system",
   "system-gis",
@@ -54,6 +60,11 @@ function getSlugFromHostname(hostname: string): string | null {
 }
 
 export function extractTenantSlug(): string {
+  if (runtimeTenantSlugOverride) {
+    return RESERVED_PLATFORM_SUBDOMAINS.has(runtimeTenantSlugOverride)
+      ? "__invalid_reserved__"
+      : runtimeTenantSlugOverride;
+  }
   if (typeof window === "undefined") return "ops";
 
   // 1. Support URL Search Params for local development / testing / preview (?tenant=slug or ?slug=slug)

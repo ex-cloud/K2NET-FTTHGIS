@@ -282,6 +282,26 @@ export interface FieldSyncMetaRecord {
   conflictCountTotal: number;
 }
 
+/** Pluggable offline storage driver (IndexedDB in browser, Native SQLite in Capacitor). */
+export interface FieldStorageDriver {
+  readonly driverName: string;
+  saveOfflinePack(record: OfflinePackRecord): Promise<void>;
+  getOfflinePack(scopeKey: string): Promise<OfflinePackRecord | null>;
+  listAllOfflinePacks(): Promise<OfflinePackRecord[]>;
+  putOutboxMutation(record: OutboxMutationRecord): Promise<void>;
+  listOutboxMutations(scopeKey: string): Promise<OutboxMutationRecord[]>;
+  getOutboxMutation(clientMutationId: string): Promise<OutboxMutationRecord | null>;
+  deleteOutboxMutation(clientMutationId: string): Promise<void>;
+  savePendingPhoto(record: PendingPhotoRecord): Promise<void>;
+  getPendingPhoto(photoId: string): Promise<PendingPhotoRecord | null>;
+  listPendingPhotos(scopeKey: string): Promise<PendingPhotoRecord[]>;
+  deletePendingPhoto(photoId: string): Promise<void>;
+  getSyncMeta(scopeKey: string): Promise<FieldSyncMetaRecord | null>;
+  saveSyncMeta(record: FieldSyncMetaRecord): Promise<void>;
+  purgeScope(scopeKey: string): Promise<void>;
+  clearAll(): Promise<void>;
+}
+
 export interface PhotoWatermarkOptions {
   organizationName?: string | null;
   latitude?: number | null;

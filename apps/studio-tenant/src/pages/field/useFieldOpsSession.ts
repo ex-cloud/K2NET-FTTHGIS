@@ -222,10 +222,20 @@ function useFieldGpsCapture(t: ReturnType<typeof useTranslation>["t"]) {
 }
 
 export function useFieldOpsSession(): FieldOpsSessionState {
-  const { t } = useTranslation();
   const { user } = usePermissions();
   const tenantSlug = extractTenantSlug();
   const liveActorId = (user && "id" in user && typeof user.id === "string" ? user.id : null) ?? null;
+  return useFieldOpsSessionCore({ liveActorId, tenantSlug });
+}
+
+export function useFieldOpsSessionCore({
+  liveActorId,
+  tenantSlug,
+}: {
+  liveActorId: string | null;
+  tenantSlug: string;
+}): FieldOpsSessionState {
+  const { t } = useTranslation();
   const actorId = useResolvedFieldActorId(liveActorId, tenantSlug);
   const { isOnline, installPrompt } = useConnectivityAndInstall();
 

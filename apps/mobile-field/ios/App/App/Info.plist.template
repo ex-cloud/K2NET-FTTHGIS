@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Canonical iOS Info.plist security & permission declarations merged by CI cap sync ios -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>K2NET Field</string>
+    <key>MinimumOSVersion</key>
+    <string>15.0</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <false/>
+    </dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Used to scan ONT serial barcodes, workspace onboarding QR codes, and capture geo-tagged installation evidence photos.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Used to verify field technician GPS check-in at customer and ODP locations and navigate to fiber assets.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>Used only while On-Duty to share live technician dispatch location with your ISP NOC team.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Used to connect to Bluetooth Optical Power Meter (OPM) and Mini-OTDR hardware for fiber attenuation measurement.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Used to unlock your offline field work orders securely with Face ID.</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+        <string>remote-notification</string>
+    </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>net.kdua.field</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>k2netfield</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

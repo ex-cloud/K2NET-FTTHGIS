@@ -1,6 +1,7 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type {
   FieldOfflinePackDto,
+  FieldStorageDriver,
   FieldStorageEstimate,
   FieldSyncMetaRecord,
   OfflinePackRecord,
@@ -10,6 +11,17 @@ import type {
 
 export const FIELD_OPS_DB_NAME = "k2net_field_ops_v1";
 const FIELD_OPS_DB_VERSION = 1;
+
+let customStorageDriver: FieldStorageDriver | null = null;
+
+export function registerFieldStorageDriver(driver: FieldStorageDriver | null): void {
+  customStorageDriver = driver;
+}
+
+export function getActiveFieldStorageDriverName(): string {
+  if (customStorageDriver) return customStorageDriver.driverName;
+  return hasIndexedDb() ? "indexeddb" : "memory";
+}
 
 interface FieldOpsDbSchema extends DBSchema {
   offline_packs: {
@@ -107,6 +119,10 @@ export async function saveOfflinePack(
     downloadedAt: Date.now(),
     selectedProjectId,
   };
+  if (customStorageDriver) {
+    await customStorageDriver.saveOfflinePack(record);
+    return record;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.offlinePacks.set(scopeKey, record);
@@ -117,6 +133,9 @@ export async function saveOfflinePack(
 }
 
 export async function getOfflinePack(scopeKey: string): Promise<OfflinePackRecord | null> {
+  if (customStorageDriver) {
+    return customStorageDriver.getOfflinePack(scopeKey);
+  }
   const db = await getDb();
   if (!db) {
     return memoryFallback.offlinePacks.get(scopeKey) ?? null;
@@ -137,10 +156,15 @@ export async function findLatestOfflinePackForTenant(
   if (!cleanSlug || cleanSlug === "__invalid_reserved__") return null;
   const prefix = `${cleanSlug}::`;
 
-  const db = await getDb();
-  const allPacks = db
-    ? await db.getAll("offline_packs")
-    : Array.from(memoryFallback.offlinePacks.values());
+  let allPacks: OfflinePackRecord[];
+  if (customStorageDriver) {
+    allPacks = await customStorageDriver.listAllOfflinePacks();
+  } else {
+    const db = await getDb();
+    allPacks = db
+      ? await db.getAll("offline_packs")
+      : Array.from(memoryFallback.offlinePacks.values());
+  }
 
   const matching = allPacks
     .filter((rec) => rec.scopeKey.startsWith(prefix))
@@ -158,6 +182,10 @@ export async function findLatestOfflinePackForTenant(
 export async function enqueueOutboxMutation(
   record: OutboxMutationRecord
 ): Promise<OutboxMutationRecord> {
+  if (customStorageDriver) {
+    await customStorageDriver.putOutboxMutation(record);
+    return record;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.outbox.set(record.clientMutationId, record);
@@ -170,6 +198,10 @@ export async function enqueueOutboxMutation(
 export async function listOutboxMutations(
   scopeKey: string
 ): Promise<OutboxMutationRecord[]> {
+  if (customStorageDriver) {
+    const rows = await customStorageDriver.listOutboxMutations(scopeKey);
+    return rows.sort((a, b) => a.createdAt - b.createdAt);
+  }
   const db = await getDb();
   const rows = db
     ? await db.getAllFromIndex("outbox_mutations", "by_scope", scopeKey)
@@ -180,6 +212,9 @@ export async function listOutboxMutations(
 export async function getOutboxMutation(
   clientMutationId: string
 ): Promise<OutboxMutationRecord | null> {
+  if (customStorageDriver) {
+    return customStorageDriver.getOutboxMutation(clientMutationId);
+  }
   const db = await getDb();
   if (!db) {
     return memoryFallback.outbox.get(clientMutationId) ?? null;
@@ -190,6 +225,10 @@ export async function getOutboxMutation(
 export async function updateOutboxMutation(
   record: OutboxMutationRecord
 ): Promise<void> {
+  if (customStorageDriver) {
+    await customStorageDriver.putOutboxMutation(record);
+    return;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.outbox.set(record.clientMutationId, record);
@@ -201,6 +240,10 @@ export async function updateOutboxMutation(
 export async function deleteOutboxMutation(
   clientMutationId: string
 ): Promise<void> {
+  if (customStorageDriver) {
+    await customStorageDriver.deleteOutboxMutation(clientMutationId);
+    return;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.outbox.delete(clientMutationId);
@@ -262,6 +305,10 @@ export async function clearSyncedOutboxMutations(scopeKey: string): Promise<numb
 export async function savePendingPhoto(
   record: PendingPhotoRecord
 ): Promise<PendingPhotoRecord> {
+  if (customStorageDriver) {
+    await customStorageDriver.savePendingPhoto(record);
+    return record;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.photos.set(record.photoId, record);
@@ -274,6 +321,9 @@ export async function savePendingPhoto(
 export async function getPendingPhoto(
   photoId: string
 ): Promise<PendingPhotoRecord | null> {
+  if (customStorageDriver) {
+    return customStorageDriver.getPendingPhoto(photoId);
+  }
   const db = await getDb();
   if (!db) {
     return memoryFallback.photos.get(photoId) ?? null;
@@ -284,6 +334,9 @@ export async function getPendingPhoto(
 export async function listPendingPhotos(
   scopeKey: string
 ): Promise<PendingPhotoRecord[]> {
+  if (customStorageDriver) {
+    return customStorageDriver.listPendingPhotos(scopeKey);
+  }
   const db = await getDb();
   if (!db) {
     return Array.from(memoryFallback.photos.values()).filter(
@@ -307,6 +360,10 @@ export async function markPendingPhotoUploaded(
 }
 
 export async function deletePendingPhoto(photoId: string): Promise<void> {
+  if (customStorageDriver) {
+    await customStorageDriver.deletePendingPhoto(photoId);
+    return;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.photos.delete(photoId);
@@ -326,6 +383,9 @@ export async function getSyncMeta(scopeKey: string): Promise<FieldSyncMetaRecord
     syncedCountTotal: 0,
     conflictCountTotal: 0,
   };
+  if (customStorageDriver) {
+    return (await customStorageDriver.getSyncMeta(scopeKey)) ?? fallback;
+  }
   const db = await getDb();
   if (!db) {
     return memoryFallback.syncMeta.get(scopeKey) ?? fallback;
@@ -343,6 +403,10 @@ export async function updateSyncMeta(
     ...patch,
     scopeKey,
   };
+  if (customStorageDriver) {
+    await customStorageDriver.saveSyncMeta(next);
+    return next;
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.syncMeta.set(scopeKey, next);
@@ -396,6 +460,9 @@ export async function estimateFieldStorageUsage(
 // ── Security Purge (Sign Out / Account Switch — ADR-0046) ────────────────────
 
 export async function purgeFieldOpsScope(scopeKey: string): Promise<void> {
+  if (customStorageDriver) {
+    await customStorageDriver.purgeScope(scopeKey);
+  }
   const db = await getDb();
   if (!db) {
     memoryFallback.offlinePacks.delete(scopeKey);
@@ -440,6 +507,13 @@ export async function purgeFieldOpsScope(scopeKey: string): Promise<void> {
  * to prevent cross-account data leaks on shared technician phones.
  */
 export async function clearAllFieldOpsStorage(): Promise<void> {
+  if (customStorageDriver) {
+    try {
+      await customStorageDriver.clearAll();
+    } catch {
+      // continue wiping fallback stores
+    }
+  }
   memoryFallback.offlinePacks.clear();
   memoryFallback.outbox.clear();
   memoryFallback.photos.clear();

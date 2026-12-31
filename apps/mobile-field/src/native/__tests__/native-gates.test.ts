@@ -1,0 +1,227 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  clearAllFieldOpsStorage,
+  enqueueOutboxMutation,
+  getActiveFieldStorageDriverName,
+  getOfflinePack,
+  registerFieldStorageDriver,
+  saveOfflinePack,
+  type FieldOfflinePackDto,
+  type FieldStorageDriver,
+  type OfflinePackRecord,
+  type OutboxMutationRecord,
+} from "@tenant-field/lib/field-ops";
+import {
+  getApiAuthToken,
+  getApiBaseOrigin,
+  setApiAuthToken,
+  setApiBaseOrigin,
+} from "@tenant-field/lib/api-client";
+import {
+  computePkceChallengeS256,
+  evaluateDevicePosture,
+  parseJwtClaims,
+  parseWorkspaceOnboardingInput,
+  performFullLocalSecurityWipe,
+  type DevicePostureTelemetry,
+} from "../index";
+
+function baseTelemetry(overrides: Partial<DevicePostureTelemetry> = {}): DevicePostureTelemetry {
+  return {
+    platform: "ANDROID",
+    deviceFingerprint: "k2m-test-fp-12345678",
+    deviceName: "Samsung Galaxy A55",
+    osVersion: "14",
+    osApiLevelOrMajor: 34,
+    appVersion: "1.0.0",
+    webgl2Supported: true,
+    cameraAvailable: true,
+    gpsAvailable: true,
+    freeStorageMb: 2048,
+    screenLockEnabled: true,
+    biometricAvailable: true,
+    rootedOrJailbroken: false,
+    emulatorDetected: false,
+    mockLocationAppDetected: false,
+    attestationProvider: "PLAY_INTEGRITY",
+    ...overrides,
+  };
+}
+
+describe("Native Mobile Field Ops — Zero-Trust Gates & Pluggable Storage (Fase 3)", () => {
+  afterEach(() => {
+    registerFieldStorageDriver(null);
+    setApiAuthToken(null);
+    setApiBaseOrigin(null);
+  });
+
+  it("parses valid QR deep-links, HTTPS URLs, and slugs while rejecting reserved/cleartext/foreign inputs", () => {
+    expect(
+      parseWorkspaceOnboardingInput("k2netfield://onboard?tenant=ops&host=ops.kdua.net")
+    ).toEqual({
+      slug: "ops",
+      host: "ops.kdua.net",
+      origin: "https://ops.kdua.net",
+    });
+
+    expect(parseWorkspaceOnboardingInput("https://mitra-bandung.kdua.net/field")).toEqual({
+      slug: "mitra-bandung",
+      host: "mitra-bandung.kdua.net",
+      origin: "https://mitra-bandung.kdua.net",
+    });
+
+    expect(parseWorkspaceOnboardingInput("isp-utara")).toEqual({
+      slug: "isp-utara",
+      host: "isp-utara.kdua.net",
+      origin: "https://isp-utara.kdua.net",
+    });
+
+    // Reject reserved platform subdomains, cleartext HTTP, and foreign domains
+    expect(parseWorkspaceOnboardingInput("system-gis")).toBeNull();
+    expect(parseWorkspaceOnboardingInput("auth-gis")).toBeNull();
+    expect(parseWorkspaceOnboardingInput("default")).toBeNull();
+    expect(parseWorkspaceOnboardingInput("http://ops.kdua.net")).toBeNull();
+    expect(parseWorkspaceOnboardingInput("https://ops.evil.example")).toBeNull();
+  });
+
+  it("evaluates Device Eligibility & Security Posture strictly against tenant policies", () => {
+    // Healthy Android 14 device passes cleanly
+    const clean = evaluateDevicePosture(baseTelemetry());
+    expect(clean.overall).toBe("PASS");
+    expect(clean.blockedReasons).toHaveLength(0);
+
+    // Android API 26 (< minSdk 28) is BLOCKED
+    const oldAndroid = evaluateDevicePosture(baseTelemetry({ osApiLevelOrMajor: 26, osVersion: "8.0" }));
+    expect(oldAndroid.overall).toBe("BLOCK");
+    expect(oldAndroid.blockedReasons.some((r) => r.includes("API 26"))).toBe(true);
+
+    // Disabled OS screen lock is BLOCKED
+    const noLock = evaluateDevicePosture(baseTelemetry({ screenLockEnabled: false }));
+    expect(noLock.overall).toBe("BLOCK");
+
+    // Mock GPS is strictly BLOCKED under default policy
+    const fakeGps = evaluateDevicePosture(baseTelemetry({ mockLocationAppDetected: true }));
+    expect(fakeGps.overall).toBe("BLOCK");
+    expect(fakeGps.checks.find((c) => c.id === "mock_gps")?.outcome).toBe("BLOCK");
+
+    // Rooted device is WARNED under default WARN_AND_AUDIT, BLOCKED when tenant policy switches to BLOCK
+    const rootedDefault = evaluateDevicePosture(baseTelemetry({ rootedOrJailbroken: true }));
+    expect(rootedDefault.overall).toBe("WARN");
+    const rootedStrict = evaluateDevicePosture(baseTelemetry({ rootedOrJailbroken: true }), {
+      rootJailbreakPolicy: "BLOCK",
+    });
+    expect(rootedStrict.overall).toBe("BLOCK");
+  });
+
+  it("computes RFC 7636 S256 PKCE challenge and parses JWT claims safely", async () => {
+    // RFC 7636 Appendix B test vector
+    const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    const challenge = await computePkceChallengeS256(verifier);
+    expect(challenge).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+
+    const samplePayload = btoa(JSON.stringify({ sub: "user-123", email: "tech@ops.kdua.net" }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const claims = parseJwtClaims(`eyJhbGciOiJSUzI1NiJ9.${samplePayload}.sig`);
+    expect(claims.sub).toBe("user-123");
+    expect(claims.email).toBe("tech@ops.kdua.net");
+  });
+
+  it("routes fieldDb operations transparently through an injected native storage driver", async () => {
+    const packs = new Map<string, OfflinePackRecord>();
+    const outbox = new Map<string, OutboxMutationRecord>();
+    const clearSpy = vi.fn(async () => {
+      packs.clear();
+      outbox.clear();
+    });
+
+    const mockSqliteDriver: FieldStorageDriver = {
+      driverName: "capacitor-sqlite",
+      saveOfflinePack: async (rec) => {
+        packs.set(rec.scopeKey, rec);
+      },
+      getOfflinePack: async (k) => packs.get(k) ?? null,
+      listAllOfflinePacks: async () => Array.from(packs.values()),
+      putOutboxMutation: async (rec) => {
+        outbox.set(rec.clientMutationId, rec);
+      },
+      listOutboxMutations: async (scope) =>
+        Array.from(outbox.values()).filter((r) => r.scopeKey === scope),
+      getOutboxMutation: async (id) => outbox.get(id) ?? null,
+      deleteOutboxMutation: async (id) => {
+        outbox.delete(id);
+      },
+      savePendingPhoto: async () => {},
+      getPendingPhoto: async () => null,
+      listPendingPhotos: async () => [],
+      deletePendingPhoto: async () => {},
+      getSyncMeta: async () => null,
+      saveSyncMeta: async () => {},
+      purgeScope: async (scope) => {
+        packs.delete(scope);
+      },
+      clearAll: clearSpy,
+    };
+
+    registerFieldStorageDriver(mockSqliteDriver);
+    expect(getActiveFieldStorageDriverName()).toBe("capacitor-sqlite");
+
+    const dummyPack = {
+      organizationName: "K2NET",
+      generatedAt: new Date().toISOString(),
+      selectedProjectId: null,
+      projects: [],
+      tasks: [],
+      odps: [],
+      onts: [],
+      warehouseItems: [],
+      recentWorkLogs: [],
+    } as unknown as FieldOfflinePackDto;
+
+    await saveOfflinePack("ops::user-1", dummyPack);
+    const loaded = await getOfflinePack("ops::user-1");
+    expect(loaded?.pack.organizationName).toBe("K2NET");
+
+    await enqueueOutboxMutation({
+      clientMutationId: "mut-1",
+      scopeKey: "ops::user-1",
+      syncState: "PENDING",
+      createdAt: Date.now(),
+      syncedAt: null,
+      attemptCount: 0,
+      nextRetryAt: null,
+      lastError: null,
+      serverMessage: null,
+      serverWorkLogId: null,
+      serverTargetResourceId: null,
+      geofenceWarning: false,
+      distanceToTargetMeters: null,
+      summaryLabel: "GPS Check-In",
+      pendingPhotoId: null,
+      payload: {
+        clientMutationId: "mut-1",
+        projectId: "proj-1",
+        taskId: "task-1",
+        actionType: "CHECK_IN",
+        deviceRecordedAt: new Date().toISOString(),
+      },
+    });
+    expect(outbox.size).toBe(1);
+
+    // Full local security wipe must clear API credentials AND invoke driver.clearAll()
+    setApiAuthToken("secret-jwt");
+    setApiBaseOrigin("https://ops.kdua.net");
+    await performFullLocalSecurityWipe({ preserveWorkspace: false });
+
+    expect(getApiAuthToken()).toBeNull();
+    expect(getApiBaseOrigin()).toBeNull();
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(await getOfflinePack("ops::user-1")).toBeNull();
+  });
+
+  it("clearAllFieldOpsStorage works cleanly even after driver reset", async () => {
+    registerFieldStorageDriver(null);
+    await expect(clearAllFieldOpsStorage()).resolves.toBeUndefined();
+  });
+});

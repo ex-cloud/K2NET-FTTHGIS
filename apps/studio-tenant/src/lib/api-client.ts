@@ -2,7 +2,31 @@ import { extractTenantSlug } from "./keycloak-config";
 import { isSudoRequiredPayload, requestSudoElevation } from "@k2net/auth/client";
 
 let activeToken: string | null = null;
+let activeBaseOrigin: string | null = null;
+let activeTenantSlugOverride: string | null = null;
+let activeFieldDeviceId: string | null = null;
+let onDeviceRevokedHandler: ((reason: string) => void) | null = null;
 let activeImpersonationToken: string | null = null;
+
+export function setApiBaseOrigin(origin: string | null) {
+  activeBaseOrigin = origin ? origin.replace(/\/+$/, "") : null;
+}
+
+export function getApiBaseOrigin(): string | null {
+  return activeBaseOrigin;
+}
+
+export function setApiTenantSlugOverride(slug: string | null) {
+  activeTenantSlugOverride = slug ? slug.trim().toLowerCase() : null;
+}
+
+export function setApiFieldDeviceId(deviceId: string | null) {
+  activeFieldDeviceId = deviceId ? deviceId.trim() : null;
+}
+
+export function setOnDeviceRevokedHandler(handler: ((reason: string) => void) | null) {
+  onDeviceRevokedHandler = handler;
+}
 let activeImpersonationSessionId: string | null = null;
 let activeImpersonationRelayToken: string | null = null;
 
@@ -141,16 +165,24 @@ function buildRequestUrl(
   endpoint: string,
   params?: Record<string, string | number | boolean | undefined>
 ): string {
-  if (!params) return endpoint;
+  const isAbsolute = /^https?:\/\//i.test(endpoint);
+  const resolvedEndpoint =
+    !isAbsolute && activeBaseOrigin
+      ? `${activeBaseOrigin}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`
+      : endpoint;
+  if (!params) return resolvedEndpoint;
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, val]) => {
     if (val !== undefined) query.append(key, String(val));
   });
   const queryString = query.toString();
-  return queryString ? `${endpoint}${endpoint.includes("?") ? "&" : "?"}${queryString}` : endpoint;
+  return queryString
+    ? `${resolvedEndpoint}${resolvedEndpoint.includes("?") ? "&" : "?"}${queryString}`
+    : resolvedEndpoint;
 }
 
 function resolveTenantSlug(): string | null {
+  if (activeTenantSlugOverride) return activeTenantSlugOverride;
   const slug = extractTenantSlug();
   return slug && slug !== "__invalid_reserved__" ? slug : null;
 }
@@ -213,6 +245,16 @@ async function parseApiErrorMessage(response: Response): Promise<string> {
   return trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed || `HTTP ${response.status}`;
 }
 
+function notifyIfDeviceRevoked(status: number, message: string): void {
+  if (status === 403 && /DEVICE_REVOKED/i.test(message) && onDeviceRevokedHandler) {
+    try {
+      onDeviceRevokedHandler(message);
+    } catch {
+      // never swallow primary API error
+    }
+  }
+}
+
 export async function apiClient<T = unknown>(endpoint: string, options: FetchOptions = {}): Promise<T> {
   const { params, headers = {}, _sudoRetried = false, ...customConfig } = options;
   const url = buildRequestUrl(endpoint, params);
@@ -236,6 +278,10 @@ export async function apiClient<T = unknown>(endpoint: string, options: FetchOpt
   const tenantSlug = resolveTenantSlug();
   if (tenantSlug) {
     reqHeaders["X-Tenant-Slug"] = tenantSlug;
+  }
+
+  if (activeFieldDeviceId) {
+    reqHeaders["X-Field-Device-Id"] = activeFieldDeviceId;
   }
 
   let response = await fetch(url, {
@@ -280,6 +326,7 @@ export async function apiClient<T = unknown>(endpoint: string, options: FetchOpt
       }
     }
     const extractedMessage = await parseApiErrorMessage(response);
+    notifyIfDeviceRevoked(response.status, extractedMessage);
     throw new Error(extractedMessage || `HTTP ${response.status} ${response.statusText}`);
   }
 

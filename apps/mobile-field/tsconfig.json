@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "noImplicitOverride": true,
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": ["@testing-library/jest-dom"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@tenant-field/*": ["../studio-tenant/src/*"],
+      "@k2net/map": ["../../packages/map/src/index.ts"],
+      "@k2net/auth": ["../../packages/auth/src/index.ts"],
+      "@k2net/auth/client": ["../../packages/auth/src/client/index.ts"],
+      "@k2net/ui": ["../../packages/ui/src/index.ts"],
+      "@k2net/design-system": ["../../packages/design-system/src/index.ts"],
+      "@k2net/i18n": ["../../packages/i18n/src/index.ts"],
+      "@k2net/types": ["../../packages/types/src/index.ts"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "capacitor.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "vitest.setup.ts"
+  ],
+  "exclude": ["node_modules", "dist", "android", "ios"]
+}
