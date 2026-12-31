@@ -13,10 +13,9 @@
  * ============================================================================ */
 
 const SHELL_CACHE_PREFIX = "k2net-field-shell-";
-const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v3`;
+const SHELL_CACHE_NAME = `${SHELL_CACHE_PREFIX}v4`;
 
 const PRECACHE_SHELL_URLS = [
-  "/index.html",
   "/manifest.webmanifest",
   "/icons/field-icon-192.png",
   "/icons/field-icon-512.png",
@@ -64,24 +63,81 @@ function isSafeHtmlShell(request, response) {
   return ct.includes("text/html");
 }
 
+function extractShellAssetUrls(htmlText) {
+  const urls = new Set();
+  const regex = /(?:src|href)=["'](\/assets\/[^"'?#]+)["']/g;
+  let match = regex.exec(htmlText);
+  while (match) {
+    if (match[1]) urls.add(match[1]);
+    match = regex.exec(htmlText);
+  }
+  return Array.from(urls);
+}
+
+async function cacheStaticUrl(cache, urlPath) {
+  try {
+    const existing = await cache.match(urlPath);
+    if (existing) return true;
+    const resp = await fetch(urlPath, { credentials: "same-origin" });
+    if (resp && resp.ok && resp.type === "basic") {
+      await cache.put(urlPath, resp);
+      return true;
+    }
+  } catch {
+    // non-fatal for secondary asset
+  }
+  return false;
+}
+
+async function precacheShell() {
+  const cache = await caches.open(SHELL_CACHE_NAME);
+  // /index.html MUST succeed so a broken/offline install never wipes a working previous cache
+  const indexResp = await fetch("/index.html", {
+    cache: "reload",
+    credentials: "same-origin",
+  });
+  if (!indexResp || !indexResp.ok || indexResp.type !== "basic") {
+    throw new Error("Failed to precache /index.html shell");
+  }
+  const indexHtml = await indexResp.clone().text();
+  await cache.put("/index.html", indexResp);
+
+  const assetUrls = extractShellAssetUrls(indexHtml);
+  await Promise.allSettled([
+    ...PRECACHE_SHELL_URLS.map((u) => cacheStaticUrl(cache, u)),
+    ...assetUrls.map((u) => cacheStaticUrl(cache, u)),
+  ]);
+}
+
+async function warmFieldShellUrls(rawUrls) {
+  const cache = await caches.open(SHELL_CACHE_NAME);
+  const existingIndex = await cache.match("/index.html");
+  if (!existingIndex) {
+    await precacheShell().catch(() => {});
+  }
+
+  const safePaths = [];
+  for (const raw of Array.isArray(rawUrls) ? rawUrls : []) {
+    try {
+      const parsed = new URL(raw, self.location.origin);
+      if (
+        parsed.origin === self.location.origin &&
+        !isExcludedPath(parsed.pathname) &&
+        (parsed.pathname === "/index.html" || isStaticAssetPath(parsed.pathname))
+      ) {
+        safePaths.push(parsed.pathname);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  const uniquePaths = Array.from(new Set([...PRECACHE_SHELL_URLS, ...safePaths]));
+  await Promise.allSettled(uniquePaths.map((p) => cacheStaticUrl(cache, p)));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE_NAME)
-      .then((cache) =>
-        Promise.allSettled(
-          PRECACHE_SHELL_URLS.map((url) =>
-            fetch(url, { cache: "reload", credentials: "same-origin" }).then((resp) => {
-              if (resp && resp.ok && resp.type === "basic") {
-                return cache.put(url, resp);
-              }
-              return undefined;
-            })
-          )
-        )
-      )
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil(precacheShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -101,8 +157,13 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   const data = event && event.data;
-  if (data && data.type === "SKIP_WAITING") {
+  if (!data) return;
+  if (data.type === "SKIP_WAITING") {
     self.skipWaiting();
+    return;
+  }
+  if (data.type === "WARM_FIELD_SHELL") {
+    event.waitUntil(warmFieldShellUrls(data.urls));
   }
 });
 
@@ -127,7 +188,7 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(async () => {
           const cache = await caches.open(SHELL_CACHE_NAME);
-          const fallback = await cache.match("/index.html");
+          const fallback = await cache.match("/index.html", { ignoreSearch: true });
           if (fallback) return fallback;
           return new Response("Offline — please reconnect to load Field Operations.", {
             status: 503,

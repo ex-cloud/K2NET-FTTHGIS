@@ -433,6 +433,11 @@ export function startFieldAutoSyncLoop(
   };
 
   window.addEventListener("online", handleOnline);
+  const initialTimer = window.setTimeout(() => {
+    if (navigator.onLine !== false) {
+      void trigger(false);
+    }
+  }, 1500);
   const timer = window.setInterval(() => {
     if (navigator.onLine !== false) {
       void trigger(false);
@@ -441,6 +446,7 @@ export function startFieldAutoSyncLoop(
 
   return () => {
     window.removeEventListener("online", handleOnline);
+    window.clearTimeout(initialTimer);
     window.clearInterval(timer);
   };
 }

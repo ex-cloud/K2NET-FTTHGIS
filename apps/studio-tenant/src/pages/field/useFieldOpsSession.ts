@@ -20,6 +20,7 @@ import {
   subscribeInstallPrompt,
   triggerPwaInstallPrompt,
   updateOutboxMutation,
+  warmFieldOfflineShell,
   type BeforeInstallPromptEvent,
   type FieldOfflinePackDto,
   type FieldStorageEstimate,
@@ -194,6 +195,7 @@ export function useFieldOpsSession(): FieldOpsSessionState {
         setOfflinePack(rec.pack);
         setPackDownloadedAt(rec.downloadedAt);
         if (rec.selectedProjectId) setSelectedProjectId(rec.selectedProjectId);
+        void warmFieldOfflineShell();
         toast.success(
           t("fieldOps.toast_pack_downloaded", {
             tasks: pack.tasks.length,
@@ -219,6 +221,7 @@ export function useFieldOpsSession(): FieldOpsSessionState {
   React.useEffect(() => {
     if (!scopeKey || !isOnline || initialFetchDone.current) return;
     initialFetchDone.current = true;
+    void warmFieldOfflineShell();
     void getOfflinePack(scopeKey).then((cached) => {
       if (!cached) void downloadOfflinePack();
     });
