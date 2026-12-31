@@ -151,4 +151,16 @@ public final class FieldNativeDtos {
             String deepLinkOnboardingUri,
             OffsetDateTime issuedAt
     ) {}
+
+    public record FieldPushTestResultDto(
+            UUID deviceId,
+            String platform,
+            String mode,
+            String status,
+            String provider,
+            int deliveredCount,
+            int failedCount,
+            int invalidTokensCleaned,
+            String message
+    ) {}
 }

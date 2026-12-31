@@ -14,6 +14,16 @@ services:
       - PORT=5001
       - REDIS_ADDR=redis:6379
       - ENV_FILE_PATH=/opt/project5/services/.env
+      - PUSH_PROVIDER_MODE=${PUSH_PROVIDER_MODE:-dry-run}
+      - FCM_PROJECT_ID=${FCM_PROJECT_ID:-}
+      - FCM_CLIENT_EMAIL=${FCM_CLIENT_EMAIL:-}
+      - FCM_PRIVATE_KEY=${FCM_PRIVATE_KEY:-}
+      - FCM_SERVICE_ACCOUNT_JSON=${FCM_SERVICE_ACCOUNT_JSON:-}
+      - APNS_KEY_ID=${APNS_KEY_ID:-}
+      - APNS_TEAM_ID=${APNS_TEAM_ID:-}
+      - APNS_BUNDLE_ID=${APNS_BUNDLE_ID:-net.kdua.field}
+      - APNS_PRIVATE_KEY_P8=${APNS_PRIVATE_KEY_P8:-}
+      - APNS_USE_SANDBOX=${APNS_USE_SANDBOX:-false}
     volumes:
       - /etc/ftth/gateways.env:/opt/project5/services/.env
     expose:

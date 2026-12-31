@@ -66,6 +66,12 @@ public class FieldNativeController {
         return ResponseEntity.ok(fieldNativeService.revokeDevice(deviceId, resolveActorLabel(jwt), reason));
     }
 
+    @PostMapping("/devices/{deviceId}/test-push")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('security.policy.manage') or @tenantSecurity.hasEffectivePermission('team.manage')")
+    public ResponseEntity<FieldPushTestResultDto> testPushDevice(@PathVariable UUID deviceId) {
+        return ResponseEntity.ok(fieldNativeService.testPushDevice(deviceId));
+    }
+
     @PostMapping("/locations/ping")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('field.ops.use')")
     public ResponseEntity<FieldLiveLocationDto> pingLiveLocation(

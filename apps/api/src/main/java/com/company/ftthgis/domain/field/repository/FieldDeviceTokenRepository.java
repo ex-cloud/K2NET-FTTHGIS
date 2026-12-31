@@ -4,6 +4,7 @@ import com.company.ftthgis.domain.field.entity.FieldDeviceToken;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,4 +24,9 @@ public interface FieldDeviceTokenRepository extends JpaRepository<FieldDeviceTok
 
     List<FieldDeviceToken> findByOrganizationIdAndUserIdAndRevokedAtIsNullOrderByLastSeenAtDesc(
             UUID organizationId, UUID userId);
+
+    List<FieldDeviceToken> findByOrganizationIdAndUserIdInAndRevokedAtIsNullAndPushTokenIsNotNull(
+            UUID organizationId, Collection<UUID> userIds);
+
+    List<FieldDeviceToken> findByOrganizationIdAndRevokedAtIsNullAndPushTokenIsNotNull(UUID organizationId);
 }

@@ -57,6 +57,19 @@ func main() {
 	router.Use(telemetry.TelemetryMiddleware())
 
 	handler := delivery.NewHTTPHandler(worker, rdb)
+	pushDispatcher := provider.NewPushDispatcher(provider.PushConfig{
+		Mode:                  cfg.PushProviderMode,
+		FCMProjectID:          cfg.FCMProjectID,
+		FCMClientEmail:        cfg.FCMClientEmail,
+		FCMPrivateKey:         cfg.FCMPrivateKey,
+		FCMServiceAccountJSON: cfg.FCMServiceAccountJSON,
+		APNSKeyID:             cfg.APNSKeyID,
+		APNSTeamID:            cfg.APNSTeamID,
+		APNSBundleID:          cfg.APNSBundleID,
+		APNSPrivateKeyP8:      cfg.APNSPrivateKeyP8,
+		APNSUseSandbox:        cfg.APNSUseSandbox,
+	})
+	handler.SetPushDispatcher(pushDispatcher)
 
 	router.GET("/metrics", telemetry.GetMetricsHandler())
 	router.GET("/health", func(c *gin.Context) {
@@ -77,6 +90,7 @@ func main() {
 		api.GET("/config", cfgHandler.GetConfig)
 		api.POST("/config", cfgHandler.UpdateConfig)
 		api.GET("/gateway-status", cfgHandler.GetGatewayStatus)
+		api.GET("/push/status", handler.GetPushStatus)
 	}
 
 	notifyGroup := api.Group("")
@@ -84,6 +98,7 @@ func main() {
 	{
 		notifyGroup.POST("/notify", handler.SendNotification)
 		notifyGroup.POST("/notification/send", handler.SendNotificationCompat)
+		notifyGroup.POST("/push/send", handler.SendMobilePush)
 		notifyGroup.GET("/notification/logs", handler.GetNotificationLogs)
 		notifyGroup.POST("/notification/email/test", handler.SendTestEmail)
 		notifyGroup.POST("/notifications/email/test", handler.SendTestEmail)

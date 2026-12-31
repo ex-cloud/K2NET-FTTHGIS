@@ -76,6 +76,9 @@ public class FieldNativeService {
     @Autowired(required = false)
     private TenantFileManagerService fileManagerService;
 
+    @Autowired(required = false)
+    private FieldPushNotificationService fieldPushNotificationService;
+
     @Value("${app.mobile.app-id:net.kdua.field}")
     private String mobileAppId;
 
@@ -274,11 +277,29 @@ public class FieldNativeService {
         UUID orgId = requireOrgId();
         FieldDeviceToken device = deviceRepository.findByIdAndOrganizationId(deviceId, orgId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Registered field device not found."));
+        String effectiveReason = StringUtils.hasText(reason) ? reason.trim() : "Revoked by tenant administrator";
+        if (fieldPushNotificationService != null && StringUtils.hasText(device.getPushToken())) {
+            fieldPushNotificationService.sendSilentRemoteWipePush(device.getOrganization(), device, effectiveReason);
+        }
         device.setRevokedAt(OffsetDateTime.now(ZoneOffset.UTC));
         device.setRevokedBy(StringUtils.hasText(actorLabel) ? actorLabel : "admin");
-        device.setRevokeReason(StringUtils.hasText(reason) ? reason.trim() : "Revoked by tenant administrator");
+        device.setRevokeReason(effectiveReason);
         device.setPushToken(null);
         return toDeviceDto(deviceRepository.save(device));
+    }
+
+    @AuditRequired(action = "FIELD_DEVICE_TEST_PUSH", resourceType = "FIELD_DEVICE", logGroup = "OPERATIONS", scope = "ORGANIZATION", category = "FIELD_OPS")
+    public FieldPushTestResultDto testPushDevice(UUID deviceId) {
+        UUID orgId = requireOrgId();
+        assertFieldOpsEntitlement(orgId);
+        FieldDeviceToken device = deviceRepository.findByIdAndOrganizationId(deviceId, orgId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Registered field device not found."));
+        if (fieldPushNotificationService == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Push notification service unavailable.");
+        }
+        Organization org = organizationRepository.findById(orgId)
+                .orElseThrow(() -> new EntityNotFoundException("Organization not found."));
+        return fieldPushNotificationService.sendTestPushToDevice(org, device);
     }
 
     @Transactional(readOnly = true)

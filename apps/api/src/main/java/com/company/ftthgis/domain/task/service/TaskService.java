@@ -446,6 +446,11 @@ public class TaskService {
         // Publish event for SSE notification pipeline
         eventPublisher.publishEvent(new TaskCreatedEvent(this, saved));
 
+        // Dispatch Zero-PII native mobile push if task is assigned to a field technician
+        if (fieldPushNotificationService != null && saved.getAssigneeId() != null && !saved.getAssigneeId().isBlank()) {
+            fieldPushNotificationService.triggerTaskAssigned(saved);
+        }
+
         return saved;
     }
 
@@ -459,6 +464,7 @@ public class TaskService {
     )
     public Task update(UUID id, UpdateTaskRequest request) {
         Task task = findById(id);
+        String previousAssigneeId = task.getAssigneeId();
 
         if (request.title() != null) task.setTitle(request.title());
         if (request.description() != null) task.setDescription(request.description());
@@ -479,6 +485,12 @@ public class TaskService {
 
         Task saved = taskRepository.save(task);
         publishSyncEvent(saved);
+        if (fieldPushNotificationService != null
+                && saved.getAssigneeId() != null
+                && !saved.getAssigneeId().isBlank()
+                && !saved.getAssigneeId().equals(previousAssigneeId)) {
+            fieldPushNotificationService.triggerTaskAssigned(saved);
+        }
         if (aiKnowledgeEventPublisher != null
                 && saved.getScope() == TaskScope.TENANT_INTERNAL
                 && saved.getOrganization() != null
@@ -505,11 +517,17 @@ public class TaskService {
         task.setAssigneeId(assigneeId);
         Task saved = taskRepository.save(task);
         publishSyncEvent(saved);
+        if (fieldPushNotificationService != null && saved.getAssigneeId() != null && !saved.getAssigneeId().isBlank()) {
+            fieldPushNotificationService.triggerTaskAssigned(saved);
+        }
         return saved;
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.field.service.FieldPushNotificationService fieldPushNotificationService;
 
     @Transactional
     @AuditRequired(

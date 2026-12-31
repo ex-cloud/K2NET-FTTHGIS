@@ -21,10 +21,11 @@ import (
 )
 
 type HTTPHandler struct {
-	worker      *service.Worker
-	rdb         *redis.Client
-	audit       *auditclient.Client
-	emailSender EmailSender
+	worker         *service.Worker
+	rdb            *redis.Client
+	audit          *auditclient.Client
+	emailSender    EmailSender
+	pushDispatcher *provider.PushDispatcher
 }
 
 func NewHTTPHandler(worker *service.Worker, rdb *redis.Client) *HTTPHandler {

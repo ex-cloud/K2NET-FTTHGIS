@@ -207,11 +207,17 @@ public class OutageSlaService {
             saved.setLinkedTaskId(savedTask.getId());
             saved = outageRepository.save(saved);
         }
+        if (fieldPushNotificationService != null) {
+            fieldPushNotificationService.triggerCriticalOutage(saved);
+        }
         return toOutageDto(saved);
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.company.ftthgis.domain.ai.service.AiKnowledgeEventPublisher aiKnowledgeEventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.company.ftthgis.domain.field.service.FieldPushNotificationService fieldPushNotificationService;
 
     @AuditRequired(action = "NETWORK_OUTAGE_UPDATED", resourceType = "NETWORK_OUTAGE", logGroup = "NETWORK", scope = "PROJECT", category = "INFRASTRUCTURE")
     public NetworkOutageDto updateOutageStatus(UUID outageId, String status, String rootCauseSummary) {
