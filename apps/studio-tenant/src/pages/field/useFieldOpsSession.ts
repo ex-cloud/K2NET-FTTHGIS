@@ -79,6 +79,27 @@ function isEntitlementLockedError(err: unknown): boolean {
   return /\b402\b|PKG_MOBILE_TECH|feature\.mobility\.field_technician|payment required/i.test(msg);
 }
 
+const GPS_SESSION_KEY = "k2net_field_last_gps";
+
+function readCachedSessionGps(): GpsPosition | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(GPS_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GpsPosition>;
+    if (typeof parsed.latitude === "number" && typeof parsed.longitude === "number") {
+      return {
+        latitude: parsed.latitude,
+        longitude: parsed.longitude,
+        accuracyMeters: typeof parsed.accuracyMeters === "number" ? parsed.accuracyMeters : null,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 function requestBrowserGeolocation(): Promise<GpsPosition> {
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
@@ -89,7 +110,7 @@ function requestBrowserGeolocation(): Promise<GpsPosition> {
           accuracyMeters: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
         }),
       reject,
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000 }
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }
     );
   });
 }
@@ -171,7 +192,7 @@ function refreshPackSilently(
 }
 
 function useFieldGpsCapture(t: ReturnType<typeof useTranslation>["t"]) {
-  const [currentGps, setCurrentGps] = React.useState<GpsPosition | null>(null);
+  const [currentGps, setCurrentGps] = React.useState<GpsPosition | null>(readCachedSessionGps);
   const [isCapturingGps, setIsCapturingGps] = React.useState(false);
 
   const captureCurrentGps = React.useCallback(async (): Promise<GpsPosition | null> => {
@@ -183,6 +204,11 @@ function useFieldGpsCapture(t: ReturnType<typeof useTranslation>["t"]) {
     try {
       const result = await requestBrowserGeolocation();
       setCurrentGps(result);
+      try {
+        window.sessionStorage.setItem(GPS_SESSION_KEY, JSON.stringify(result));
+      } catch {
+        // ignore storage errors
+      }
       return result;
     } catch {
       toast.error(t("fieldOps.wo_gps_unavailable"));

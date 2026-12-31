@@ -444,6 +444,13 @@ export async function clearAllFieldOpsStorage(): Promise<void> {
   memoryFallback.outbox.clear();
   memoryFallback.photos.clear();
   memoryFallback.syncMeta.clear();
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.removeItem("k2net_field_last_gps");
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   if (!hasIndexedDb()) return;
 

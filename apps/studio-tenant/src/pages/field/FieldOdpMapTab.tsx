@@ -12,7 +12,15 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Badge, Button, Card, CardContent, Input, useTheme } from "@k2net/ui";
-import { Map, Marker, NavigationControl, getBasemapStyle, type BasemapMode } from "@k2net/map";
+import {
+  Map,
+  Marker,
+  NavigationControl,
+  getBasemapStyle,
+  type BasemapMode,
+  type MapRef,
+  type StyleSpecification,
+} from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
 import {
   computeHaversineMeters,
@@ -54,10 +62,31 @@ function readInitialBasemap(resolvedTheme: string | undefined): FieldBasemapPres
   return resolvedTheme === "light" ? "light" : "satellite-hybrid";
 }
 
+function buildOfflineEmptyStyle(resolvedTheme: string | undefined): StyleSpecification {
+  return {
+    version: 8,
+    name: "K2NET Offline Grid",
+    sources: {},
+    layers: [
+      {
+        id: "offline-bg",
+        type: "background",
+        paint: {
+          "background-color": resolvedTheme === "light" ? "#f4f4f5" : "#18181b",
+        },
+      },
+    ],
+  };
+}
+
 function buildFieldBasemapStyle(
   preset: FieldBasemapPreset,
-  resolvedTheme: string | undefined
-) {
+  resolvedTheme: string | undefined,
+  isOnline: boolean
+): StyleSpecification {
+  if (!isOnline) {
+    return buildOfflineEmptyStyle(resolvedTheme);
+  }
   const theme: "dark" | "light" = resolvedTheme === "light" ? "light" : "dark";
   return getBasemapStyle({ mode: preset as BasemapMode, theme });
 }
@@ -102,6 +131,7 @@ function BasemapModeSwitcher({
 export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
+  const mapRef = React.useRef<MapRef | null>(null);
   const [viewMode, setViewMode] = React.useState<"map" | "list">(() =>
     session.isOnline ? "map" : "list"
   );
@@ -111,6 +141,23 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   const [search, setSearch] = React.useState("");
   const [selectedOdp, setSelectedOdp] = React.useState<FieldOfflineOdpItem | null>(null);
   const [selectedTask, setSelectedTask] = React.useState<FieldOfflineTaskItem | null>(null);
+
+  React.useEffect(() => {
+    if (!session.isOnline) {
+      setViewMode("list");
+    }
+  }, [session.isOnline]);
+
+  const handleLocateMe = React.useCallback(async () => {
+    const acquired = await session.captureCurrentGps();
+    if (acquired && mapRef.current) {
+      mapRef.current.flyTo({
+        center: [acquired.longitude, acquired.latitude],
+        zoom: 17,
+        duration: 700,
+      });
+    }
+  }, [session]);
 
   const handleBasemapChange = React.useCallback((next: FieldBasemapPreset) => {
     setBasemapPreset(next);
@@ -122,8 +169,8 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   }, []);
 
   const mapStyle = React.useMemo(
-    () => buildFieldBasemapStyle(basemapPreset, resolvedTheme),
-    [basemapPreset, resolvedTheme]
+    () => buildFieldBasemapStyle(basemapPreset, resolvedTheme, session.isOnline),
+    [basemapPreset, resolvedTheme, session.isOnline]
   );
 
   const filteredOdps = React.useMemo(() => {
@@ -210,7 +257,7 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => void session.captureCurrentGps()}
+            onClick={() => void handleLocateMe()}
             disabled={session.isCapturingGps}
           >
             {session.isCapturingGps ? (
@@ -258,10 +305,22 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
             <Badge variant="destructive" className="text-[10px] font-mono">
               {t("fieldOps.map_legend_wo", { count: filteredTasksWithCoords.length })}
             </Badge>
+            {session.currentGps && (
+              <Badge variant="secondary" className="text-[10px] font-mono">
+                {t("fieldOps.wo_gps_acquired", {
+                  lat: session.currentGps.latitude.toFixed(5),
+                  lng: session.currentGps.longitude.toFixed(5),
+                  acc: Math.round(session.currentGps.accuracyMeters ?? 0),
+                })}
+              </Badge>
+            )}
           </div>
           <div className="h-[360px] sm:h-[440px] w-full rounded-lg overflow-hidden border border-border bg-card relative">
-            <BasemapModeSwitcher value={basemapPreset} onChange={handleBasemapChange} />
+            {session.isOnline && (
+              <BasemapModeSwitcher value={basemapPreset} onChange={handleBasemapChange} />
+            )}
             <Map
+              ref={mapRef}
               initialViewState={initialCenter}
               mapStyle={mapStyle}
               style={{ width: "100%", height: "100%" }}
