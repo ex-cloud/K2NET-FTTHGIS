@@ -296,7 +296,14 @@ public class FieldOpsService {
         int rejected = 0;
         List<FieldSyncMutationResult> results = new ArrayList<>();
 
-        for (FieldSyncMutationRequest m : request.mutations()) {
+        // Process non-signoff mutations (MATERIAL_USAGE, OPTICAL_MEASUREMENT, ONT_SCAN_INSTALL, etc.)
+        // BEFORE CUSTOMER_SIGNOFF within the same batch so the auto-generated BAA PDF always includes
+        // every material line, optical reading, and ONT serial captured in that offline session.
+        List<FieldSyncMutationRequest> orderedMutations = new ArrayList<>(request.mutations());
+        orderedMutations.sort(Comparator.comparingInt(m ->
+                "CUSTOMER_SIGNOFF".equalsIgnoreCase(String.valueOf(m.actionType()).trim()) ? 1 : 0));
+
+        for (FieldSyncMutationRequest m : orderedMutations) {
             FieldSyncMutationResult res = processSingleMutationIsolated(orgId, org.getSlug(), actorUserId, actorLabel, m);
             results.add(res);
             if (res.duplicate()) {
@@ -626,6 +633,13 @@ public class FieldOpsService {
                 if (!TERMINAL_TASK_STATUSES.contains(task.getStatus())) {
                     appendFieldNoteToTask(task, "[Field BoM] " + String.join(", ", summaryParts));
                 }
+                // If a Customer Sign-Off already exists for this task, refresh its BAA PDF so BoM & COGS stay 100% synced
+                if (signoffRepository != null) {
+                    List<FieldCustomerSignoff> priorSignoffs = signoffRepository.findByOrganizationIdAndTaskIdOrderBySignedAtDesc(orgId, task.getId());
+                    if (!priorSignoffs.isEmpty()) {
+                        refreshSignoffBaaPdfQuietly(project.getOrganization(), project, task, priorSignoffs.get(0), actorLabel);
+                    }
+                }
                 targetResourceId = task.getId();
                 message = "Deducted " + summaryParts.size() + " material item(s) from warehouse: " + String.join(", ", summaryParts) + ".";
             }
@@ -920,6 +934,35 @@ public class FieldOpsService {
         }
         signoff.setBaaPdfObjectKey(pdfKey);
         return toSignoffDto(signoffRepository.save(signoff));
+    }
+
+    private void refreshSignoffBaaPdfQuietly(
+            Organization org,
+            Project project,
+            Task task,
+            FieldCustomerSignoff signoff,
+            String actorLabel) {
+        try {
+            SubscriberSubscription sub = (signoff.getSubscriptionId() != null && subscriberSubscriptionRepository != null)
+                    ? subscriberSubscriptionRepository.findByIdAndOrganizationId(signoff.getSubscriptionId(), org.getId()).orElse(null)
+                    : null;
+            byte[] sigBytes = null;
+            if (fileManagerService != null && StringUtils.hasText(signoff.getSignatureObjectKey())) {
+                FileBinaryPayload sigPayload = fileManagerService.fetchObjectBinaryForOrganization(org, signoff.getSignatureObjectKey());
+                sigBytes = sigPayload != null ? sigPayload.bytes() : null;
+            }
+            String oldPdfKey = signoff.getBaaPdfObjectKey();
+            String newPdfKey = tryRenderAndArchiveBaaPdf(org, project, task, sub, signoff, sigBytes, actorLabel);
+            if (StringUtils.hasText(newPdfKey)) {
+                signoff.setBaaPdfObjectKey(newPdfKey);
+                signoffRepository.save(signoff);
+                if (StringUtils.hasText(oldPdfKey) && !oldPdfKey.equals(newPdfKey) && fileManagerService != null) {
+                    fileManagerService.deleteObjectQuietlyForOrganization(org, oldPdfKey);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Non-fatal: failed auto-refreshing BAA PDF for signoff {} after MATERIAL_USAGE: {}", signoff.getId(), ex.getMessage());
+        }
     }
 
     private String tryRenderAndArchiveBaaPdf(

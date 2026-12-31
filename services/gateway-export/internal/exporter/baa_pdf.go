@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	"image/png"
 	"strings"
 	"time"
 
 	"github.com/go-pdf/fpdf"
+	"golang.org/x/image/webp"
 )
 
-const maxBaaSignatureBytes = 256 * 1024
+const maxBaaSignatureBytes = 512 * 1024
 
 type FieldBaaMaterialItem struct {
 	Sku          string  `json:"sku"`
@@ -95,7 +99,7 @@ func opticalQualityLabel(dbm float64) string {
 	return "OPTIMAL (-15 to -22 dBm)"
 }
 
-func decodeValidPngBase64(b64 string) []byte {
+func decodeSignatureToPng(b64 string) []byte {
 	clean := strings.TrimSpace(b64)
 	if clean == "" {
 		return nil
@@ -104,15 +108,36 @@ func decodeValidPngBase64(b64 string) []byte {
 		clean = clean[idx+1:]
 	}
 	raw, err := base64.StdEncoding.DecodeString(clean)
-	if err != nil || len(raw) < 8 || len(raw) > maxBaaSignatureBytes {
+	if err != nil || len(raw) < 12 || len(raw) > maxBaaSignatureBytes {
 		return nil
 	}
-	// Verify PNG magic signature
+
+	// 1. Native PNG magic bytes -> return directly
 	pngMagic := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
-	if !bytes.Equal(raw[:8], pngMagic) {
+	if bytes.Equal(raw[:8], pngMagic) {
+		return raw
+	}
+
+	// 2. WebP (storage-gateway converts uploaded images to .webp) -> decode & re-encode to PNG for fpdf
+	var img image.Image
+	if bytes.Equal(raw[:4], []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP")) {
+		img, err = webp.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return nil
+		}
+	} else {
+		// 3. Fallback JPEG or standard Go image formats
+		img, _, err = image.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return nil
+		}
+	}
+
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
 		return nil
 	}
-	return raw
+	return out.Bytes()
 }
 
 // GenerateFieldBaaPDF renders a formal white-label Berita Acara Aktivasi / Field Completion PDF.
@@ -121,14 +146,21 @@ func GenerateFieldBaaPDF(req *FieldBaaPdfRequest) ([]byte, error) {
 		return nil, fmt.Errorf("field BAA request payload is required")
 	}
 
-	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(15, 16, 15)
-	pdf.SetAutoPageBreak(true, 18)
-	pdf.AddPage()
-
 	tenantName := sanitizePdfText(req.TenantName, "ISP FIELD OPERATIONS")
 	woRef := sanitizePdfText(req.WorkOrderRef, "-")
 	signedAt := sanitizePdfText(req.SignedAt, time.Now().UTC().Format(time.RFC3339))
+	generatedAt := time.Now().UTC().Format("02 Jan 2006 15:04")
+
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.SetMargins(15, 16, 15)
+	pdf.SetAutoPageBreak(true, 18)
+	pdf.SetFooterFunc(func() {
+		pdf.SetY(-14)
+		pdf.SetFont("Arial", "I", 7.5)
+		pdf.SetTextColor(113, 113, 122)
+		pdf.CellFormat(0, 5, fmt.Sprintf("Dokumen BAA resmi digenerate otomatis oleh %s pada %s UTC", tenantName, generatedAt), "", 0, "C", false, 0, "")
+	})
+	pdf.AddPage()
 
 	// ── Monochrome Enterprise Header Banner ───────────────────────────────
 	pdf.SetFillColor(24, 24, 27)
@@ -240,10 +272,10 @@ func GenerateFieldBaaPDF(req *FieldBaaPdfRequest) ([]byte, error) {
 	pdf.Rect(boxX, boxY, 86, 38, "D")
 	pdf.Rect(boxX+92, boxY, 88, 38, "D")
 
-	pngBytes := decodeValidPngBase64(req.SignaturePngBase64)
+	pngBytes := decodeSignatureToPng(req.SignaturePngBase64)
 	if len(pngBytes) > 0 {
 		imgName := fmt.Sprintf("sig-%d.png", time.Now().UnixNano())
-		opts := fpdf.ImageOptions{ImageType: "PNG", ReadDpi: true}
+		opts := fpdf.ImageOptions{ImageType: "PNG", ReadDpi: false}
 		pdf.RegisterImageOptionsReader(imgName, opts, bytes.NewReader(pngBytes))
 		pdf.ImageOptions(imgName, boxX+6, boxY+3, 74, 24, false, opts, 0, "")
 	} else {
@@ -283,12 +315,6 @@ func GenerateFieldBaaPDF(req *FieldBaaPdfRequest) ([]byte, error) {
 	pdf.CellFormat(82, 4, "Waktu Tanda Tangan: "+signedAt, "", 1, "L", false, 0, "")
 	pdf.SetX(boxX + 95)
 	pdf.CellFormat(82, 4, "GPS: "+sanitizePdfText(req.GpsCoords, "-"), "", 1, "L", false, 0, "")
-
-	// ── Footer ────────────────────────────────────────────────────────────
-	pdf.SetY(-15)
-	pdf.SetFont("Arial", "I", 7.5)
-	pdf.SetTextColor(113, 113, 122)
-	pdf.CellFormat(0, 5, fmt.Sprintf("Dokumen BAA resmi digenerate otomatis oleh %s pada %s UTC", tenantName, time.Now().UTC().Format("02 Jan 2006 15:04")), "", 0, "C", false, 0, "")
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {

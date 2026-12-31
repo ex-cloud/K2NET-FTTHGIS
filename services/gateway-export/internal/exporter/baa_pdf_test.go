@@ -60,6 +60,46 @@ func TestGenerateFieldBaaPDF_WithSignatureAndMaterials(t *testing.T) {
 	if len(pdfBytes) < 1500 {
 		t.Fatalf("expected non-trivial PDF payload, got %d bytes", len(pdfBytes))
 	}
+	if !bytes.Contains(pdfBytes, []byte("/Count 1")) {
+		t.Fatalf("expected single-page BAA PDF (/Count 1), but got multi-page PDF")
+	}
+	if bytes.Contains(pdfBytes, []byte("[Digital Signature Verified]")) {
+		t.Fatalf("expected embedded PNG signature image, not fallback placeholder text")
+	}
+}
+
+func TestGenerateFieldBaaPDF_DecodesWebpSignatureToPng(t *testing.T) {
+	// Minimal valid 1x1 VP8L lossless WebP image (26 bytes)
+	tinyWebp := []byte{
+		0x52, 0x49, 0x46, 0x46, 0x1A, 0x00, 0x00, 0x00,
+		0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C,
+		0x0D, 0x00, 0x00, 0x00, 0x2F, 0x00, 0x00, 0x00,
+		0x10, 0x07, 0x10, 0x11, 0x11, 0x88, 0x88, 0xFE,
+		0x07, 0x00,
+	}
+	decoded := decodeSignatureToPng(base64.StdEncoding.EncodeToString(tinyWebp))
+	if len(decoded) < 8 || !bytes.Equal(decoded[:8], []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}) {
+		t.Fatalf("expected WebP signature to decode into valid PNG bytes, got %d bytes", len(decoded))
+	}
+
+	req := &FieldBaaPdfRequest{
+		TenantName:         "K2NET FTTH GIS",
+		WorkOrderRef:       "D539DD0A",
+		TaskTitle:          "Aktivasi WebP Signature",
+		SignerName:         "ASEP",
+		SignerRelation:     "BUILDING_PIC",
+		SignaturePngBase64: base64.StdEncoding.EncodeToString(tinyWebp),
+	}
+	pdfBytes, err := GenerateFieldBaaPDF(req)
+	if err != nil {
+		t.Fatalf("GenerateFieldBaaPDF returned error for WebP signature: %v", err)
+	}
+	if !bytes.Contains(pdfBytes, []byte("/Count 1")) {
+		t.Fatalf("expected single-page PDF for WebP signoff")
+	}
+	if bytes.Contains(pdfBytes, []byte("[Digital Signature Verified]")) {
+		t.Fatalf("expected WebP signature to be embedded as PNG image inside PDF")
+	}
 }
 
 func TestGenerateFieldBaaPDF_IgnoresInvalidSignatureGracefully(t *testing.T) {
