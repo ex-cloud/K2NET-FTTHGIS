@@ -116,7 +116,7 @@ export function FieldOpsPageWrapper({ children }: { children: React.ReactNode })
         fallback={
           <TenantAccessDenied
             title={t("security.access_denied")}
-            description={t("fieldOps.entitlement_locked_desc")}
+            description={t("fieldOps.permission_denied_desc")}
             requiredPermission="field.ops.use"
           />
         }

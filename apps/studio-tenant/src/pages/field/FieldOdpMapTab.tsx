@@ -59,9 +59,6 @@ function buildFieldBasemapStyle(
   resolvedTheme: string | undefined
 ) {
   const theme: "dark" | "light" = resolvedTheme === "light" ? "light" : "dark";
-  if (preset === "streets") {
-    return getBasemapStyle({ provider: "carto", theme });
-  }
   return getBasemapStyle({ mode: preset as BasemapMode, theme });
 }
 

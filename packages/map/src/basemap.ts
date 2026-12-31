@@ -42,6 +42,9 @@ export const ESRI_BASEMAP_URLS = {
   hybridRoads: [
     "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
   ],
+  streets: [
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  ],
 };
 
 export const CARTO_BASEMAP_URLS = {
@@ -68,7 +71,7 @@ export const OSM_ATTRIBUTION =
 export const PROTOMAPS_ATTRIBUTION =
   '&copy; <a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
-export type BasemapMode = "dark" | "light" | "satellite" | "satellite-hybrid";
+export type BasemapMode = "dark" | "light" | "streets" | "satellite" | "satellite-hybrid";
 
 export interface BasemapOptions {
   theme?: "light" | "dark";
@@ -97,6 +100,31 @@ export function getBasemapStyle(options: BasemapOptions = {}): StyleSpecificatio
   } = options;
 
   const effectiveMode: BasemapMode = mode ?? theme;
+
+  if (effectiveMode === "streets") {
+    return {
+      version: 8,
+      name: "Esri World Street Map",
+      sources: {
+        "esri-streets": {
+          type: "raster",
+          tiles: ESRI_BASEMAP_URLS.streets,
+          tileSize: 256,
+          attribution: ESRI_ATTRIBUTION,
+          maxzoom: 19,
+        },
+      },
+      layers: [
+        {
+          id: "esri-streets-tiles",
+          type: "raster",
+          source: "esri-streets",
+          minzoom: 0,
+          maxzoom: 22,
+        },
+      ],
+    };
+  }
 
   if (effectiveMode === "satellite" || effectiveMode === "satellite-hybrid") {
     const sources: StyleSpecification["sources"] = {

@@ -162,6 +162,46 @@ function SubscriberContractField({
   );
 }
 
+function OntInventorySelectField({
+  label,
+  placeholder,
+  onts,
+  selectedSerial,
+  onSelectSerial,
+}: {
+  label: string;
+  placeholder: string;
+  onts: FieldOfflineOntItem[];
+  selectedSerial: string;
+  onSelectSerial: (serial: string) => void;
+}) {
+  if (onts.length === 0) return null;
+  const matchedValue =
+    onts.find((o) => o.serialNumber.toLowerCase() === selectedSerial.trim().toLowerCase())
+      ?.serialNumber ?? "";
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-xs">{label}</Label>
+      <Select value={matchedValue} onValueChange={onSelectSerial}>
+        <SelectTrigger className="h-9 text-xs font-mono">
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {onts.map((ont) => (
+            <SelectItem key={ont.id} value={ont.serialNumber}>
+              {ont.serialNumber}
+              {[ont.vendor, ont.model].filter(Boolean).length > 0
+                ? ` — ${[ont.vendor, ont.model].filter(Boolean).join(" ")}`
+                : ""}{" "}
+              [{ont.status}]
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 function CachedWarehouseOntCard({
   title,
   items,
@@ -419,31 +459,43 @@ export function FieldOntScannerTab({ session }: FieldOntScannerTabProps) {
             onStop={scanner.stopScanning}
           />
 
-          {/* Manual Serial Entry & Lookup */}
-          <div className="space-y-1.5 pt-2 border-t border-border/60">
-            <Label className="text-xs">{t("fieldOps.ont_serial_label")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={serialInput}
-                onChange={(e) => setSerialInput(e.target.value)}
-                placeholder={t("fieldOps.ont_serial_placeholder")}
-                className="font-mono text-xs h-9"
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-9 shrink-0"
-                disabled={!serialInput.trim() || isLookingUp}
-                onClick={() => void handleLookup(serialInput)}
-              >
-                {isLookingUp ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Search className="size-3.5 mr-1" />
-                )}
-                {t("fieldOps.ont_btn_lookup")}
-              </Button>
+          {/* Warehouse ONT Quick Dropdown + Manual Serial Entry & Lookup */}
+          <div className="space-y-2.5 pt-2 border-t border-border/60">
+            <OntInventorySelectField
+              label={t("fieldOps.ont_select_dropdown_label")}
+              placeholder={t("fieldOps.ont_select_dropdown_placeholder")}
+              onts={cachedOnts}
+              selectedSerial={serialInput}
+              onSelectSerial={(sn) => {
+                setSerialInput(sn);
+                void handleLookup(sn);
+              }}
+            />
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t("fieldOps.ont_serial_label")}</Label>
+              <div className="flex gap-2">
+                <Input
+                  value={serialInput}
+                  onChange={(e) => setSerialInput(e.target.value)}
+                  placeholder={t("fieldOps.ont_serial_placeholder")}
+                  className="font-mono text-xs h-9"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-9 shrink-0"
+                  disabled={!serialInput.trim() || isLookingUp}
+                  onClick={() => void handleLookup(serialInput)}
+                >
+                  {isLookingUp ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Search className="size-3.5 mr-1" />
+                  )}
+                  {t("fieldOps.ont_btn_lookup")}
+                </Button>
+              </div>
             </div>
           </div>
 

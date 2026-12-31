@@ -158,6 +158,43 @@ function notifySyncSummary(
   }
 }
 
+function refreshPackSilently(
+  scopeKey: string,
+  projectId: string | undefined,
+  refreshLocalState: () => Promise<void>
+) {
+  if (navigator.onLine === false) return;
+  void fetchFieldOfflinePack(projectId)
+    .then((pack) => saveOfflinePack(scopeKey, pack, projectId || pack.selectedProjectId))
+    .then(() => refreshLocalState())
+    .catch(() => {});
+}
+
+function useFieldGpsCapture(t: ReturnType<typeof useTranslation>["t"]) {
+  const [currentGps, setCurrentGps] = React.useState<GpsPosition | null>(null);
+  const [isCapturingGps, setIsCapturingGps] = React.useState(false);
+
+  const captureCurrentGps = React.useCallback(async (): Promise<GpsPosition | null> => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error(t("fieldOps.wo_gps_unavailable"));
+      return null;
+    }
+    setIsCapturingGps(true);
+    try {
+      const result = await requestBrowserGeolocation();
+      setCurrentGps(result);
+      return result;
+    } catch {
+      toast.error(t("fieldOps.wo_gps_unavailable"));
+      return null;
+    } finally {
+      setIsCapturingGps(false);
+    }
+  }, [t]);
+
+  return { currentGps, isCapturingGps, captureCurrentGps };
+}
+
 export function useFieldOpsSession(): FieldOpsSessionState {
   const { t } = useTranslation();
   const { user } = usePermissions();
@@ -179,13 +216,16 @@ export function useFieldOpsSession(): FieldOpsSessionState {
   const [isLoadingPack, setIsLoadingPack] = React.useState(false);
   const [isSyncing, setIsSyncing] = React.useState(false);
   const [selectedProjectId, setSelectedProjectId] = React.useState<string>("");
+  const selectedProjectIdRef = React.useRef(selectedProjectId);
+  React.useEffect(() => {
+    selectedProjectIdRef.current = selectedProjectId;
+  }, [selectedProjectId]);
   const [offlinePack, setOfflinePack] = React.useState<FieldOfflinePackDto | null>(null);
   const [packDownloadedAt, setPackDownloadedAt] = React.useState<number | null>(null);
   const [outbox, setOutbox] = React.useState<OutboxMutationRecord[]>([]);
   const [syncMeta, setSyncMeta] = React.useState<FieldSyncMetaRecord | null>(null);
   const [storageEstimate, setStorageEstimate] = React.useState<FieldStorageEstimate | null>(null);
-  const [currentGps, setCurrentGps] = React.useState<GpsPosition | null>(null);
-  const [isCapturingGps, setIsCapturingGps] = React.useState(false);
+  const { currentGps, isCapturingGps, captureCurrentGps } = useFieldGpsCapture(t);
 
   const refreshLocalState = React.useCallback(async () => {
     if (!scopeKey) return;
@@ -261,11 +301,8 @@ export function useFieldOpsSession(): FieldOpsSessionState {
       const summary = await flushFieldOutbox(scopeKey, { forceRetry: true });
       await refreshLocalState();
       notifySyncSummary(summary, t, true);
-      if (summary.applied > 0 && navigator.onLine !== false) {
-        void fetchFieldOfflinePack(selectedProjectId || undefined)
-          .then((pack) => saveOfflinePack(scopeKey, pack, selectedProjectId || pack.selectedProjectId))
-          .then(() => refreshLocalState())
-          .catch(() => {});
+      if (summary.applied > 0 || summary.conflictPreserved > 0) {
+        refreshPackSilently(scopeKey, selectedProjectId || undefined, refreshLocalState);
       }
     } finally {
       setIsSyncing(false);
@@ -277,6 +314,9 @@ export function useFieldOpsSession(): FieldOpsSessionState {
     return startFieldAutoSyncLoop(scopeKey, (summary) => {
       void refreshLocalState();
       notifySyncSummary(summary, t, false);
+      if (summary.applied > 0 || summary.conflictPreserved > 0) {
+        refreshPackSilently(scopeKey, selectedProjectIdRef.current || undefined, refreshLocalState);
+      }
     });
   }, [scopeKey, refreshLocalState, t]);
 
@@ -318,24 +358,6 @@ export function useFieldOpsSession(): FieldOpsSessionState {
     await refreshLocalState();
     if (removed > 0) toast.success(t("fieldOps.toast_cleared_synced", { count: removed }));
   }, [scopeKey, refreshLocalState, t]);
-
-  const captureCurrentGps = React.useCallback(async (): Promise<GpsPosition | null> => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      toast.error(t("fieldOps.wo_gps_unavailable"));
-      return null;
-    }
-    setIsCapturingGps(true);
-    try {
-      const result = await requestBrowserGeolocation();
-      setCurrentGps(result);
-      return result;
-    } catch {
-      toast.error(t("fieldOps.wo_gps_unavailable"));
-      return null;
-    } finally {
-      setIsCapturingGps(false);
-    }
-  }, [t]);
 
   const installPwa = React.useCallback(async () => {
     if (await triggerPwaInstallPrompt()) toast.success(t("fieldOps.toast_install_accepted"));
