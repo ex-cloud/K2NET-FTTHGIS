@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Gauge,
   MapPin,
+  Navigation,
   Search,
 } from "lucide-react";
 import { Badge, Button, Card, CardContent, Input } from "@k2net/ui";
@@ -140,6 +141,24 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
                         {task.ticketSource ? ` · ${task.ticketSource}` : ""}
                       </p>
                     </div>
+                    {task.latitude !== null && task.longitude !== null && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        className="shrink-0"
+                        onClick={() =>
+                          window.open(
+                            `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${task.latitude},${task.longitude}`)}`,
+                            "_blank",
+                            "noopener,noreferrer"
+                          )
+                        }
+                      >
+                        <Navigation className="size-3 mr-1" />
+                        {t("fieldOps.wo_nav_maps")}
+                      </Button>
+                    )}
                   </div>
 
                   {task.description && (

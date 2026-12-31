@@ -434,6 +434,9 @@ public class FieldOpsService {
                     if (next == TaskStatus.RESOLVED) {
                         task.setResolvedAt(LocalDateTime.now());
                     }
+                    if (m.opticalRxDbm() != null) {
+                        appendFieldNoteToTask(task, String.format(Locale.US, "[Field Optical Rx] %.2f dBm", m.opticalRxDbm()));
+                    }
                     if (StringUtils.hasText(m.notes())) {
                         appendFieldNoteToTask(task, "[Field Update] " + m.notes().trim());
                     }

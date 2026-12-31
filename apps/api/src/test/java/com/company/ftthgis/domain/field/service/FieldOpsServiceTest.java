@@ -282,4 +282,49 @@ class FieldOpsServiceTest {
         assertEquals("HWTC123", dto.serialNumber());
         assertEquals("HUAWEI", dto.vendor());
     }
+
+    @Test
+    void syncBatchStatusUpdateRecordsOpticalRxAndOptionalEvidencePhoto() {
+        UUID mutId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        Task openTask = Task.builder()
+                .id(taskId)
+                .organization(org)
+                .projectId(projectId)
+                .status(TaskStatus.IN_PROGRESS)
+                .title("Splice Dropcore ODP-01")
+                .build();
+
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(syncReceiptRepository.findByOrganizationIdAndClientMutationId(orgId, mutId)).thenReturn(Optional.empty());
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialSecurityEvaluator.isCurrentUserPlatformAdmin()).thenReturn(true);
+        when(taskRepository.findById(taskId)).thenReturn(Optional.of(openTask));
+        when(workLogRepository.save(any())).thenAnswer(inv -> {
+            FieldWorkLog l = inv.getArgument(0);
+            l.setId(UUID.randomUUID());
+            return l;
+        });
+
+        FieldSyncMutationRequest req = new FieldSyncMutationRequest(
+                mutId, projectId, taskId, "STATUS_UPDATE",
+                -6.9175, 107.6191, 8.0, -6.9176, 107.6191,
+                -19.2, "RESOLVED", null, null, null,
+                "tenants/ops/cad-annotations/p1/resolve-evidence.jpg",
+                null, null, "Splice restored cleanly", OffsetDateTime.now()
+        );
+
+        FieldSyncBatchResponse resp = service.syncBatch(new FieldSyncBatchRequest(List.of(req)), actorId, "tech@ops.kdua.net");
+
+        assertEquals(1, resp.appliedCount());
+        assertEquals(TaskStatus.RESOLVED, openTask.getStatus());
+        assertNotNull(openTask.getResolvedAt());
+        assertTrue(openTask.getDescription().contains("[Field Optical Rx] -19.20 dBm"));
+        assertTrue(openTask.getDescription().contains("[Field Update] Splice restored cleanly"));
+        verify(workLogRepository).save(argThat(l ->
+                Double.valueOf(-19.2).equals(l.getOpticalRxDbm())
+                        && "tenants/ops/cad-annotations/p1/resolve-evidence.jpg".equals(l.getPhotoObjectKey())
+        ));
+    }
 }

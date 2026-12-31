@@ -241,6 +241,22 @@ export async function pruneSyncedMutationsOlderThan(
   return removed;
 }
 
+/**
+ * Removes only mutations that are already `SYNCED` for the given scopeKey.
+ * Pending, Failed, and Conflict-Preserved records are strictly retained.
+ */
+export async function clearSyncedOutboxMutations(scopeKey: string): Promise<number> {
+  const rows = await listOutboxMutations(scopeKey);
+  let removed = 0;
+  for (const row of rows) {
+    if (row.syncState === "SYNCED") {
+      await deleteOutboxMutation(row.clientMutationId);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 // ── Pending Photos ───────────────────────────────────────────────────────────
 
 export async function savePendingPhoto(

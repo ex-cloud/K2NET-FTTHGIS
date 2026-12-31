@@ -103,9 +103,20 @@ function AuthenticatedFieldPhoto({ objectKey, alt }: { objectKey: string; alt: s
   );
 }
 
+function getOpticalQualityMeta(dbm: number): {
+  labelKey: "fieldOps.wo_optical_critical" | "fieldOps.wo_optical_warning" | "fieldOps.wo_optical_optimal";
+  variant: "destructive" | "secondary" | "outline";
+} {
+  if (dbm < -25) return { labelKey: "fieldOps.wo_optical_critical", variant: "destructive" };
+  if (dbm < -22) return { labelKey: "fieldOps.wo_optical_warning", variant: "secondary" };
+  return { labelKey: "fieldOps.wo_optical_optimal", variant: "outline" };
+}
+
 function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
   const { t } = useTranslation();
   const hasGps = item.latitude !== null && item.longitude !== null;
+  const opticalMeta =
+    item.opticalRxDbm !== null ? getOpticalQualityMeta(item.opticalRxDbm) : null;
 
   return (
     <div className="rounded-lg border border-border bg-card p-3 space-y-2">
@@ -124,6 +135,11 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
             <Badge variant="destructive" className="text-[10px] gap-1 font-mono">
               <AlertTriangle className="size-3" />
               {Math.round(item.distanceToTargetMeters ?? 0)}m
+            </Badge>
+          )}
+          {!item.geofenceWarning && item.distanceToTargetMeters !== null && (
+            <Badge variant="outline" className="text-[10px] font-mono">
+              {Math.round(item.distanceToTargetMeters)}m
             </Badge>
           )}
         </div>
@@ -159,11 +175,16 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
           </div>
         )}
 
-        {item.opticalRxDbm !== null && (
-          <Badge variant="outline" className="text-[11px] font-mono gap-1">
-            <Gauge className="size-3" />
-            {item.opticalRxDbm.toFixed(2)} dBm
-          </Badge>
+        {item.opticalRxDbm !== null && opticalMeta && (
+          <div className="flex items-center gap-1.5">
+            <Badge variant="outline" className="text-[11px] font-mono gap-1">
+              <Gauge className="size-3" />
+              {item.opticalRxDbm.toFixed(2)} dBm
+            </Badge>
+            <Badge variant={opticalMeta.variant} className="text-[10px]">
+              {t(opticalMeta.labelKey)}
+            </Badge>
+          </div>
         )}
 
         {item.ontSerialNumber && (

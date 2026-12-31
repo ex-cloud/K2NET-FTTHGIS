@@ -127,12 +127,14 @@ function WorkOrderGpsStrip({
 
 function WorkOrderPhotoField({
   taskTitle,
+  labelText,
   photo,
   photoPreviewUrl,
   isCompressing,
   onPick,
 }: {
   taskTitle: string;
+  labelText?: string;
   photo: CompressedPhotoResult | null;
   photoPreviewUrl: string | null;
   isCompressing: boolean;
@@ -141,7 +143,7 @@ function WorkOrderPhotoField({
   const { t } = useTranslation();
   return (
     <div className="space-y-2">
-      <Label className="text-xs">{t("fieldOps.survey_photo_pick")}</Label>
+      <Label className="text-xs">{labelText ?? t("fieldOps.survey_photo_pick")}</Label>
       <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-4 text-xs font-medium cursor-pointer hover:bg-muted/40 transition-colors min-h-11">
         {isCompressing ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
         <span>
@@ -346,9 +348,14 @@ export function FieldWorkOrderSheet({
             </div>
           )}
 
-          {mode === "SURVEY_PHOTO" && (
+          {(mode === "SURVEY_PHOTO" || mode === "STATUS_UPDATE") && (
             <WorkOrderPhotoField
               taskTitle={task.title}
+              labelText={
+                mode === "STATUS_UPDATE"
+                  ? t("fieldOps.wo_photo_optional_label")
+                  : undefined
+              }
               photo={photo}
               photoPreviewUrl={photoPreviewUrl}
               isCompressing={isCompressing}

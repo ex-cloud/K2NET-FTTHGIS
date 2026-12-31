@@ -13,7 +13,11 @@ import {
 import { Badge, Button, Card, CardContent, Input, useTheme } from "@k2net/ui";
 import { Map, Marker, NavigationControl, getBasemapStyle } from "@k2net/map";
 import { useTranslation } from "@k2net/i18n";
-import { computeHaversineMeters, type FieldOfflineOdpItem } from "../../lib/field-ops";
+import {
+  computeHaversineMeters,
+  type FieldOfflineOdpItem,
+  type FieldOfflineTaskItem,
+} from "../../lib/field-ops";
 import type { FieldOpsSessionState } from "./useFieldOpsSession";
 
 interface FieldOdpMapTabProps {
@@ -33,6 +37,7 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
   );
   const [search, setSearch] = React.useState("");
   const [selectedOdp, setSelectedOdp] = React.useState<FieldOfflineOdpItem | null>(null);
+  const [selectedTask, setSelectedTask] = React.useState<FieldOfflineTaskItem | null>(null);
 
   const mapStyle = React.useMemo(
     () => getBasemapStyle({ theme: resolvedTheme === "dark" ? "dark" : "light" }),
@@ -69,6 +74,22 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
     }
     return filtered;
   }, [session.offlinePack, session.selectedProjectId, session.currentGps, search]);
+
+  const filteredTasksWithCoords = React.useMemo(() => {
+    const list = session.offlinePack?.tasks ?? [];
+    const q = search.trim().toLowerCase();
+    return list.filter((task) => {
+      if (task.latitude === null || task.longitude === null) return false;
+      if (session.selectedProjectId && task.projectId !== session.selectedProjectId) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        task.title.toLowerCase().includes(q) ||
+        task.id.toLowerCase().includes(q)
+      );
+    });
+  }, [session.offlinePack, session.selectedProjectId, search]);
 
   const initialCenter = React.useMemo(() => {
     if (session.currentGps) {
@@ -148,6 +169,14 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
       {/* Interactive Map View */}
       {viewMode === "map" && (
         <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <Badge variant="outline" className="text-[10px] font-mono">
+              {t("fieldOps.map_legend_odp", { count: filteredOdps.length })}
+            </Badge>
+            <Badge variant="destructive" className="text-[10px] font-mono">
+              {t("fieldOps.map_legend_wo", { count: filteredTasksWithCoords.length })}
+            </Badge>
+          </div>
           <div className="h-[360px] sm:h-[440px] w-full rounded-lg overflow-hidden border border-border bg-card relative">
             <Map
               initialViewState={initialCenter}
@@ -179,7 +208,10 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
                   >
                     <button
                       type="button"
-                      onClick={() => setSelectedOdp(odp)}
+                      onClick={() => {
+                        setSelectedOdp(odp);
+                        setSelectedTask(null);
+                      }}
                       className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border shadow-sm transition-transform cursor-pointer ${
                         isSelected
                           ? "bg-primary text-primary-foreground border-primary scale-110"
@@ -191,12 +223,46 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
                   </Marker>
                 );
               })}
+              {filteredTasksWithCoords.map((task) => {
+                const isSelected = selectedTask?.id === task.id;
+                return (
+                  <Marker
+                    key={`wo-${task.id}`}
+                    latitude={task.latitude!}
+                    longitude={task.longitude!}
+                    anchor="bottom"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTask(task);
+                        setSelectedOdp(null);
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border shadow-sm transition-transform cursor-pointer ${
+                        isSelected
+                          ? "bg-destructive text-destructive-foreground border-destructive scale-110"
+                          : "bg-destructive/90 text-destructive-foreground border-destructive/80 hover:scale-105"
+                      }`}
+                    >
+                      WO #{task.id.slice(0, 6).toUpperCase()}
+                    </button>
+                  </Marker>
+                );
+              })}
             </Map>
           </div>
 
           {selectedOdp && (
             <OdpCoordinateCard
               odp={selectedOdp}
+              gps={session.currentGps}
+              onNavigate={openExternalNav}
+            />
+          )}
+
+          {selectedTask && (
+            <WorkOrderMapCard
+              task={selectedTask}
               gps={session.currentGps}
               onNavigate={openExternalNav}
             />
@@ -293,6 +359,76 @@ function OdpCoordinateCard({
               size="sm"
               variant="outline"
               onClick={() => onNavigate(odp.latitude!, odp.longitude!, "osm")}
+            >
+              <ExternalLink className="size-3.5 mr-1" />
+              {t("fieldOps.map_nav_osm")}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function WorkOrderMapCard({
+  task,
+  gps,
+  onNavigate,
+}: {
+  task: FieldOfflineTaskItem;
+  gps: { latitude: number; longitude: number } | null;
+  onNavigate: (lat: number, lng: number, provider: "google" | "osm") => void;
+}) {
+  const { t } = useTranslation();
+  const hasCoords = task.latitude !== null && task.longitude !== null;
+  const distanceMeters =
+    hasCoords && gps
+      ? computeHaversineMeters(gps.latitude, gps.longitude, task.latitude!, task.longitude!)
+      : null;
+
+  return (
+    <Card className="border-destructive/40">
+      <CardContent className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-mono font-semibold text-foreground">
+              #{task.id.slice(0, 8).toUpperCase()}
+            </span>
+            <Badge variant="destructive" className="text-[10px]">
+              {task.priority}
+            </Badge>
+            <Badge variant="secondary" className="text-[10px]">
+              {task.status}
+            </Badge>
+            {distanceMeters !== null && (
+              <Badge variant="outline" className="text-[10px] font-mono">
+                {t("fieldOps.map_distance_away", { distance: formatDistance(distanceMeters) })}
+              </Badge>
+            )}
+          </div>
+          <p className="text-sm font-medium text-foreground truncate">{task.title}</p>
+          {hasCoords && (
+            <p className="text-[11px] font-mono text-muted-foreground">
+              {task.latitude!.toFixed(6)}, {task.longitude!.toFixed(6)}
+            </p>
+          )}
+        </div>
+        {hasCoords && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              onClick={() => onNavigate(task.latitude!, task.longitude!, "google")}
+            >
+              <Navigation className="size-3.5 mr-1" />
+              {t("fieldOps.map_nav_google")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onNavigate(task.latitude!, task.longitude!, "osm")}
             >
               <ExternalLink className="size-3.5 mr-1" />
               {t("fieldOps.map_nav_osm")}

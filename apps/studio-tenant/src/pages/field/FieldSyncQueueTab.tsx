@@ -40,6 +40,10 @@ export function FieldSyncQueueTab({ session }: FieldSyncQueueTabProps) {
   const pendingCount = session.storageEstimate?.pendingCount ?? 0;
   const photoCount = session.storageEstimate?.pendingPhotoCount ?? 0;
   const photoKb = Math.round((session.storageEstimate?.pendingPhotoBytes ?? 0) / 1024);
+  const syncedRowsCount = React.useMemo(
+    () => session.outbox.filter((r) => r.syncState === "SYNCED").length,
+    [session.outbox]
+  );
 
   return (
     <div className="space-y-3">
@@ -107,7 +111,20 @@ export function FieldSyncQueueTab({ session }: FieldSyncQueueTabProps) {
       {/* Outbox Mutation History List */}
       <Card>
         <CardContent className="p-3.5 space-y-2.5">
-          <p className="text-xs font-semibold text-foreground">{t("fieldOps.sync_queue_title")}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-foreground">{t("fieldOps.sync_queue_title")}</p>
+            {syncedRowsCount > 0 && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => void session.clearSyncedOutbox()}
+              >
+                <Trash2 className="size-3 mr-1" />
+                {t("fieldOps.sync_btn_clear_synced", { count: syncedRowsCount })}
+              </Button>
+            )}
+          </div>
 
           {session.outbox.length === 0 ? (
             <div className="py-8 text-center space-y-1.5">

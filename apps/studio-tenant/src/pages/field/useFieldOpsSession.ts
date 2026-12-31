@@ -5,6 +5,7 @@ import { usePermissions } from "../../hooks/use-permissions";
 import { extractTenantSlug } from "../../lib/keycloak-config";
 import {
   buildFieldScopeKey,
+  clearSyncedOutboxMutations,
   deleteOutboxMutation,
   estimateFieldStorageUsage,
   fetchFieldOfflinePack,
@@ -67,6 +68,7 @@ export interface FieldOpsSessionState {
   }) => Promise<OutboxMutationRecord | null>;
   retryMutation: (record: OutboxMutationRecord) => Promise<void>;
   dismissMutation: (clientMutationId: string) => Promise<void>;
+  clearSyncedOutbox: () => Promise<void>;
   captureCurrentGps: () => Promise<GpsPosition | null>;
   installPwa: () => Promise<void>;
 }
@@ -308,6 +310,13 @@ export function useFieldOpsSession(): FieldOpsSessionState {
     [refreshLocalState]
   );
 
+  const clearSyncedOutbox = React.useCallback(async () => {
+    if (!scopeKey) return;
+    const removed = await clearSyncedOutboxMutations(scopeKey);
+    await refreshLocalState();
+    if (removed > 0) toast.success(t("fieldOps.toast_cleared_synced", { count: removed }));
+  }, [scopeKey, refreshLocalState, t]);
+
   const captureCurrentGps = React.useCallback(async (): Promise<GpsPosition | null> => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       toast.error(t("fieldOps.wo_gps_unavailable"));
@@ -355,6 +364,7 @@ export function useFieldOpsSession(): FieldOpsSessionState {
     enqueueMutation,
     retryMutation,
     dismissMutation,
+    clearSyncedOutbox,
     captureCurrentGps,
     installPwa,
   };
