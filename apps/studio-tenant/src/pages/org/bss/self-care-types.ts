@@ -212,3 +212,15 @@ export interface PublicSubscriberTicket {
   linkedOutageTitle?: string | null;
   reportedCustomerCount?: number;
 }
+
+export interface PublicActivationReport {
+  id: string;
+  taskId?: string | null;
+  subscriptionId?: string | null;
+  contractNumber: string;
+  signerName: string;
+  signerRelation: string;
+  signatureSha256: string;
+  pdfAvailable: boolean;
+  signedAt: string;
+}

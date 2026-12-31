@@ -3,6 +3,7 @@ package com.company.ftthgis.domain.selfcare.dto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -197,6 +198,18 @@ public final class SelfCareDtos {
             LocalDateTime expiresAt,
             String maskedCustomerName,
             String maskedCustomerCode
+    ) {}
+
+    public record PublicActivationReportDto(
+            UUID id,
+            UUID taskId,
+            UUID subscriptionId,
+            String contractNumber,
+            String signerName,
+            String signerRelation,
+            String signatureSha256,
+            boolean pdfAvailable,
+            OffsetDateTime signedAt
     ) {}
 
     public record PublicOutageItemDto(

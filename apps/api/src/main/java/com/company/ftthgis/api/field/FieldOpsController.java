@@ -2,8 +2,13 @@ package com.company.ftthgis.api.field;
 
 import com.company.ftthgis.domain.field.dto.FieldOpsDtos.*;
 import com.company.ftthgis.domain.field.service.FieldOpsService;
+import com.company.ftthgis.domain.storage.dto.TenantFileManagerDtos.FileBinaryPayload;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -51,6 +56,34 @@ public class FieldOpsController {
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('field.ops.use') or @tenantSecurity.hasEffectivePermission('warehouse.view')")
     public ResponseEntity<FieldOntLookupDto> lookupOnt(@RequestParam String serial) {
         return ResponseEntity.ok(fieldOpsService.lookupOntBySerial(serial));
+    }
+
+    @GetMapping("/tasks/{taskId}/summary")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('field.ops.use') or @tenantSecurity.hasEffectivePermission('ticket.view')")
+    public ResponseEntity<FieldTaskSummaryDto> getTaskSummary(@PathVariable UUID taskId) {
+        return ResponseEntity.ok(fieldOpsService.getTaskSummary(taskId));
+    }
+
+    @GetMapping("/signoffs/{signoffId}/baa-pdf")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('field.ops.use') or @tenantSecurity.hasEffectivePermission('ticket.view')")
+    public ResponseEntity<byte[]> downloadSignoffBaaPdf(@PathVariable UUID signoffId) {
+        FileBinaryPayload payload = fieldOpsService.downloadSignoffBaaPdf(signoffId);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(payload.fileName()).build());
+        headers.set("X-Content-Type-Options", "nosniff");
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .headers(headers)
+                .body(payload.bytes());
+    }
+
+    @PostMapping("/signoffs/{signoffId}/regenerate-baa")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('field.ops.use') or @tenantSecurity.hasEffectivePermission('ticket.update')")
+    public ResponseEntity<FieldCustomerSignoffDto> regenerateSignoffBaaPdf(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID signoffId) {
+        return ResponseEntity.ok(fieldOpsService.regenerateSignoffBaaPdf(signoffId, resolveActorLabel(jwt)));
     }
 
     private UUID resolveActorUuid(Jwt jwt) {

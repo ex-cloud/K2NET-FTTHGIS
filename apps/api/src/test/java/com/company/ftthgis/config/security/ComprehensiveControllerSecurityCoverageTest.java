@@ -67,6 +67,8 @@ public class ComprehensiveControllerSecurityCoverageTest {
             "PublicSelfCareController.initiateInvoiceCheckout",
             "PublicSelfCareController.getTickets",
             "PublicSelfCareController.createTicket",
+            "PublicSelfCareController.getActivationReports",
+            "PublicSelfCareController.downloadActivationReportPdf",
             "PublicIotIngestController.ingestReading",
             "PublicEdgeAgentController.heartbeat",
             "PublicEdgeAgentController.claimNextJob",

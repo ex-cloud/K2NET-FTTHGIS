@@ -95,6 +95,7 @@ func main() {
 		api.POST("/export/report/inventory", handler.ExportInventoryReport)
 		api.POST("/export/report/tickets", handler.ExportTicketsReport)
 		api.POST("/export/report/customer", handler.ExportCustomerReport)
+		api.POST("/export/field-baa-pdf", handler.ExportFieldBaaPdf)
 		
 		api.GET("/export/jobs", handler.GetRecentJobs)
 		api.GET("/export/job/:jobId/status", handler.GetJobStatus)

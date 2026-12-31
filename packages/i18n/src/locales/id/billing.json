@@ -895,5 +895,8 @@
   "sc_cfg_session_retention": "Sesi Mati (Hari, 7–90)",
   "sc_cfg_log_retention": "Log WA Bot (Hari, 14–180)",
   "sc_cfg_ticket_archive_days": "Arsip Tiket Selesai (Hari, 30–365)",
-  "sc_cfg_auto_archive_tickets": "Arsipkan otomatis (soft-archive) tiket selesai lewat batas hari (riwayat SLA & Envers tetap aman)"
+  "sc_cfg_auto_archive_tickets": "Arsipkan otomatis (soft-archive) tiket selesai lewat batas hari (riwayat SLA & Envers tetap aman)",
+  "sc_pub_baa_title": "Berita Acara Aktivasi (BAA)",
+  "sc_pub_baa_desc": "Dokumen resmi berita acara instalasi & aktivasi fiber optik yang ditandatangani secara digital saat serah-terima.",
+  "sc_pub_baa_download": "Unduh PDF BAA"
 }

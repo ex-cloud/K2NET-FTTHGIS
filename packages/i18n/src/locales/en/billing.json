@@ -895,5 +895,8 @@
   "sc_cfg_session_retention": "Inactive Sessions (Days, 7–90)",
   "sc_cfg_log_retention": "WA Bot Logs (Days, 14–180)",
   "sc_cfg_ticket_archive_days": "Resolved Tickets Archive (Days, 30–365)",
-  "sc_cfg_auto_archive_tickets": "Automatically soft-archive resolved tickets past retention window (preserves SLA & Envers audit)"
+  "sc_cfg_auto_archive_tickets": "Automatically soft-archive resolved tickets past retention window (preserves SLA & Envers audit)",
+  "sc_pub_baa_title": "Signed Activation Reports (BAA)",
+  "sc_pub_baa_desc": "Official fiber installation & activation reports signed digitally during technician handover.",
+  "sc_pub_baa_download": "Download BAA PDF"
 }

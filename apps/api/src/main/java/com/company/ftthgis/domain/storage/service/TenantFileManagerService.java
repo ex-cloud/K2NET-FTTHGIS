@@ -518,6 +518,85 @@ public class TenantFileManagerService {
         );
     }
 
+    /**
+     * Reusable server-side binary upload into Tenant File Manager Vault (e.g. generated Field BAA PDFs).
+     */
+    public VaultFileItemResponse uploadBytesForOrganization(
+            Organization org,
+            String rawFilename,
+            String contentType,
+            byte[] rawBytes,
+            String folder,
+            String displayName,
+            String description,
+            List<String> tags,
+            boolean enforceQuota
+    ) {
+        String slug = requireTenantSlug(org);
+        if (rawBytes == null || rawBytes.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded file must not be empty.");
+        }
+        String originalName = sanitizeOriginalFilename(rawFilename);
+        String ext = extractExtension(originalName);
+        validateUploadedFileSecurity(originalName, ext, contentType, rawBytes);
+        if (enforceQuota) {
+            long currentUsedBytes = fileStorageService.getTenantStorageUsageBytes(slug);
+            projectQuotaService.assertCanUploadBytes(org, rawBytes.length, currentUsedBytes);
+        }
+
+        String safeFolder = resolveCanonicalFolder(folder);
+        String gatewayFolder = "tenants/" + slug + "/" + safeFolder;
+        String sha256 = computeSha256Hex(rawBytes);
+
+        GatewayUploadResult uploaded = forwardUploadToGateway(slug, gatewayFolder, originalName, rawBytes);
+        String storedKey = validateTenantObjectKey(slug, uploaded.key(), false);
+
+        String effectiveDisplayName = StringUtils.hasText(displayName) ? displayName.trim() : originalName;
+        if (effectiveDisplayName.length() > 255) {
+            effectiveDisplayName = effectiveDisplayName.substring(0, 255);
+        }
+
+        List<String> cleanTags = sanitizeTags(tags);
+        String effectiveContentType = resolveSafeContentType(ext, uploaded.key(), contentType);
+
+        TenantFileMetadata meta = metadataRepository.findByOrganizationIdAndObjectKey(org.getId(), storedKey)
+                .orElseGet(() -> TenantFileMetadata.builder()
+                        .organization(org)
+                        .objectKey(storedKey)
+                        .bucket(TENANT_ASSETS_BUCKET)
+                        .build());
+        meta.setFolder(safeFolder);
+        meta.setDisplayName(effectiveDisplayName);
+        meta.setDescription(StringUtils.hasText(description) ? description.trim() : null);
+        meta.setTagsJson(writeTagsSafe(cleanTags));
+        meta.setContentType(effectiveContentType);
+        meta.setSizeBytes(uploaded.sizeBytes() > 0 ? uploaded.sizeBytes() : (long) rawBytes.length);
+        meta.setSha256Checksum(sha256);
+
+        TenantFileMetadata saved = metadataRepository.save(meta);
+        return new VaultFileItemResponse(
+                saved.getId(),
+                saved.getObjectKey(),
+                extractFileName(saved.getObjectKey()),
+                saved.getDisplayName(),
+                saved.getFolder(),
+                categorizeFolder(saved.getFolder()),
+                saved.getContentType(),
+                saved.getSizeBytes(),
+                saved.getSha256Checksum(),
+                saved.getDescription(),
+                cleanTags,
+                null,
+                null,
+                true,
+                "Field Ops BAA",
+                false,
+                isPreviewable(saved.getContentType(), saved.getObjectKey()),
+                saved.getCreatedBy(),
+                saved.getUpdatedAt() != null ? saved.getUpdatedAt() : Instant.now()
+        );
+    }
+
     @Transactional(readOnly = true)
     public FileBinaryPayload fetchObjectBinaryForOrganization(Organization org, String rawKey) {
         String slug = requireTenantSlug(org);

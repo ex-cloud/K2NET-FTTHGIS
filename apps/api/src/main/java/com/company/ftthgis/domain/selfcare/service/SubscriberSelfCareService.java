@@ -42,6 +42,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import com.company.ftthgis.domain.field.entity.FieldCustomerSignoff;
+import com.company.ftthgis.domain.field.repository.FieldCustomerSignoffRepository;
+import com.company.ftthgis.domain.storage.dto.TenantFileManagerDtos.FileBinaryPayload;
+import com.company.ftthgis.domain.storage.service.TenantFileManagerService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -93,6 +98,12 @@ public class SubscriberSelfCareService {
     private final TenantPaymentConfigService paymentConfigService;
     private final SubscriberBillingService billingService;
     private final SubscriberInvoiceRepository invoiceRepository;
+
+    @Autowired(required = false)
+    private FieldCustomerSignoffRepository fieldCustomerSignoffRepository;
+
+    @Autowired(required = false)
+    private TenantFileManagerService tenantFileManagerService;
     private final SubscriberSubscriptionRepository subscriptionRepository;
     private final CustomerRepository customerRepository;
     private final NetworkOutageRepository outageRepository;
@@ -885,6 +896,71 @@ public class SubscriberSelfCareService {
                 .stream()
                 .map(this::toPublicTicketDto)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicActivationReportDto> getPublicActivationReports(String rawToken, String clientIp) {
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, false);
+        Organization org = session.getOrganization();
+        Customer customer = session.getCustomer();
+        assertPublicPortalActive(org);
+        if (fieldCustomerSignoffRepository == null) {
+            return List.of();
+        }
+
+        List<SubscriberSubscription> subs = subscriptionRepository
+                .findActiveOrPendingByOrgAndCustomerIds(org.getId(), List.of(customer.getId()));
+        if (subs.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> contractBySubId = new HashMap<>();
+        List<UUID> subIds = new ArrayList<>();
+        for (SubscriberSubscription s : subs) {
+            subIds.add(s.getId());
+            contractBySubId.put(s.getId(), s.getContractNumber());
+        }
+
+        return fieldCustomerSignoffRepository
+                .findByOrganizationIdAndSubscriptionIdInOrderBySignedAtDesc(org.getId(), subIds)
+                .stream()
+                .map(s -> new PublicActivationReportDto(
+                        s.getId(),
+                        s.getTaskId(),
+                        s.getSubscriptionId(),
+                        contractBySubId.getOrDefault(s.getSubscriptionId(), "-"),
+                        maskName(s.getSignerName()),
+                        s.getSignerRelation(),
+                        s.getSignatureSha256(),
+                        StringUtils.hasText(s.getBaaPdfObjectKey()),
+                        s.getSignedAt()
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public FileBinaryPayload downloadPublicActivationReportPdf(String rawToken, UUID signoffId, String clientIp) {
+        SubscriberPortalSession session = resolveActiveSession(rawToken, clientIp, false);
+        Organization org = session.getOrganization();
+        Customer customer = session.getCustomer();
+        assertPublicPortalActive(org);
+        if (fieldCustomerSignoffRepository == null || tenantFileManagerService == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Activation report storage unavailable.");
+        }
+
+        FieldCustomerSignoff signoff = fieldCustomerSignoffRepository.findByIdAndOrganizationId(signoffId, org.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Activation report not found."));
+
+        List<SubscriberSubscription> subs = subscriptionRepository
+                .findActiveOrPendingByOrgAndCustomerIds(org.getId(), List.of(customer.getId()));
+        boolean ownsSubscription = signoff.getSubscriptionId() != null
+                && subs.stream().anyMatch(s -> s.getId().equals(signoff.getSubscriptionId()));
+        if (!ownsSubscription) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Activation report does not belong to this subscriber session.");
+        }
+        if (!StringUtils.hasText(signoff.getBaaPdfObjectKey())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "BAA PDF is not ready yet.");
+        }
+        return tenantFileManagerService.fetchObjectBinaryForOrganization(org, signoff.getBaaPdfObjectKey());
     }
 
     public PublicSubscriberTicketDto createPublicTicket(

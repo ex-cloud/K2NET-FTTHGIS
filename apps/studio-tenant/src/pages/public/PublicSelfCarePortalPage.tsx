@@ -27,6 +27,7 @@ import {
 import { toast } from "sonner";
 import { PublicInvoicesTab, PublicOverviewTab, PublicTicketsTab } from "./PublicSelfCareTabs";
 import type {
+  PublicActivationReport,
   PublicPortalInfo,
   PublicSubscriberInvoice,
   PublicSubscriberOverview,
@@ -212,7 +213,9 @@ export function PublicSelfCarePortalPage() {
   const [overview, setOverview] = React.useState<PublicSubscriberOverview | null>(null);
   const [invoices, setInvoices] = React.useState<PublicSubscriberInvoice[]>([]);
   const [tickets, setTickets] = React.useState<PublicSubscriberTicket[]>([]);
+  const [activationReports, setActivationReports] = React.useState<PublicActivationReport[]>([]);
   const [busyInvoiceId, setBusyInvoiceId] = React.useState<string | null>(null);
+  const [busyReportId, setBusyReportId] = React.useState<string | null>(null);
   const [creatingTicket, setCreatingTicket] = React.useState(false);
 
   React.useEffect(() => {
@@ -249,14 +252,16 @@ export function PublicSelfCarePortalPage() {
     setWorkspaceError(null);
     const headers = { "X-Subscriber-Token": activeToken };
     try {
-      const [ov, invs, tks] = await Promise.all([
+      const [ov, invs, tks, reports] = await Promise.all([
         fetchPublicJson<PublicSubscriberOverview>("/api/v1/public/self-care/me/overview", { headers }),
         fetchPublicJson<PublicSubscriberInvoice[]>("/api/v1/public/self-care/me/invoices", { headers }),
         fetchPublicJson<PublicSubscriberTicket[]>("/api/v1/public/self-care/me/tickets", { headers }),
+        fetchPublicJson<PublicActivationReport[]>("/api/v1/public/self-care/me/activation-reports", { headers }).catch(() => []),
       ]);
       setOverview(ov);
       setInvoices(invs);
       setTickets(tks);
+      setActivationReports(reports);
     } catch (err: unknown) {
       const status = (err as { status?: number })?.status;
       if (status === 401 || status === 403) {
@@ -291,6 +296,36 @@ export function PublicSelfCarePortalPage() {
     setOverview(null);
     setInvoices([]);
     setTickets([]);
+    setActivationReports([]);
+  };
+
+  const handleDownloadActivationReport = async (report: PublicActivationReport) => {
+    setBusyReportId(report.id);
+    try {
+      const res = await fetch(
+        `/api/v1/public/self-care/me/activation-reports/${encodeURIComponent(report.id)}/pdf`,
+        {
+          credentials: "omit",
+          headers: { "X-Subscriber-Token": token },
+        }
+      );
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `BAA-${report.contractNumber || report.id.slice(0, 8)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || t("common.error_occurred"));
+    } finally {
+      setBusyReportId(null);
+    }
   };
 
   const handlePayOnline = async (inv: PublicSubscriberInvoice) => {
@@ -475,6 +510,9 @@ export function PublicSelfCarePortalPage() {
             {activeTab === "overview" && (
               <PublicOverviewTab
                 overview={overview}
+                activationReports={activationReports}
+                busyReportId={busyReportId}
+                onDownloadReport={(r) => void handleDownloadActivationReport(r)}
                 onJumpInvoices={() => setActiveTab("invoices")}
                 onJumpTickets={() => setActiveTab("tickets")}
               />

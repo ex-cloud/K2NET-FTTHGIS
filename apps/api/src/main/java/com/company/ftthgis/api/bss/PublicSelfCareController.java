@@ -3,9 +3,13 @@ package com.company.ftthgis.api.bss;
 import com.company.ftthgis.domain.bss.dto.PublicInvoicePayDto;
 import com.company.ftthgis.domain.selfcare.dto.SelfCareDtos.*;
 import com.company.ftthgis.domain.selfcare.service.SubscriberSelfCareService;
+import com.company.ftthgis.domain.storage.dto.TenantFileManagerDtos.FileBinaryPayload;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -101,6 +105,32 @@ public class PublicSelfCareController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(selfCareService.createPublicTicket(token, request, resolveClientIp(servletRequest)));
+    }
+
+    @GetMapping("/me/activation-reports")
+    public ResponseEntity<List<PublicActivationReportDto>> getActivationReports(
+            @RequestHeader(value = "X-Subscriber-Token", required = false) String token,
+            HttpServletRequest servletRequest) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(selfCareService.getPublicActivationReports(token, resolveClientIp(servletRequest)));
+    }
+
+    @GetMapping("/me/activation-reports/{signoffId}/pdf")
+    public ResponseEntity<byte[]> downloadActivationReportPdf(
+            @RequestHeader(value = "X-Subscriber-Token", required = false) String token,
+            @PathVariable UUID signoffId,
+            HttpServletRequest servletRequest) {
+        FileBinaryPayload payload = selfCareService.downloadPublicActivationReportPdf(
+                token, signoffId, resolveClientIp(servletRequest));
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(payload.fileName()).build());
+        headers.set("X-Content-Type-Options", "nosniff");
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .headers(headers)
+                .body(payload.bytes());
     }
 
     private static String resolveClientIp(HttpServletRequest req) {

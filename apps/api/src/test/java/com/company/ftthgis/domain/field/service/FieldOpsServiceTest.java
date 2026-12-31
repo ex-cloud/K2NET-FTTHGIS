@@ -5,11 +5,18 @@ import com.company.ftthgis.config.tenant.OrganizationContext;
 import com.company.ftthgis.domain.cad.dto.CadAnnotationDto;
 import com.company.ftthgis.domain.cad.service.CadAnnotationService;
 import com.company.ftthgis.domain.field.dto.FieldOpsDtos.*;
+import com.company.ftthgis.domain.field.entity.FieldCustomerSignoff;
 import com.company.ftthgis.domain.field.entity.FieldSyncReceipt;
 import com.company.ftthgis.domain.field.entity.FieldWorkLog;
+import com.company.ftthgis.domain.field.entity.FieldWorkOrderMaterial;
+import com.company.ftthgis.domain.field.repository.FieldCustomerSignoffRepository;
 import com.company.ftthgis.domain.field.repository.FieldSyncReceiptRepository;
 import com.company.ftthgis.domain.field.repository.FieldWorkLogRepository;
+import com.company.ftthgis.domain.field.repository.FieldWorkOrderMaterialRepository;
 import com.company.ftthgis.domain.network.repository.ODPRepository;
+import com.company.ftthgis.domain.storage.dto.TenantFileManagerDtos.FileBinaryPayload;
+import com.company.ftthgis.domain.storage.dto.TenantFileManagerDtos.VaultFileItemResponse;
+import com.company.ftthgis.domain.storage.service.TenantFileManagerService;
 import com.company.ftthgis.domain.task.entity.Task;
 import com.company.ftthgis.domain.task.entity.TaskStatus;
 import com.company.ftthgis.domain.task.repository.TaskRepository;
@@ -18,9 +25,13 @@ import com.company.ftthgis.domain.tenant.entity.Project;
 import com.company.ftthgis.domain.tenant.repository.OrganizationRepository;
 import com.company.ftthgis.domain.tenant.repository.ProjectRepository;
 import com.company.ftthgis.domain.warehouse.entity.CpeOntAsset;
+import com.company.ftthgis.domain.warehouse.entity.WarehouseItem;
 import com.company.ftthgis.domain.warehouse.repository.CpeOntAssetRepository;
+import com.company.ftthgis.domain.warehouse.repository.WarehouseItemRepository;
 import com.company.ftthgis.domain.warehouse.service.WarehouseService;
 import com.company.ftthgis.service.TenantPackageSubscriptionService;
+import java.math.BigDecimal;
+import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +66,11 @@ class FieldOpsServiceTest {
     @Mock private CadAnnotationService cadAnnotationService;
     @Mock private TenantPackageSubscriptionService packageSubscriptionService;
     @Mock private SpatialSecurityEvaluator spatialSecurityEvaluator;
+    @Mock private WarehouseItemRepository warehouseItemRepository;
+    @Mock private FieldWorkOrderMaterialRepository materialRepository;
+    @Mock private FieldCustomerSignoffRepository signoffRepository;
+    @Mock private TenantFileManagerService fileManagerService;
+    @Mock private FieldBaaExportClient baaExportClient;
 
     @InjectMocks
     private FieldOpsService service;
@@ -74,6 +90,11 @@ class FieldOpsServiceTest {
         project = Project.builder().id(projectId).organization(org).name("Bandung").code("BDG").status(Project.ProjectStatus.ACTIVE).build();
         OrganizationContext.setOrganizationId(orgId);
         ReflectionTestUtils.setField(service, "spatialSecurityEvaluator", spatialSecurityEvaluator);
+        ReflectionTestUtils.setField(service, "warehouseItemRepository", warehouseItemRepository);
+        ReflectionTestUtils.setField(service, "materialRepository", materialRepository);
+        ReflectionTestUtils.setField(service, "signoffRepository", signoffRepository);
+        ReflectionTestUtils.setField(service, "fileManagerService", fileManagerService);
+        ReflectionTestUtils.setField(service, "baaExportClient", baaExportClient);
     }
 
     @AfterEach
@@ -326,5 +347,99 @@ class FieldOpsServiceTest {
                 Double.valueOf(-19.2).equals(l.getOpticalRxDbm())
                         && "tenants/ops/cad-annotations/p1/resolve-evidence.jpg".equals(l.getPhotoObjectKey())
         ));
+    }
+
+    @Test
+    void syncBatchMaterialUsageDeductsWarehouseStockAndRecordsCogs() {
+        UUID mutId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        Task openTask = Task.builder().id(taskId).organization(org).projectId(projectId).status(TaskStatus.IN_PROGRESS).title("PSB Baru").build();
+        WarehouseItem dropcore = WarehouseItem.builder()
+                .id(itemId)
+                .organization(org)
+                .sku("DC-1C")
+                .name("Kabel Dropcore 1 Core")
+                .category("DROP_CABLE")
+                .unit("METER")
+                .quantityOnHand(500)
+                .unitCostIdr(BigDecimal.valueOf(1500))
+                .build();
+
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(syncReceiptRepository.findByOrganizationIdAndClientMutationId(orgId, mutId)).thenReturn(Optional.empty());
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialSecurityEvaluator.isCurrentUserPlatformAdmin()).thenReturn(true);
+        when(taskRepository.findById(taskId)).thenReturn(Optional.of(openTask));
+        when(warehouseItemRepository.findByIdAndOrganizationId(itemId, orgId)).thenReturn(Optional.of(dropcore));
+        when(workLogRepository.save(any())).thenAnswer(inv -> {
+            FieldWorkLog l = inv.getArgument(0);
+            l.setId(UUID.randomUUID());
+            return l;
+        });
+
+        FieldSyncMutationRequest req = new FieldSyncMutationRequest(
+                mutId, projectId, taskId, "MATERIAL_USAGE",
+                -6.9039, 107.6382, 5.0, null, null,
+                null, null, null, null, null, null, null, null, "Tarik dropcore 85m", OffsetDateTime.now(),
+                null, null, null, List.of(new FieldMaterialLineRequest(itemId, 85))
+        );
+
+        FieldSyncBatchResponse resp = service.syncBatch(new FieldSyncBatchRequest(List.of(req)), actorId, "tech@ops.kdua.net");
+
+        assertEquals(1, resp.appliedCount());
+        verify(warehouseService).adjustStock(eq(itemId), eq(-85), startsWith("WO-"), anyString());
+        verify(materialRepository).save(argThat(m ->
+                Integer.valueOf(85).equals(m.getQuantityUsed())
+                        && BigDecimal.valueOf(127500).compareTo(m.getTotalCostIdr()) == 0
+        ));
+        assertTrue(openTask.getDescription().contains("[Field BoM] DC-1C x85 METER"));
+    }
+
+    @Test
+    void syncBatchCustomerSignoffArchivesBaaPdfToVault() {
+        UUID mutId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        Task openTask = Task.builder().id(taskId).organization(org).projectId(projectId).status(TaskStatus.IN_PROGRESS).title("Aktivasi Baru").build();
+
+        when(packageSubscriptionService.hasActiveFeature(orgId, FieldOpsService.FIELD_TECH_FEATURE_KEY)).thenReturn(true);
+        when(organizationRepository.findById(orgId)).thenReturn(Optional.of(org));
+        when(syncReceiptRepository.findByOrganizationIdAndClientMutationId(orgId, mutId)).thenReturn(Optional.empty());
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(spatialSecurityEvaluator.isCurrentUserPlatformAdmin()).thenReturn(true);
+        when(taskRepository.findById(taskId)).thenReturn(Optional.of(openTask));
+        when(fileManagerService.fetchObjectBinaryForOrganization(eq(org), eq("tenants/ops/cad-annotations/p1/sig.png")))
+                .thenReturn(new FileBinaryPayload(new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4}, "image/png", "sig.png"));
+        when(signoffRepository.save(any())).thenAnswer(inv -> {
+            FieldCustomerSignoff s = inv.getArgument(0);
+            if (s.getId() == null) s.setId(UUID.randomUUID());
+            return s;
+        });
+        when(workLogRepository.findByOrganizationIdAndTaskIdOrderByDeviceRecordedAtDesc(eq(orgId), eq(taskId), any())).thenReturn(List.of());
+        when(materialRepository.findByOrganizationIdAndTaskIdOrderByRecordedAtDesc(orgId, taskId)).thenReturn(List.of());
+        byte[] fakePdf = ("%PDF-1.4\n" + "0".repeat(200)).getBytes();
+        when(baaExportClient.renderFieldBaaPdf(eq("ops"), anyMap())).thenReturn(fakePdf);
+        when(fileManagerService.uploadBytesForOrganization(eq(org), anyString(), eq("application/pdf"), eq(fakePdf), eq("documents/technical"), anyString(), anyString(), anyList(), eq(false)))
+                .thenReturn(new VaultFileItemResponse(UUID.randomUUID(), "tenants/ops/documents/technical/BAA-test.pdf", "BAA-test.pdf", "BAA", "documents/technical", "DOCUMENT", "application/pdf", fakePdf.length, "sha", null, List.of("BAA"), null, null, true, "Field Ops BAA", false, true, "sys", Instant.now()));
+        when(workLogRepository.save(any())).thenAnswer(inv -> {
+            FieldWorkLog l = inv.getArgument(0);
+            l.setId(UUID.randomUUID());
+            return l;
+        });
+
+        FieldSyncMutationRequest req = new FieldSyncMutationRequest(
+                mutId, projectId, taskId, "CUSTOMER_SIGNOFF",
+                -6.9039, 107.6382, 5.0, null, null,
+                null, null, null, null, null, "tenants/ops/cad-annotations/p1/sig.png", null, null, "Instalasi selesai", OffsetDateTime.now(),
+                "Budi Santoso", "SUBSCRIBER", "tenants/ops/cad-annotations/p1/sig.png", null
+        );
+
+        FieldSyncBatchResponse resp = service.syncBatch(new FieldSyncBatchRequest(List.of(req)), actorId, "tech@ops.kdua.net");
+
+        assertEquals(1, resp.appliedCount());
+        assertTrue(resp.results().get(0).message().contains("BAA PDF archived"));
+        verify(baaExportClient).renderFieldBaaPdf(eq("ops"), anyMap());
+        verify(fileManagerService).uploadBytesForOrganization(eq(org), anyString(), eq("application/pdf"), eq(fakePdf), eq("documents/technical"), anyString(), anyString(), anyList(), eq(false));
     }
 }

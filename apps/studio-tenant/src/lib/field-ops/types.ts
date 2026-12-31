@@ -4,7 +4,9 @@ export type FieldActionType =
   | "ONT_SCAN_INSTALL"
   | "SURVEY_PHOTO"
   | "STATUS_UPDATE"
-  | "CHECK_OUT";
+  | "CHECK_OUT"
+  | "CUSTOMER_SIGNOFF"
+  | "MATERIAL_USAGE";
 
 export interface FieldOfflineProjectItem {
   id: string;
@@ -63,6 +65,18 @@ export interface FieldOfflineSubscriptionItem {
   ontSerialNumber: string | null;
 }
 
+export interface FieldOfflineConsumableItem {
+  id: string;
+  projectId: string | null;
+  sku: string;
+  name: string;
+  category: string;
+  unit: string;
+  quantityOnHand: number;
+  unitCostIdr: number;
+  warehouseLocation: string | null;
+}
+
 export interface FieldOfflinePackDto {
   organizationId: string;
   organizationSlug: string;
@@ -75,6 +89,12 @@ export interface FieldOfflinePackDto {
   odps: FieldOfflineOdpItem[];
   onts: FieldOfflineOntItem[];
   subscriptions?: FieldOfflineSubscriptionItem[];
+  consumables?: FieldOfflineConsumableItem[];
+}
+
+export interface FieldMaterialLineRequest {
+  warehouseItemId: string;
+  quantityUsed: number;
 }
 
 export interface FieldSyncMutationRequest {
@@ -97,6 +117,10 @@ export interface FieldSyncMutationRequest {
   surveyTitle?: string | null;
   notes?: string | null;
   deviceRecordedAt: string;
+  signerName?: string | null;
+  signerRelation?: string | null;
+  signatureObjectKey?: string | null;
+  materials?: FieldMaterialLineRequest[] | null;
 }
 
 export interface FieldSyncBatchRequest {
@@ -160,6 +184,47 @@ export interface FieldOntLookupDto {
   subscriptionId: string | null;
   warehouseLocation: string | null;
   notes: string | null;
+}
+
+export interface FieldWorkOrderMaterialDto {
+  id: string;
+  projectId: string;
+  taskId: string;
+  warehouseItemId: string;
+  itemSku: string;
+  itemName: string;
+  unit: string;
+  quantityUsed: number;
+  unitCostIdr: number;
+  totalCostIdr: number;
+  notes: string | null;
+  recordedByUserId: string;
+  recordedAt: string;
+}
+
+export interface FieldCustomerSignoffDto {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  subscriptionId: string | null;
+  signerName: string;
+  signerRelation: string;
+  signatureObjectKey: string;
+  signatureSha256: string;
+  baaPdfObjectKey: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  notes: string | null;
+  signedAt: string;
+  recordedByUserId: string;
+}
+
+export interface FieldTaskSummaryDto {
+  taskId: string;
+  workLogs: FieldWorkLogDto[];
+  materials: FieldWorkOrderMaterialDto[];
+  totalMaterialCostIdr: number;
+  signoffs: FieldCustomerSignoffDto[];
 }
 
 export type OutboxSyncState =

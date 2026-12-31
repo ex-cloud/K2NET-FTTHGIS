@@ -22,7 +22,9 @@ import {
   CalendarClock,
   CheckCircle2,
   CreditCard,
+  Download,
   ExternalLink,
+  FileCheck2,
   Loader2,
   Plus,
   Receipt,
@@ -30,6 +32,7 @@ import {
   Wifi,
 } from "lucide-react";
 import type {
+  PublicActivationReport,
   PublicSubscriberInvoice,
   PublicSubscriberOverview,
   PublicSubscriberTicket,
@@ -53,10 +56,16 @@ function getTicketBadgeVariant(status: string): "secondary" | "destructive" | "o
 
 export function PublicOverviewTab({
   overview,
+  activationReports,
+  busyReportId,
+  onDownloadReport,
   onJumpInvoices,
   onJumpTickets,
 }: {
   overview: PublicSubscriberOverview;
+  activationReports?: PublicActivationReport[];
+  busyReportId?: string | null;
+  onDownloadReport?: (report: PublicActivationReport) => void;
   onJumpInvoices: () => void;
   onJumpTickets: () => void;
 }) {
@@ -205,6 +214,59 @@ export function PublicOverviewTab({
                 ))}
               </div>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {activationReports && activationReports.length > 0 && (
+        <Card className="border-border/70 bg-card">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <FileCheck2 className="size-4 text-muted-foreground" />
+              {t("billing.sc_pub_baa_title")}
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {t("billing.sc_pub_baa_desc")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {activationReports.map((r) => (
+              <div
+                key={r.id}
+                className="rounded-md border border-border bg-muted/20 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono font-semibold text-foreground">
+                      {r.contractNumber}
+                    </span>
+                    <Badge variant="outline" className="text-[10px] font-mono">
+                      {r.signerRelation}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {r.signerName} · {new Date(r.signedAt).toLocaleString()}
+                  </p>
+                </div>
+                {r.pdfAvailable && onDownloadReport && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={busyReportId === r.id}
+                    onClick={() => onDownloadReport(r)}
+                    className="shrink-0"
+                  >
+                    {busyReportId === r.id ? (
+                      <Loader2 className="size-3 mr-1 animate-spin" />
+                    ) : (
+                      <Download className="size-3 mr-1" />
+                    )}
+                    {t("billing.sc_pub_baa_download")}
+                  </Button>
+                )}
+              </div>
+            ))}
           </CardContent>
         </Card>
       )}

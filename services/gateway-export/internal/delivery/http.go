@@ -305,3 +305,30 @@ func (h *HTTPHandler) DownloadJob(c *gin.Context) {
 
 	c.Redirect(http.StatusFound, job.DownloadURL)
 }
+
+// POST /api/v1/export/field-baa-pdf
+// Synchronous internal endpoint rendering a white-label Berita Acara Aktivasi (BAA) PDF.
+func (h *HTTPHandler) ExportFieldBaaPdf(c *gin.Context) {
+	var req exporter.FieldBaaPdfRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": gin.H{"code": "BAD_REQUEST", "message": err.Error()}})
+		return
+	}
+
+	tenantSlug, err := h.resolveTenantSlug(c, req.TenantSlug)
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "error": gin.H{"code": "FORBIDDEN", "message": err.Error()}})
+		return
+	}
+	req.TenantSlug = tenantSlug
+
+	pdfBytes, err := exporter.GenerateFieldBaaPDF(&req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": gin.H{"code": "PDF_RENDER_FAILED", "message": err.Error()}})
+		return
+	}
+
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Disposition", "attachment; filename=\"field-baa.pdf\"")
+	c.Data(http.StatusOK, "application/pdf", pdfBytes)
+}

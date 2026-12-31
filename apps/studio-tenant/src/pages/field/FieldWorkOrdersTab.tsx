@@ -3,9 +3,12 @@ import {
   Camera,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Gauge,
   MapPin,
   Navigation,
+  Package,
+  PenTool,
   Search,
 } from "lucide-react";
 import { Badge, Button, Card, CardContent, Input } from "@k2net/ui";
@@ -13,19 +16,209 @@ import { useTranslation } from "@k2net/i18n";
 import type { FieldOfflineTaskItem } from "../../lib/field-ops";
 import type { FieldOpsSessionState } from "./useFieldOpsSession";
 import { FieldWorkOrderSheet, type WorkOrderActionMode } from "./FieldWorkOrderSheet";
+import { FieldMaterialUsageSheet } from "./FieldMaterialUsageSheet";
+import { FieldSignoffSheet } from "./FieldSignoffSheet";
 
 interface FieldWorkOrdersTabProps {
   session: FieldOpsSessionState;
 }
 
-type FilterKey = "all" | "mine" | "urgent";
+type FilterKey = "all" | "mine" | "urgent" | "sla_critical";
+
+interface SlaBadgeMeta {
+  breached: boolean;
+  critical: boolean;
+  formattedDuration: string;
+}
+
+function formatDurationCompact(absMs: number): string {
+  const totalMinutes = Math.max(1, Math.round(absMs / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const mins = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+function computeSlaMeta(dueDate: string | null, nowMs: number): SlaBadgeMeta | null {
+  if (!dueDate) return null;
+  const dueMs = Date.parse(dueDate);
+  if (!Number.isFinite(dueMs)) return null;
+  const diffMs = dueMs - nowMs;
+  return {
+    breached: diffMs < 0,
+    critical: diffMs <= 2 * 60 * 60 * 1000,
+    formattedDuration: formatDurationCompact(Math.abs(diffMs)),
+  };
+}
+
+function WorkOrderCardItem({
+  task,
+  projectName,
+  pendingCount,
+  slaMeta,
+  onOpenAction,
+  onOpenBom,
+  onOpenSignoff,
+}: {
+  task: FieldOfflineTaskItem;
+  projectName: string;
+  pendingCount: number;
+  slaMeta: SlaBadgeMeta | null;
+  onOpenAction: (task: FieldOfflineTaskItem, mode: WorkOrderActionMode) => void;
+  onOpenBom: (task: FieldOfflineTaskItem) => void;
+  onOpenSignoff: (task: FieldOfflineTaskItem) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Card className={slaMeta?.breached ? "border-destructive/50" : "border-border/80"}>
+      <CardContent className="p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-mono text-muted-foreground">
+                #{task.id.slice(0, 8).toUpperCase()}
+              </span>
+              <Badge variant="outline" className="text-[10px]">
+                {task.priority}
+              </Badge>
+              <Badge variant="secondary" className="text-[10px]">
+                {task.status}
+              </Badge>
+              {slaMeta && (
+                <Badge
+                  variant={slaMeta.breached || slaMeta.critical ? "destructive" : "outline"}
+                  className="text-[10px] font-mono gap-1"
+                >
+                  <Clock className="size-2.5" />
+                  {slaMeta.breached
+                    ? t("fieldOps.wo_sla_breached", { elapsed: slaMeta.formattedDuration })
+                    : t("fieldOps.wo_sla_remaining", { remaining: slaMeta.formattedDuration })}
+                </Badge>
+              )}
+              {pendingCount > 0 && (
+                <Badge variant="outline" className="text-[10px]">
+                  {t("fieldOps.pending_badge", { count: pendingCount })}
+                </Badge>
+              )}
+            </div>
+            <h3 className="text-sm font-semibold text-foreground leading-snug">
+              {task.title}
+            </h3>
+            <p className="text-[11px] text-muted-foreground">
+              {projectName}
+              {task.ticketSource ? ` · ${task.ticketSource}` : ""}
+            </p>
+          </div>
+          {task.latitude !== null && task.longitude !== null && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="shrink-0"
+              onClick={() =>
+                window.open(
+                  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${task.latitude},${task.longitude}`)}`,
+                  "_blank",
+                  "noopener,noreferrer"
+                )
+              }
+            >
+              <Navigation className="size-3 mr-1" />
+              {t("fieldOps.wo_nav_maps")}
+            </Button>
+          )}
+        </div>
+
+        {task.description && (
+          <p className="text-xs text-muted-foreground line-clamp-2">{task.description}</p>
+        )}
+
+        {/* Mobile-Friendly Action Grid (6 Actions: 4 Core + Material BoM + e-Sign BAA) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 border-t border-border/60">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9 justify-center"
+            onClick={() => onOpenAction(task, "CHECK_IN")}
+          >
+            <MapPin className="size-3.5 mr-1.5" />
+            {t("fieldOps.wo_action_checkin")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9 justify-center"
+            onClick={() => onOpenAction(task, "OPTICAL_MEASUREMENT")}
+          >
+            <Gauge className="size-3.5 mr-1.5" />
+            {t("fieldOps.wo_action_optical")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9 justify-center"
+            onClick={() => onOpenAction(task, "SURVEY_PHOTO")}
+          >
+            <Camera className="size-3.5 mr-1.5" />
+            {t("fieldOps.wo_action_photo")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9 justify-center"
+            onClick={() => onOpenBom(task)}
+          >
+            <Package className="size-3.5 mr-1.5" />
+            {t("fieldOps.wo_action_bom")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-9 justify-center"
+            onClick={() => onOpenSignoff(task)}
+          >
+            <PenTool className="size-3.5 mr-1.5" />
+            {t("fieldOps.wo_action_esign")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="default"
+            className="min-h-9 justify-center"
+            onClick={() => onOpenAction(task, "STATUS_UPDATE")}
+          >
+            <CheckCircle2 className="size-3.5 mr-1.5" />
+            {t("fieldOps.wo_action_update")}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
   const { t } = useTranslation();
   const [search, setSearch] = React.useState("");
   const [filter, setFilter] = React.useState<FilterKey>("all");
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
   const [activeTask, setActiveTask] = React.useState<FieldOfflineTaskItem | null>(null);
   const [actionMode, setActionMode] = React.useState<WorkOrderActionMode>("CHECK_IN");
+  const [bomTask, setBomTask] = React.useState<FieldOfflineTaskItem | null>(null);
+  const [signoffTask, setSignoffTask] = React.useState<FieldOfflineTaskItem | null>(null);
+
+  // Offline SLA countdown ticker (updates every 60s without any network calls)
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const projectNameById = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -36,7 +229,7 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
   const filteredTasks = React.useMemo(() => {
     const list = session.offlinePack?.tasks ?? [];
     const q = search.trim().toLowerCase();
-    return list.filter((item) => {
+    const matched = list.filter((item) => {
       if (session.selectedProjectId && item.projectId !== session.selectedProjectId) {
         return false;
       }
@@ -46,6 +239,10 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
       if (filter === "urgent" && item.priority !== "URGENT" && item.priority !== "HIGH") {
         return false;
       }
+      if (filter === "sla_critical") {
+        const sla = computeSlaMeta(item.dueDate, nowMs);
+        if (!sla || (!sla.breached && !sla.critical)) return false;
+      }
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -53,7 +250,12 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
         (item.description ?? "").toLowerCase().includes(q)
       );
     });
-  }, [session.offlinePack, session.selectedProjectId, session.actorId, filter, search]);
+
+    if (filter === "sla_critical") {
+      return [...matched].sort((a, b) => Date.parse(a.dueDate ?? "") - Date.parse(b.dueDate ?? ""));
+    }
+    return matched;
+  }, [session.offlinePack, session.selectedProjectId, session.actorId, filter, search, nowMs]);
 
   const openAction = (task: FieldOfflineTaskItem, mode: WorkOrderActionMode) => {
     setActiveTask(task);
@@ -73,12 +275,13 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
             className="pl-8 h-9 text-xs"
           />
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               ["all", "fieldOps.wo_filter_all"],
               ["mine", "fieldOps.wo_filter_mine"],
               ["urgent", "fieldOps.wo_filter_urgent"],
+              ["sla_critical", "fieldOps.wo_filter_sla_critical"],
             ] as const
           ).map(([key, labelKey]) => (
             <Button
@@ -111,107 +314,17 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
             const pendingForTask = session.outbox.filter(
               (m) => m.payload.taskId === task.id && m.syncState === "PENDING"
             ).length;
-
             return (
-              <Card key={task.id} className="border-border/80">
-                <CardContent className="p-3.5 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-mono text-muted-foreground">
-                          #{task.id.slice(0, 8).toUpperCase()}
-                        </span>
-                        <Badge variant="outline" className="text-[10px]">
-                          {task.priority}
-                        </Badge>
-                        <Badge variant="secondary" className="text-[10px]">
-                          {task.status}
-                        </Badge>
-                        {pendingForTask > 0 && (
-                          <Badge variant="outline" className="text-[10px]">
-                            {t("fieldOps.pending_badge", { count: pendingForTask })}
-                          </Badge>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-semibold text-foreground leading-snug">
-                        {task.title}
-                      </h3>
-                      <p className="text-[11px] text-muted-foreground">
-                        {projectNameById.get(task.projectId) ?? task.projectId.slice(0, 8)}
-                        {task.ticketSource ? ` · ${task.ticketSource}` : ""}
-                      </p>
-                    </div>
-                    {task.latitude !== null && task.longitude !== null && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        className="shrink-0"
-                        onClick={() =>
-                          window.open(
-                            `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${task.latitude},${task.longitude}`)}`,
-                            "_blank",
-                            "noopener,noreferrer"
-                          )
-                        }
-                      >
-                        <Navigation className="size-3 mr-1" />
-                        {t("fieldOps.wo_nav_maps")}
-                      </Button>
-                    )}
-                  </div>
-
-                  {task.description && (
-                    <p className="text-xs text-muted-foreground line-clamp-2">
-                      {task.description}
-                    </p>
-                  )}
-
-                  {/* Mobile-Friendly Action Row */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-border/60">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-9 justify-center"
-                      onClick={() => openAction(task, "CHECK_IN")}
-                    >
-                      <MapPin className="size-3.5 mr-1.5" />
-                      {t("fieldOps.wo_action_checkin")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-9 justify-center"
-                      onClick={() => openAction(task, "OPTICAL_MEASUREMENT")}
-                    >
-                      <Gauge className="size-3.5 mr-1.5" />
-                      {t("fieldOps.wo_action_optical")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-9 justify-center"
-                      onClick={() => openAction(task, "SURVEY_PHOTO")}
-                    >
-                      <Camera className="size-3.5 mr-1.5" />
-                      {t("fieldOps.wo_action_photo")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="default"
-                      className="min-h-9 justify-center"
-                      onClick={() => openAction(task, "STATUS_UPDATE")}
-                    >
-                      <CheckCircle2 className="size-3.5 mr-1.5" />
-                      {t("fieldOps.wo_action_update")}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+              <WorkOrderCardItem
+                key={task.id}
+                task={task}
+                projectName={projectNameById.get(task.projectId) ?? task.projectId.slice(0, 8)}
+                pendingCount={pendingForTask}
+                slaMeta={computeSlaMeta(task.dueDate, nowMs)}
+                onOpenAction={openAction}
+                onOpenBom={setBomTask}
+                onOpenSignoff={setSignoffTask}
+              />
             );
           })}
         </div>
@@ -223,6 +336,16 @@ export function FieldWorkOrdersTab({ session }: FieldWorkOrdersTabProps) {
         geofenceLimitMeters={session.offlinePack?.geofenceWarningMeters ?? 250}
         session={session}
         onClose={() => setActiveTask(null)}
+      />
+      <FieldMaterialUsageSheet
+        task={bomTask}
+        session={session}
+        onClose={() => setBomTask(null)}
+      />
+      <FieldSignoffSheet
+        task={signoffTask}
+        session={session}
+        onClose={() => setSignoffTask(null)}
       />
     </div>
   );

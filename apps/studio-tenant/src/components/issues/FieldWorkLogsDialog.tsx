@@ -2,11 +2,14 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Download,
   ExternalLink,
+  FileCheck2,
   Gauge,
   Image as ImageIcon,
   Loader2,
   MapPin,
+  Package,
   QrCode,
   RefreshCw,
 } from "lucide-react";
@@ -19,8 +22,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@k2net/ui";
+import { toast } from "sonner";
 import { useTranslation } from "@k2net/i18n";
-import { fetchFieldWorkLogs, type FieldWorkLogDto } from "../../lib/field-ops";
+import {
+  downloadFieldSignoffBaaPdf,
+  fetchFieldTaskSummary,
+  regenerateFieldSignoffBaa,
+  type FieldCustomerSignoffDto,
+  type FieldTaskSummaryDto,
+  type FieldWorkLogDto,
+  type FieldWorkOrderMaterialDto,
+} from "../../lib/field-ops";
 import { getApiAuthToken, getImpersonationSessionId } from "../../lib/api-client";
 import { extractTenantSlug } from "../../lib/keycloak-config";
 
@@ -31,6 +43,8 @@ interface FieldWorkLogsDialogProps {
   taskId: string | null;
   taskTitle: string;
 }
+
+type NocDrawerTab = "logs" | "bom" | "esign";
 
 function AuthenticatedFieldPhoto({ objectKey, alt }: { objectKey: string; alt: string }) {
   const { t } = useTranslation();
@@ -88,23 +102,21 @@ function AuthenticatedFieldPhoto({ objectKey, alt }: { objectKey: string; alt: s
   }
 
   return (
-    <a
-      href={blobUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="block mt-1.5"
-    >
+    <a href={blobUrl} target="_blank" rel="noopener noreferrer" className="block mt-1.5">
       <img
         src={blobUrl}
         alt={alt}
-        className="w-full max-h-48 object-cover rounded-md border border-border hover:opacity-95 transition-opacity"
+        className="w-full max-h-48 object-contain rounded-md border border-border bg-background hover:opacity-95 transition-opacity"
       />
     </a>
   );
 }
 
 function getOpticalQualityMeta(dbm: number): {
-  labelKey: "fieldOps.wo_optical_critical" | "fieldOps.wo_optical_warning" | "fieldOps.wo_optical_optimal";
+  labelKey:
+    | "fieldOps.wo_optical_critical"
+    | "fieldOps.wo_optical_warning"
+    | "fieldOps.wo_optical_optimal";
   variant: "destructive" | "secondary" | "outline";
 } {
   if (dbm < -25) return { labelKey: "fieldOps.wo_optical_critical", variant: "destructive" };
@@ -148,7 +160,6 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
         </span>
       </div>
 
-      {/* Telemetry Pills */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {hasGps && (
           <div className="flex items-center gap-1.5">
@@ -214,6 +225,172 @@ function FieldWorkLogCard({ item }: { item: FieldWorkLogDto }) {
   );
 }
 
+function MaterialBomSection({
+  materials,
+  totalCost,
+}: {
+  materials: FieldWorkOrderMaterialDto[];
+  totalCost: number;
+}) {
+  const { t, formatCurrency } = useTranslation();
+
+  if (materials.length === 0) {
+    return (
+      <div className="py-10 text-center space-y-2">
+        <Package className="size-7 mx-auto text-muted-foreground/60" />
+        <p className="text-xs text-muted-foreground">{t("fieldOps.noc_bom_empty")}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 flex items-center justify-between text-xs">
+        <span className="font-medium text-muted-foreground">{t("fieldOps.bom_total_cogs")}</span>
+        <Badge variant="secondary" className="font-mono text-xs">
+          {formatCurrency(Number(totalCost || 0))}
+        </Badge>
+      </div>
+
+      {materials.map((m) => (
+        <div key={m.id} className="rounded-lg border border-border bg-card p-3 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">{m.itemName}</p>
+              <p className="text-[11px] font-mono text-muted-foreground">
+                {m.itemSku} · {m.quantityUsed} {m.unit} × {formatCurrency(Number(m.unitCostIdr || 0))}
+              </p>
+            </div>
+            <Badge variant="outline" className="font-mono text-[11px] shrink-0">
+              {formatCurrency(Number(m.totalCostIdr || 0))}
+            </Badge>
+          </div>
+          {m.notes && <p className="text-[11px] text-muted-foreground">{m.notes}</p>}
+          <p className="text-[10px] font-mono text-muted-foreground">
+            {new Date(m.recordedAt).toLocaleString()}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SignoffBaaSection({
+  signoffs,
+  onRefetch,
+}: {
+  signoffs: FieldCustomerSignoffDto[];
+  onRefetch: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const handleDownload = async (signoffId: string) => {
+    setBusyId(signoffId);
+    try {
+      const { blob, fileName } = await downloadFieldSignoffBaaPdf(signoffId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("common.error_occurred"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRegenerate = async (signoffId: string) => {
+    setBusyId(signoffId);
+    try {
+      await regenerateFieldSignoffBaa(signoffId);
+      toast.success(t("fieldOps.noc_baa_regenerated_ok"));
+      onRefetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("common.error_occurred"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (signoffs.length === 0) {
+    return (
+      <div className="py-10 text-center space-y-2">
+        <FileCheck2 className="size-7 mx-auto text-muted-foreground/60" />
+        <p className="text-xs text-muted-foreground">{t("fieldOps.noc_esign_empty")}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {signoffs.map((s) => {
+        const busy = busyId === s.id;
+        return (
+          <div key={s.id} className="rounded-lg border border-border bg-card p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-foreground">{s.signerName}</span>
+                <Badge variant="outline" className="text-[10px] font-mono">
+                  {s.signerRelation}
+                </Badge>
+              </div>
+              <span className="text-[10px] font-mono text-muted-foreground">
+                {new Date(s.signedAt).toLocaleString()}
+              </span>
+            </div>
+
+            {s.signatureObjectKey && (
+              <AuthenticatedFieldPhoto
+                objectKey={s.signatureObjectKey}
+                alt={`Signature by ${s.signerName}`}
+              />
+            )}
+
+            <p className="text-[10px] font-mono text-muted-foreground break-all">
+              {t("fieldOps.noc_baa_sha_label")}: {s.signatureSha256}
+            </p>
+            {s.notes && <p className="text-xs text-muted-foreground">{s.notes}</p>}
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {s.baaPdfObjectKey && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="default"
+                  disabled={busy}
+                  onClick={() => void handleDownload(s.id)}
+                >
+                  {busy ? (
+                    <Loader2 className="size-3 mr-1 animate-spin" />
+                  ) : (
+                    <Download className="size-3 mr-1" />
+                  )}
+                  {t("fieldOps.noc_baa_download")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void handleRegenerate(s.id)}
+              >
+                <RefreshCw className={`size-3 mr-1 ${busy ? "animate-spin" : ""}`} />
+                {t("fieldOps.noc_baa_regenerate")}
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function FieldWorkLogsDialog({
   open,
   onOpenChange,
@@ -222,20 +399,19 @@ export function FieldWorkLogsDialog({
   taskTitle,
 }: FieldWorkLogsDialogProps) {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = React.useState<NocDrawerTab>("logs");
 
-  const logsQuery = useQuery<FieldWorkLogDto[]>({
-    queryKey: ["field-work-logs", projectId, taskId],
-    queryFn: () =>
-      fetchFieldWorkLogs({
-        projectId: projectId || undefined,
-        taskId: taskId || undefined,
-        limit: 50,
-      }),
+  const summaryQuery = useQuery<FieldTaskSummaryDto>({
+    queryKey: ["field-task-summary", projectId, taskId],
+    queryFn: () => fetchFieldTaskSummary(taskId!),
     enabled: Boolean(open && taskId),
     staleTime: 15_000,
   });
 
-  const logs = logsQuery.data ?? [];
+  const logs = summaryQuery.data?.workLogs ?? [];
+  const materials = summaryQuery.data?.materials ?? [];
+  const signoffs = summaryQuery.data?.signoffs ?? [];
+  const totalMaterialCost = summaryQuery.data?.totalMaterialCostIdr ?? 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -254,29 +430,66 @@ export function FieldWorkLogsDialog({
               type="button"
               size="sm"
               variant="outline"
-              disabled={logsQuery.isFetching}
-              onClick={() => void logsQuery.refetch()}
+              disabled={summaryQuery.isFetching}
+              onClick={() => void summaryQuery.refetch()}
             >
               <RefreshCw
-                className={`size-3.5 ${logsQuery.isFetching ? "animate-spin" : ""}`}
+                className={`size-3.5 ${summaryQuery.isFetching ? "animate-spin" : ""}`}
               />
             </Button>
           </div>
         </DialogHeader>
 
+        {/* Sub-Tabs: Field Logs | Material BoM | e-Sign & BAA */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-2.5">
+          <Button
+            type="button"
+            size="xs"
+            variant={activeTab === "logs" ? "default" : "outline"}
+            onClick={() => setActiveTab("logs")}
+          >
+            {t("fieldOps.noc_tab_logs", { count: logs.length })}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant={activeTab === "bom" ? "default" : "outline"}
+            onClick={() => setActiveTab("bom")}
+          >
+            {t("fieldOps.noc_tab_bom", { count: materials.length })}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant={activeTab === "esign" ? "default" : "outline"}
+            onClick={() => setActiveTab("esign")}
+          >
+            {t("fieldOps.noc_tab_esign", { count: signoffs.length })}
+          </Button>
+        </div>
+
         <div className="space-y-2.5 py-1">
-          {logsQuery.isLoading ? (
+          {summaryQuery.isLoading ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               <span>{t("common.loading")}</span>
             </div>
-          ) : logs.length === 0 ? (
-            <div className="py-10 text-center space-y-2">
-              <MapPin className="size-7 mx-auto text-muted-foreground/60" />
-              <p className="text-xs text-muted-foreground">{t("fieldOps.noc_logs_empty")}</p>
-            </div>
+          ) : activeTab === "logs" ? (
+            logs.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <MapPin className="size-7 mx-auto text-muted-foreground/60" />
+                <p className="text-xs text-muted-foreground">{t("fieldOps.noc_logs_empty")}</p>
+              </div>
+            ) : (
+              logs.map((item) => <FieldWorkLogCard key={item.id} item={item} />)
+            )
+          ) : activeTab === "bom" ? (
+            <MaterialBomSection materials={materials} totalCost={totalMaterialCost} />
           ) : (
-            logs.map((item) => <FieldWorkLogCard key={item.id} item={item} />)
+            <SignoffBaaSection
+              signoffs={signoffs}
+              onRefetch={() => void summaryQuery.refetch()}
+            />
           )}
         </div>
       </DialogContent>

@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -72,6 +73,18 @@ public final class FieldOpsDtos {
             String ontSerialNumber
     ) {}
 
+    public record FieldOfflineConsumableItem(
+            UUID id,
+            UUID projectId,
+            String sku,
+            String name,
+            String category,
+            String unit,
+            Integer quantityOnHand,
+            BigDecimal unitCostIdr,
+            String warehouseLocation
+    ) {}
+
     public record FieldOfflinePackDto(
             UUID organizationId,
             String organizationSlug,
@@ -83,7 +96,13 @@ public final class FieldOpsDtos {
             List<FieldOfflineTaskItem> tasks,
             List<FieldOfflineOdpItem> odps,
             List<FieldOfflineOntItem> onts,
-            List<FieldOfflineSubscriptionItem> subscriptions
+            List<FieldOfflineSubscriptionItem> subscriptions,
+            List<FieldOfflineConsumableItem> consumables
+    ) {}
+
+    public record FieldMaterialLineRequest(
+            @NotNull UUID warehouseItemId,
+            @NotNull Integer quantityUsed
     ) {}
 
     public record FieldSyncMutationRequest(
@@ -105,8 +124,39 @@ public final class FieldOpsDtos {
             String surveyCategory,
             String surveyTitle,
             String notes,
-            OffsetDateTime deviceRecordedAt
-    ) {}
+            OffsetDateTime deviceRecordedAt,
+            String signerName,
+            String signerRelation,
+            String signatureObjectKey,
+            List<@Valid FieldMaterialLineRequest> materials
+    ) {
+        public FieldSyncMutationRequest(
+                UUID clientMutationId,
+                UUID projectId,
+                UUID taskId,
+                String actionType,
+                Double latitude,
+                Double longitude,
+                Double gpsAccuracyMeters,
+                Double targetLatitude,
+                Double targetLongitude,
+                Double opticalRxDbm,
+                String targetStatus,
+                String ontSerialNumber,
+                String ontTargetStatus,
+                UUID subscriptionId,
+                String photoObjectKey,
+                String surveyCategory,
+                String surveyTitle,
+                String notes,
+                OffsetDateTime deviceRecordedAt
+        ) {
+            this(clientMutationId, projectId, taskId, actionType, latitude, longitude, gpsAccuracyMeters,
+                    targetLatitude, targetLongitude, opticalRxDbm, targetStatus, ontSerialNumber, ontTargetStatus,
+                    subscriptionId, photoObjectKey, surveyCategory, surveyTitle, notes, deviceRecordedAt,
+                    null, null, null, null);
+        }
+    }
 
     public record FieldSyncBatchRequest(
             @NotEmpty @Size(max = 100) List<@Valid FieldSyncMutationRequest> mutations
@@ -169,5 +219,46 @@ public final class FieldOpsDtos {
             UUID subscriptionId,
             String warehouseLocation,
             String notes
+    ) {}
+
+    public record FieldWorkOrderMaterialDto(
+            UUID id,
+            UUID projectId,
+            UUID taskId,
+            UUID warehouseItemId,
+            String itemSku,
+            String itemName,
+            String unit,
+            Integer quantityUsed,
+            BigDecimal unitCostIdr,
+            BigDecimal totalCostIdr,
+            String notes,
+            UUID recordedByUserId,
+            OffsetDateTime recordedAt
+    ) {}
+
+    public record FieldCustomerSignoffDto(
+            UUID id,
+            UUID projectId,
+            UUID taskId,
+            UUID subscriptionId,
+            String signerName,
+            String signerRelation,
+            String signatureObjectKey,
+            String signatureSha256,
+            String baaPdfObjectKey,
+            Double latitude,
+            Double longitude,
+            String notes,
+            OffsetDateTime signedAt,
+            UUID recordedByUserId
+    ) {}
+
+    public record FieldTaskSummaryDto(
+            UUID taskId,
+            List<FieldWorkLogDto> workLogs,
+            List<FieldWorkOrderMaterialDto> materials,
+            BigDecimal totalMaterialCostIdr,
+            List<FieldCustomerSignoffDto> signoffs
     ) {}
 }
