@@ -1,0 +1,22 @@
+appId: ${MOBILE_APP_ID:-net.kdua.field}
+name: "Gate 1 & Gate 2 — Device Eligibility & Workspace Onboarding"
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    text: "Device Security & Eligibility Check|Pemeriksaan Keamanan & Kelayakan Perangkat"
+- assertVisible:
+    text: "Operating System Version|Versi Sistem Operasi"
+- assertVisible:
+    text: "Anti-Mock GPS Guard|Proteksi Anti-Fake GPS"
+- tapOn:
+    text: "Continue to Workspace|Lanjut ke Workspace"
+- assertVisible:
+    text: "Connect to ISP Workspace|Hubungkan ke Workspace ISP"
+- tapOn:
+    id: "workspace-input"
+- inputText: "ops"
+- tapOn:
+    text: "Connect Workspace|Hubungkan Workspace"
+- assertVisible:
+    text: "Sign In with Enterprise SSO|Masuk dengan SSO Enterprise"

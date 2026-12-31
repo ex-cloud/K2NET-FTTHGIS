@@ -1,0 +1,18 @@
+appId: ${MOBILE_APP_ID:-net.kdua.field}
+name: "Gate 4 — App Version Tab, Patch Checker & Offline Work Orders"
+---
+- launchApp
+- assertVisible:
+    text: "Work Orders|Tiket Kerja"
+- tapOn:
+    text: "App|Aplikasi"
+- assertVisible:
+    text: "App Version & Patch Updates|Versi Aplikasi & Pembaruan Patch"
+- tapOn:
+    text: "Check for Updates|Cek Pembaruan"
+- assertVisible:
+    text: "Up to Date|Sudah Terbaru|Patch Available|Patch Tersedia"
+- tapOn:
+    text: "ODP Map|Peta ODP"
+- assertVisible:
+    text: "Offline Maps|Peta Offline"

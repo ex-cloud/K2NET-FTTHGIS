@@ -31,6 +31,7 @@ import { parseDomain } from "../../lib/domain";
 import { useTranslation } from "@k2net/i18n";
 import { BrandingSettingsSection } from "../../components/settings/BrandingSettingsSection";
 import { SecuritySiemStreamingCard } from "../../components/settings/SecuritySiemStreamingCard";
+import { TenantMobileSecurityCard } from "../../components/settings/TenantMobileSecurityCard";
 import { TenantIpGeofencingCard, type IpPolicyMode } from "../../components/settings/TenantIpGeofencingCard";
 import { TenantSudoPolicyCard, type TenantSecurityPolicyResponse } from "../../components/settings/TenantSudoPolicyCard";
 import { SsoSettingsSection } from "./SsoSettingsSection";
@@ -354,6 +355,7 @@ function SecuritySettingsSection({ slug }: { slug?: string }) {
     </Card>
 
     <SecuritySiemStreamingCard slug={slug} />
+    <TenantMobileSecurityCard />
   </>
   );
 }

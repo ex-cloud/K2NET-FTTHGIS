@@ -1,0 +1,70 @@
+name: Mobile Field App — iOS CI & TestFlight Build
+
+on:
+  push:
+    tags:
+      - "mobile-v*"
+  workflow_dispatch:
+    inputs:
+      export_testflight:
+        description: "Archive & export signed IPA when Apple Signing secrets are configured"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: mobile-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build & Validate iOS 15+ Project (Xcode 16)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Mobile Quality Gate (TS, ESLint 0-warn, Vitest & Vite Build)
+        run: |
+          pnpm --filter @k2net/mobile-field typecheck
+          pnpm --filter @k2net/mobile-field lint
+          pnpm --filter @k2net/mobile-field test
+          pnpm --filter @k2net/mobile-field build
+
+      - name: Sync Capacitor iOS Project & Apply Privacy Manifest
+        working-directory: apps/mobile-field
+        env:
+          MOBILE_APP_ID: ${{ vars.MOBILE_APP_ID || 'net.kdua.field' }}
+          MOBILE_APP_NAME: ${{ vars.MOBILE_APP_NAME || 'K2NET Field' }}
+          MOBILE_DEEP_LINK_SCHEME: ${{ vars.MOBILE_DEEP_LINK_SCHEME || 'k2netfield' }}
+        run: |
+          mkdir -p /tmp/ios-overlays
+          cp ios/App/App/PrivacyInfo.xcprivacy /tmp/ios-overlays/PrivacyInfo.xcprivacy
+          if [ ! -d ios/App/App.xcodeproj ]; then
+            rm -rf ios
+            npx cap add ios
+          fi
+          cp /tmp/ios-overlays/PrivacyInfo.xcprivacy ios/App/App/PrivacyInfo.xcprivacy
+          npx cap sync ios
+
+      - name: Build iOS Simulator Verification Target (No Signing Required)
+        working-directory: apps/mobile-field/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build

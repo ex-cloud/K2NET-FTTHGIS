@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CheckCircle2, Loader2, MapPin, UserPlus } from "lucide-react";
+import { CheckCircle2, Loader2, MapPin, Navigation, UserPlus } from "lucide-react";
 import {
   Badge,
   Button,
@@ -19,6 +19,10 @@ import {
   SelectValue,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
+import {
+  computeHaversineMeters,
+  type LiveTechnicianLocationDto,
+} from "../../../lib/field-ops";
 
 export interface DispatchedTask {
   id: string;
@@ -32,6 +36,8 @@ export interface DispatchedTask {
   assigneeId?: string;
   referenceType?: string;
   referenceId?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   createdAt?: string;
 }
 
@@ -141,9 +147,14 @@ export function DispatcherCardsGrid({
   );
 }
 
+function formatCompactMeters(meters: number): string {
+  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
 export function AssignTechnicianDialog({
   target,
   staffOptions,
+  liveLocations = [],
   selectedTechId,
   onSelectTech,
   isPending,
@@ -152,6 +163,7 @@ export function AssignTechnicianDialog({
 }: {
   target: DispatchedTask | null;
   staffOptions: OrgMemberOption[];
+  liveLocations?: LiveTechnicianLocationDto[];
   selectedTechId: string;
   onSelectTech: (id: string) => void;
   isPending: boolean;
@@ -159,6 +171,39 @@ export function AssignTechnicianDialog({
   onConfirm: () => void;
 }) {
   const { t } = useTranslation();
+
+  // Smart Nearest-Technician Ranking based on live GPS telemetry + Haversine distance
+  const rankedOptions = React.useMemo(() => {
+    const locByUserId = new Map<string, LiveTechnicianLocationDto>();
+    liveLocations.forEach((loc) => locByUserId.set(loc.technicianUserId, loc));
+
+    const hasTaskCoords =
+      typeof target?.latitude === "number" && typeof target?.longitude === "number";
+
+    return staffOptions
+      .map((member) => {
+        const value = member.userId || member.id;
+        const live = locByUserId.get(value);
+        const distanceMeters =
+          live && hasTaskCoords
+            ? computeHaversineMeters(
+                target!.latitude!,
+                target!.longitude!,
+                live.latitude,
+                live.longitude
+              )
+            : null;
+        return { member, value, live, distanceMeters };
+      })
+      .sort((a, b) => {
+        if (a.distanceMeters !== null && b.distanceMeters !== null) {
+          return a.distanceMeters - b.distanceMeters;
+        }
+        if (a.live && !b.live) return -1;
+        if (!a.live && b.live) return 1;
+        return 0;
+      });
+  }, [liveLocations, staffOptions, target]);
 
   return (
     <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
@@ -176,6 +221,13 @@ export function AssignTechnicianDialog({
             </div>
           </div>
 
+          {liveLocations.length > 0 && (
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Navigation className="size-3.5 text-foreground shrink-0" />
+              <span>{t("fieldOps.noc_live_assign_nearest")}</span>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <Label className="text-xs">{t("issues.select_technician")}</Label>
             <Select value={selectedTechId} onValueChange={onSelectTech}>
@@ -183,14 +235,20 @@ export function AssignTechnicianDialog({
                 <SelectValue placeholder={t("issues.select_technician_placeholder")} />
               </SelectTrigger>
               <SelectContent>
-                {staffOptions.map((member) => {
-                  const value = member.userId || member.id;
-                  const label = member.fullName
+                {rankedOptions.map(({ member, value, live, distanceMeters }, index) => {
+                  const baseLabel = member.fullName
                     ? `${member.fullName} (${member.email || member.roleName || "Staff"})`
                     : member.email || value;
+                  const liveTag =
+                    distanceMeters !== null
+                      ? ` · ${index === 0 ? t("fieldOps.noc_live_nearest_badge", { dist: formatCompactMeters(distanceMeters) }) : formatCompactMeters(distanceMeters)}`
+                      : live
+                        ? ` · ${live.dutyStatus}`
+                        : "";
                   return (
                     <SelectItem key={value} value={value} className="text-xs">
-                      {label}
+                      {baseLabel}
+                      {liveTag}
                     </SelectItem>
                   );
                 })}

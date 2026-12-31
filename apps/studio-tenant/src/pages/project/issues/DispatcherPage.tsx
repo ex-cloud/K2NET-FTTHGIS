@@ -8,6 +8,8 @@ import {
   AlertCircle,
   Play,
   UserPlus,
+  Radio,
+  Map as MapIcon,
 } from "lucide-react";
 import {
   EnterpriseCommandCenterShell,
@@ -33,6 +35,11 @@ import { apiClient } from "../../../lib/api-client";
 import { extractTenantSlug } from "../../../lib/keycloak-config";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { FieldWorkLogsDialog } from "../../../components/issues/FieldWorkLogsDialog";
+import { fetchLiveTechnicianLocations } from "../../../lib/field-ops";
+import {
+  LiveTechniciansRadarDialog,
+  ProjectOfflineMapBundlesDialog,
+} from "./LiveTechniciansPanel";
 import {
   AssignTechnicianDialog,
   DispatcherCardsGrid,
@@ -41,6 +48,132 @@ import {
 } from "./DispatcherParts";
 
 const STATUS_FILTER_OPTIONS = ["ALL", "TODO", "IN_PROGRESS", "WAITING", "RESOLVED"] as const;
+
+function buildDispatcherColumns({
+  t,
+  staffMap,
+  canAssign,
+  canUpdate,
+  isStatusPending,
+  onOpenAssign,
+  onSetFieldLogTask,
+  onStatusChange,
+}: {
+  t: ReturnType<typeof useTranslation>["t"];
+  staffMap: Map<string, string>;
+  canAssign: boolean;
+  canUpdate: boolean;
+  isStatusPending: boolean;
+  onOpenAssign: (task: DispatchedTask) => void;
+  onSetFieldLogTask: (task: DispatchedTask) => void;
+  onStatusChange: (taskId: string, status: string) => void;
+}): ColumnDef<DispatchedTask>[] {
+  return [
+    {
+      accessorKey: "title",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("issues.active_task")} />
+      ),
+      cell: ({ row }) => {
+        const item = row.original;
+        return (
+          <div className="min-w-0">
+            <div className="font-medium text-xs text-foreground truncate max-w-[260px]">
+              {item.title}
+            </div>
+            <div className="font-mono text-[10px] text-muted-foreground">
+              {item.obsidianRef || item.referenceId || item.id.slice(0, 8)}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: "assigneeId",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("issues.assigned_technician")} />
+      ),
+      cell: ({ row }) => {
+        const raw = row.original.assigneeId;
+        const resolved = raw ? staffMap.get(raw) || raw : null;
+        return resolved ? (
+          <span className="text-xs font-medium text-foreground">{resolved}</span>
+        ) : (
+          <Badge variant="outline" className="text-[10px] font-mono text-muted-foreground">
+            {t("issues.unassigned_label")}
+          </Badge>
+        );
+      },
+    },
+    {
+      accessorKey: "priority",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("issues.priority")} />
+      ),
+      cell: ({ row }) => (
+        <Badge variant="outline" className="text-[10px] font-mono">
+          {row.original.priority || "NORMAL"}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: "status",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("common.status")} />
+      ),
+      cell: ({ row }) => (
+        <Badge variant="secondary" className="text-[10px] font-mono">
+          {row.original.status}
+        </Badge>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">{t("common.actions")}</span>,
+      cell: ({ row }) => {
+        const item = row.original;
+        const st = (item.status || "").toUpperCase();
+        const isTerminal = st === "RESOLVED" || st === "CLOSED";
+        return (
+          <div className="flex items-center justify-end gap-1.5">
+            <Button size="xs" variant="outline" onClick={() => onSetFieldLogTask(item)}>
+              <MapPin className="size-3 mr-1" />
+              {t("fieldOps.noc_logs_btn")}
+            </Button>
+            {canAssign && !isTerminal && (
+              <Button size="xs" variant="outline" onClick={() => onOpenAssign(item)}>
+                <UserPlus className="size-3 mr-1" />
+                {t("issues.action_assign")}
+              </Button>
+            )}
+            {canUpdate && st !== "IN_PROGRESS" && !isTerminal && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={isStatusPending}
+                onClick={() => onStatusChange(item.id, "IN_PROGRESS")}
+              >
+                <Play className="size-3 mr-1" />
+                {t("issues.action_start")}
+              </Button>
+            )}
+            {canUpdate && !isTerminal && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={isStatusPending}
+                onClick={() => onStatusChange(item.id, "RESOLVED")}
+              >
+                <CheckCircle2 className="size-3 mr-1" />
+                {t("issues.action_resolve")}
+              </Button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+}
 
 export function DispatcherPage() {
   const { t } = useTranslation();
@@ -61,9 +194,26 @@ export function DispatcherPage() {
 
   const [assignTarget, setAssignTarget] = React.useState<DispatchedTask | null>(null);
   const [selectedTechId, setSelectedTechId] = React.useState<string>("");
+  const [showLiveRadar, setShowLiveRadar] = React.useState(false);
+  const [showMapBundles, setShowMapBundles] = React.useState(false);
 
   const canAssign = canAccess("ticket.assign") || canAccess("ticket.update");
   const canUpdate = canAccess("ticket.update");
+  const canManageMaps = canAccess("network.manage");
+
+  const { data: liveLocations = [], isLoading: isLoadingLiveLocations } = useQuery({
+    queryKey: ["field-live-locations", projectId],
+    queryFn: async () => {
+      try {
+        return await fetchLiveTechnicianLocations(projectId || undefined);
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(projectId),
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
 
   const {
     data: dispatchData,
@@ -214,111 +364,17 @@ export function DispatcherPage() {
   };
 
   const columns = React.useMemo<ColumnDef<DispatchedTask>[]>(
-    () => [
-      {
-        accessorKey: "title",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("issues.active_task")} />
-        ),
-        cell: ({ row }) => {
-          const item = row.original;
-          return (
-            <div className="min-w-0">
-              <div className="font-medium text-xs text-foreground truncate max-w-[260px]">
-                {item.title}
-              </div>
-              <div className="font-mono text-[10px] text-muted-foreground">
-                {item.obsidianRef || item.referenceId || item.id.slice(0, 8)}
-              </div>
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: "assigneeId",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("issues.assigned_technician")} />
-        ),
-        cell: ({ row }) => {
-          const raw = row.original.assigneeId;
-          const resolved = raw ? staffMap.get(raw) || raw : null;
-          return resolved ? (
-            <span className="text-xs font-medium text-foreground">{resolved}</span>
-          ) : (
-            <Badge variant="outline" className="text-[10px] font-mono text-muted-foreground">
-              {t("issues.unassigned_label")}
-            </Badge>
-          );
-        },
-      },
-      {
-        accessorKey: "priority",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("issues.priority")} />
-        ),
-        cell: ({ row }) => (
-          <Badge variant="outline" className="text-[10px] font-mono">
-            {row.original.priority || "NORMAL"}
-          </Badge>
-        ),
-      },
-      {
-        accessorKey: "status",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("common.status")} />
-        ),
-        cell: ({ row }) => (
-          <Badge variant="secondary" className="text-[10px] font-mono">
-            {row.original.status}
-          </Badge>
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">{t("common.actions")}</span>,
-        cell: ({ row }) => {
-          const item = row.original;
-          const st = (item.status || "").toUpperCase();
-          const isTerminal = st === "RESOLVED" || st === "CLOSED";
-          return (
-            <div className="flex items-center justify-end gap-1.5">
-              <Button size="xs" variant="outline" onClick={() => setFieldLogTask(item)}>
-                <MapPin className="size-3 mr-1" />
-                {t("fieldOps.noc_logs_btn")}
-              </Button>
-              {canAssign && !isTerminal && (
-                <Button size="xs" variant="outline" onClick={() => handleOpenAssign(item)}>
-                  <UserPlus className="size-3 mr-1" />
-                  {t("issues.action_assign")}
-                </Button>
-              )}
-              {canUpdate && st !== "IN_PROGRESS" && !isTerminal && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={statusMutation.isPending}
-                  onClick={() => statusMutation.mutate({ taskId: item.id, status: "IN_PROGRESS" })}
-                >
-                  <Play className="size-3 mr-1" />
-                  {t("issues.action_start")}
-                </Button>
-              )}
-              {canUpdate && !isTerminal && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={statusMutation.isPending}
-                  onClick={() => statusMutation.mutate({ taskId: item.id, status: "RESOLVED" })}
-                >
-                  <CheckCircle2 className="size-3 mr-1" />
-                  {t("issues.action_resolve")}
-                </Button>
-              )}
-            </div>
-          );
-        },
-      },
-    ],
+    () =>
+      buildDispatcherColumns({
+        t,
+        staffMap,
+        canAssign,
+        canUpdate,
+        isStatusPending: statusMutation.isPending,
+        onOpenAssign: handleOpenAssign,
+        onSetFieldLogTask: setFieldLogTask,
+        onStatusChange: (taskId, status) => statusMutation.mutate({ taskId, status }),
+      }),
     [canAssign, canUpdate, handleOpenAssign, staffMap, statusMutation, t]
   );
 
@@ -333,6 +389,28 @@ export function DispatcherPage() {
           { label: t("issues.kpi_dispatched"), count: kpiStats.dispatched },
           { label: t("issues.kpi_unassigned"), count: kpiStats.unassigned, variant: "muted" },
         ]}
+        actions={
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowLiveRadar(true)}
+            >
+              <Radio className="size-3.5 mr-1.5" />
+              {t("fieldOps.noc_live_radar_btn", { count: liveLocations.length })}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowMapBundles(true)}
+            >
+              <MapIcon className="size-3.5 mr-1.5" />
+              {t("fieldOps.noc_pmtiles_btn")}
+            </Button>
+          </div>
+        }
         kpiGrid={
           <EnterpriseKpiGrid columns={4}>
             <RichKpiCard
@@ -425,11 +503,24 @@ export function DispatcherPage() {
       <AssignTechnicianDialog
         target={assignTarget}
         staffOptions={staffOptions}
+        liveLocations={liveLocations}
         selectedTechId={selectedTechId}
         onSelectTech={setSelectedTechId}
         isPending={assignMutation.isPending}
         onClose={() => setAssignTarget(null)}
         onConfirm={handleConfirmAssign}
+      />
+      <LiveTechniciansRadarDialog
+        open={showLiveRadar}
+        onOpenChange={setShowLiveRadar}
+        locations={liveLocations}
+        isLoading={isLoadingLiveLocations}
+      />
+      <ProjectOfflineMapBundlesDialog
+        open={showMapBundles}
+        onOpenChange={setShowMapBundles}
+        projectId={projectId}
+        canManage={canManageMaps}
       />
       <FieldWorkLogsDialog
         open={Boolean(fieldLogTask)}

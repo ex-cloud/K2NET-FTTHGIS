@@ -1,0 +1,159 @@
+name: Mobile Field App — Android CI & APK/AAB Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile-field/**"
+      - "packages/map/**"
+      - "packages/i18n/src/locales/*/fieldOps.json"
+      - ".github/workflows/mobile-android.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/mobile-field/**"
+      - "packages/map/**"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Android artifact variant"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+
+concurrency:
+  group: mobile-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-quality-gate:
+    name: Mobile Typecheck, ESLint, Vitest & OWASP Manifest Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript Strict Check
+        run: pnpm --filter @k2net/mobile-field typecheck
+
+      - name: ESLint Zero-Warning Check
+        run: pnpm --filter @k2net/mobile-field lint
+
+      - name: Vitest Mobile & Field Ops Unit Tests
+        run: |
+          pnpm --filter @k2net/mobile-field test
+          pnpm --filter @k2net/studio-tenant test -- src/lib/__tests__/field-ops.test.ts
+
+      - name: OWASP MASVS Manifest Guardrails
+        run: |
+          grep -q 'cleartextTrafficPermitted="false"' apps/mobile-field/android/app/src/main/res/xml/network_security_config.xml
+          grep -q 'minSdkVersion = 28' apps/mobile-field/android/variables.gradle
+          grep -q 'targetSdkVersion = 35' apps/mobile-field/android/variables.gradle
+          grep -q 'cleartext: false' apps/mobile-field/capacitor.config.ts
+          test -f apps/mobile-field/ios/App/App/PrivacyInfo.xcprivacy
+
+      - name: Build Mobile Web Bundle
+        run: pnpm --filter @k2net/mobile-field build
+
+      - name: Upload dist web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-field-web-dist
+          path: apps/mobile-field/dist
+          retention-days: 7
+
+  build-android:
+    name: Build Android APK / AAB (API 28..35)
+    needs: mobile-quality-gate
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download pre-built mobile web dist
+        uses: actions/download-artifact@v4
+        with:
+          name: mobile-field-web-dist
+          path: apps/mobile-field/dist
+
+      - name: Sync Capacitor Android Project & Apply Security Overlays
+        working-directory: apps/mobile-field
+        env:
+          MOBILE_APP_ID: ${{ vars.MOBILE_APP_ID || 'net.kdua.field' }}
+          MOBILE_APP_NAME: ${{ vars.MOBILE_APP_NAME || 'K2NET Field' }}
+          MOBILE_DEEP_LINK_SCHEME: ${{ vars.MOBILE_DEEP_LINK_SCHEME || 'k2netfield' }}
+        run: |
+          mkdir -p /tmp/android-overlays
+          cp android/variables.gradle /tmp/android-overlays/variables.gradle
+          cp android/app/src/main/res/xml/network_security_config.xml /tmp/android-overlays/network_security_config.xml
+          if [ ! -f android/gradlew ]; then
+            rm -rf android
+            npx cap add android
+          fi
+          cp /tmp/android-overlays/variables.gradle android/variables.gradle
+          mkdir -p android/app/src/main/res/xml
+          cp /tmp/android-overlays/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
+          npx cap sync android
+
+      - name: Build Android Pilot Debug APK
+        if: inputs.build_type != 'release' || secrets.ANDROID_KEYSTORE_BASE64 == ''
+        working-directory: apps/mobile-field/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Build Signed Android Release APK & AAB
+        if: inputs.build_type == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: apps/mobile-field/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-upload.jks
+          ./gradlew assembleRelease bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$(pwd)/app/release-upload.jks" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+          rm -f app/release-upload.jks
+
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: k2net-field-android-${{ github.sha }}
+          path: |
+            apps/mobile-field/android/app/build/outputs/apk/**/*.apk
+            apps/mobile-field/android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+          retention-days: 14
