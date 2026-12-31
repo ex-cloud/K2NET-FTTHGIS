@@ -21,6 +21,7 @@ import {
   subscribeInstallPrompt,
   triggerPwaInstallPrompt,
   updateOutboxMutation,
+  updateSyncMeta,
   warmFieldOfflineShell,
   type BeforeInstallPromptEvent,
   type FieldOfflinePackDto,
@@ -216,6 +217,7 @@ export function useFieldOpsSession(): FieldOpsSessionState {
         const targetProject = projectId !== undefined ? projectId : selectedProjectId || undefined;
         const pack = await fetchFieldOfflinePack(targetProject || undefined);
         setEntitlementLocked(false);
+        await updateSyncMeta(scopeKey, { reauthRequired: false, lastError: null });
         const rec = await saveOfflinePack(scopeKey, pack, targetProject || pack.selectedProjectId);
         setOfflinePack(rec.pack);
         setPackDownloadedAt(rec.downloadedAt);
