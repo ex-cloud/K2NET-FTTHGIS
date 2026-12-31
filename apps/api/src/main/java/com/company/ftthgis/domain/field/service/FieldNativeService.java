@@ -91,6 +91,33 @@ public class FieldNativeService {
     @Value("${app.mobile.push-enabled:true}")
     private boolean pushNotificationEnabled;
 
+    @Value("${app.mobile.release.latest-android-version:1.0.0}")
+    private String latestAndroidVersion;
+
+    @Value("${app.mobile.release.latest-ios-version:1.0.0}")
+    private String latestIosVersion;
+
+    @Value("${app.mobile.release.latest-patch-version:1.0.0+0}")
+    private String latestPatchVersion;
+
+    @Value("${app.mobile.release.channel:stable}")
+    private String releaseChannel;
+
+    @Value("${app.mobile.release.notes:}")
+    private String releaseNotes;
+
+    @Value("${app.mobile.release.android-download-url:}")
+    private String androidDownloadUrl;
+
+    @Value("${app.mobile.release.ios-store-url:}")
+    private String iosStoreUrl;
+
+    @Value("${app.mobile.release.patch-bundle-url:}")
+    private String patchBundleUrl;
+
+    @Value("${app.mobile.release.patch-bundle-sha256:}")
+    private String patchBundleSha256;
+
     // ── 1. Client Eligibility & Security Policy (Per-Tenant, 0 Hardcode) ────
 
     @Transactional(readOnly = true)
@@ -98,6 +125,104 @@ public class FieldNativeService {
         UUID orgId = requireOrgId();
         FieldNativePolicy p = resolveEffectivePolicy(orgId);
         return toPolicyDto(p);
+    }
+
+    @Transactional(readOnly = true)
+    public FieldAppVersionCheckDto checkAppVersion(String platform, String currentVersion, String currentPatch) {
+        UUID orgId = requireOrgId();
+        FieldNativePolicy policy = resolveEffectivePolicy(orgId);
+        String normPlatform = StringUtils.hasText(platform)
+                ? platform.trim().toUpperCase(Locale.ROOT)
+                : "ANDROID";
+        if (!VALID_PLATFORMS.contains(normPlatform)) {
+            normPlatform = "ANDROID";
+        }
+
+        String curVer = StringUtils.hasText(currentVersion) ? currentVersion.trim() : "1.0.0";
+        String curPatch = StringUtils.hasText(currentPatch) ? currentPatch.trim() : (curVer + "+0");
+        boolean isIos = "IOS".equals(normPlatform);
+
+        String minRequired = isIos
+                ? (StringUtils.hasText(policy.getMinIosVersion()) ? policy.getMinIosVersion().trim() : "1.0.0")
+                : (StringUtils.hasText(policy.getMinAndroidVersion()) ? policy.getMinAndroidVersion().trim() : "1.0.0");
+        String latestVer = isIos
+                ? (StringUtils.hasText(latestIosVersion) ? latestIosVersion.trim() : "1.0.0")
+                : (StringUtils.hasText(latestAndroidVersion) ? latestAndroidVersion.trim() : "1.0.0");
+        String latestPatch = StringUtils.hasText(latestPatchVersion) ? latestPatchVersion.trim() : (latestVer + "+0");
+        String storeUrl = isIos
+                ? (StringUtils.hasText(iosStoreUrl) ? iosStoreUrl.trim() : null)
+                : (StringUtils.hasText(androidDownloadUrl) ? androidDownloadUrl.trim() : null);
+        String patchUrl = StringUtils.hasText(patchBundleUrl) ? patchBundleUrl.trim() : null;
+        String patchSha = StringUtils.hasText(patchBundleSha256) ? patchBundleSha256.trim() : null;
+
+        String status;
+        boolean forceUpdate = false;
+        if (compareSemVer(curVer, minRequired) < 0) {
+            status = "FORCE_UPDATE_REQUIRED";
+            forceUpdate = true;
+        } else if (compareSemVer(curVer, latestVer) < 0) {
+            status = "BINARY_UPDATE_AVAILABLE";
+        } else if (!curPatch.equalsIgnoreCase(latestPatch) && comparePatchStrings(curPatch, latestPatch) < 0) {
+            status = "PATCH_AVAILABLE";
+        } else {
+            status = "UP_TO_DATE";
+        }
+
+        return new FieldAppVersionCheckDto(
+                StringUtils.hasText(mobileAppId) ? mobileAppId.trim() : "net.kdua.field",
+                normPlatform,
+                curVer,
+                curPatch,
+                minRequired,
+                latestVer,
+                latestPatch,
+                StringUtils.hasText(releaseChannel) ? releaseChannel.trim() : "stable",
+                StringUtils.hasText(releaseNotes) ? releaseNotes.trim() : "",
+                status,
+                forceUpdate,
+                storeUrl,
+                patchUrl,
+                patchSha,
+                OffsetDateTime.now(ZoneOffset.UTC)
+        );
+    }
+
+    static int compareSemVer(String a, String b) {
+        int[] pa = parseSemVerTriplet(a);
+        int[] pb = parseSemVerTriplet(b);
+        for (int i = 0; i < 3; i++) {
+            if (pa[i] != pb[i]) return Integer.compare(pa[i], pb[i]);
+        }
+        return 0;
+    }
+
+    private static int comparePatchStrings(String a, String b) {
+        String[] splitA = a.split("\\+", 2);
+        String[] splitB = b.split("\\+", 2);
+        int cmpBase = compareSemVer(splitA[0], splitB[0]);
+        if (cmpBase != 0) return cmpBase;
+        int buildA = splitA.length > 1 ? parseSafeInt(splitA[1]) : 0;
+        int buildB = splitB.length > 1 ? parseSafeInt(splitB[1]) : 0;
+        return Integer.compare(buildA, buildB);
+    }
+
+    private static int[] parseSemVerTriplet(String raw) {
+        int[] out = new int[]{0, 0, 0};
+        if (!StringUtils.hasText(raw)) return out;
+        String cleaned = raw.trim().replaceFirst("^[vV]", "").split("[+-]", 2)[0];
+        String[] parts = cleaned.split("\\.");
+        for (int i = 0; i < Math.min(3, parts.length); i++) {
+            out[i] = parseSafeInt(parts[i]);
+        }
+        return out;
+    }
+
+    private static int parseSafeInt(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9]", ""));
+        } catch (Exception ignored) {
+            return 0;
+        }
     }
 
     @AuditRequired(action = "FIELD_NATIVE_POLICY_UPDATED", resourceType = "FIELD_NATIVE_POLICY", logGroup = "SECURITY", scope = "ORGANIZATION", category = "FIELD_OPS")

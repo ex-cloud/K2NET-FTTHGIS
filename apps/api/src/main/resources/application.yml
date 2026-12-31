@@ -111,6 +111,16 @@ app:
     deep-link-scheme: ${MOBILE_DEEP_LINK_SCHEME:k2netfield}
     public-base-domain: ${MOBILE_PUBLIC_BASE_DOMAIN:kdua.net}
     push-enabled: ${MOBILE_PUSH_ENABLED:true}
+    release:
+      latest-android-version: ${MOBILE_LATEST_ANDROID_VERSION:1.0.0}
+      latest-ios-version: ${MOBILE_LATEST_IOS_VERSION:1.0.0}
+      latest-patch-version: ${MOBILE_LATEST_PATCH_VERSION:1.0.0+0}
+      channel: ${MOBILE_RELEASE_CHANNEL:stable}
+      notes: ${MOBILE_RELEASE_NOTES:Initial enterprise field operations release.}
+      android-download-url: ${MOBILE_ANDROID_DOWNLOAD_URL:}
+      ios-store-url: ${MOBILE_IOS_STORE_URL:}
+      patch-bundle-url: ${MOBILE_PATCH_BUNDLE_URL:}
+      patch-bundle-sha256: ${MOBILE_PATCH_BUNDLE_SHA256:}
   security:
     encryption-key: ${APP_SECURITY_ENCRYPTION_KEY:${AUTH_SECRET:ftth-gis-master-secret-key-32b!!}}
     keycloak:

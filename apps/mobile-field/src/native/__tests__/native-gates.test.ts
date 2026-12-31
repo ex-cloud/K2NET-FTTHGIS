@@ -18,12 +18,16 @@ import {
   setApiBaseOrigin,
 } from "@tenant-field/lib/api-client";
 import {
+  applyOtaPatchUpdate,
   computePkceChallengeS256,
+  computeSha256Hex,
   evaluateDevicePosture,
+  isSafeHttpsDownloadUrl,
   parseJwtClaims,
   parseWorkspaceOnboardingInput,
   performFullLocalSecurityWipe,
   type DevicePostureTelemetry,
+  type FieldAppVersionCheckDto,
 } from "../index";
 
 function baseTelemetry(overrides: Partial<DevicePostureTelemetry> = {}): DevicePostureTelemetry {
@@ -223,5 +227,48 @@ describe("Native Mobile Field Ops — Zero-Trust Gates & Pluggable Storage (Fase
   it("clearAllFieldOpsStorage works cleanly even after driver reset", async () => {
     registerFieldStorageDriver(null);
     await expect(clearAllFieldOpsStorage()).resolves.toBeUndefined();
+  });
+
+  it("enforces HTTPS download URLs and SHA-256 integrity on OTA patch updates", async () => {
+    expect(isSafeHttpsDownloadUrl("https://ops.kdua.net/patches/v1.0.1.json")).toBe(true);
+    expect(isSafeHttpsDownloadUrl("http://ops.kdua.net/patches/v1.0.1.json")).toBe(false);
+    expect(isSafeHttpsDownloadUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpsDownloadUrl("")).toBe(false);
+
+    const payloadBytes = new TextEncoder().encode("k2net-patch-payload");
+    const validSha = await computeSha256Hex(payloadBytes.buffer);
+    expect(validSha).toHaveLength(64);
+
+    // Tampered SHA-256 must abort OTA patch update
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() => Promise.resolve(new Response(payloadBytes, { status: 200 })));
+    const tamperedInfo: FieldAppVersionCheckDto = {
+      appId: "net.kdua.field",
+      platform: "ANDROID",
+      currentVersion: "1.0.0",
+      currentPatch: "1.0.0+0",
+      minRequiredVersion: "1.0.0",
+      latestVersion: "1.0.0",
+      latestPatch: "1.0.0+2",
+      releaseChannel: "stable",
+      releaseNotes: "Hotfix",
+      updateStatus: "PATCH_AVAILABLE",
+      forceUpdate: false,
+      storeOrApkUrl: null,
+      patchBundleUrl: "https://ops.kdua.net/patches/1.0.0-p2.json",
+      patchBundleSha256: "0000000000000000000000000000000000000000000000000000000000000000",
+      checkedAt: new Date().toISOString(),
+    };
+    await expect(applyOtaPatchUpdate(tamperedInfo)).rejects.toThrow("PATCH_CHECKSUM_MISMATCH");
+
+    // Valid SHA-256 succeeds and returns appliedPatch
+    const validResult = await applyOtaPatchUpdate({
+      ...tamperedInfo,
+      patchBundleSha256: validSha,
+    });
+    expect(validResult.appliedPatch).toBe("1.0.0+2");
+    expect(validResult.reloadRequired).toBe(true);
+    fetchSpy.mockRestore();
   });
 });

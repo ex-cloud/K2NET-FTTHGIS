@@ -32,6 +32,7 @@ Dokumen ini adalah repositori memori persisten dan aturan pengkodean untuk AI Ag
 | Modul | Perintah Verifikasi Wajib |
 |---|---|
 | **Frontend Admin & Tenant** | `npx tsc --noEmit` · `pnpm verify:admin` · `pnpm audit:colors` · `pnpm audit:design-system` |
+| **Native Mobile App (`apps/mobile-field`)** | `pnpm verify:mobile` · `pnpm verify:mobile:full` (TS, ESLint 0-warn, Vitest, OWASP Manifest, Java/Go Push) |
 | **Backend Spring Boot** | `mvn clean test` · `mvn test-compile -q` · `pnpm audit:versioning` |
 | **Go & Gateways** | `bash scripts/verify-all.sh gateways` (`go vet ./...` & `go test ./...`) |
 | **Infra & Config** | `docker compose config -q` · `kong config parse docker/kong/kong.yml` |
@@ -61,7 +62,7 @@ Aturan deklaratif inti (*guardrails*) yang selalu dimuat otomatis:
 
 ---
 
-## ⚡ 6 Skills AI Otomatisasi (On-Demand SOP & Playbooks — `.agents/skills/`)
+## ⚡ 7 Skills AI Otomatisasi (On-Demand SOP & Playbooks — `.agents/skills/`)
 
 Prosedur langkah-demi-langkah (*Progressive Disclosure*) beserta dokumentasi referensi mendalam (`references/`):
 1. [skills/bug-triage-and-plan](file:///opt/project5/.agents/skills/bug-triage-and-plan/SKILL.md): SOP siklus hidup 7-Tahap SDLC di `docs/sop_sdlc/`: tiket bug `docs/sop_sdlc/bug/{pending,active,resolved}`, diskusi `docs/sop_sdlc/discussions/{active,resolved}`, rencana aksi `docs/sop_sdlc/plans/{active,completed}`, **Gerbang Wajib QA/UAT `docs/sop_sdlc/qa/{active,completed}`**, dan laporan akhir `docs/sop_sdlc/reports/`.
@@ -70,6 +71,7 @@ Prosedur langkah-demi-langkah (*Progressive Disclosure*) beserta dokumentasi ref
 4. [skills/polyglot-gateway-service](file:///opt/project5/.agents/skills/polyglot-gateway-service/SKILL.md): SOP pengembangan & observabilitas microservice Go (`services/gateway-*`, port 5001–5014) dan Python (`gateway-ai`), `services/go.work`, Prometheus `/metrics`, dan Kong routing.
 5. [skills/ui-component-and-i18n](file:///opt/project5/.agents/skills/ui-component-and-i18n/SKILL.md): SOP pembuatan halaman/komponen React, Arsitektur 2-Lapisan (`PageLayout` + `PageHero`), anatomi kontrol, Knowledge Base AI, dan paritas 100% `@k2net/i18n`.
 6. [skills/anti-slop-and-hygiene](file:///opt/project5/.agents/skills/anti-slop-and-hygiene/SKILL.md): SOP Anti-AI-Slop (`knip` dead-code detector + `eslint-plugin-sonarjs` logic smell detector), Quality Gate 5-Pilar (`pnpm verify`), dan pembersihan ghost process/swap server (`scripts/cleanup.sh`).
+7. [skills/native-mobile-field-app](file:///opt/project5/.agents/skills/native-mobile-field-app/SKILL.md): SOP pengembangan, keamanan OWASP MASVS-L2, 4 Gerbang Zero-Trust, Native SQLite, Tab Versi & OTA Patch Updater (`GET /api/v1/field/native/version-check`), dan Quality Gate wajib `pnpm verify:mobile` untuk `apps/mobile-field/` (Android & iOS Capacitor 6+).
 
 ---
 

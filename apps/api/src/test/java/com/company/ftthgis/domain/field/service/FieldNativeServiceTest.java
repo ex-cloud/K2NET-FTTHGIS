@@ -260,4 +260,40 @@ class FieldNativeServiceTest {
         assertEquals("net.kdua.field", qr.appId());
         assertEquals("k2netfield://onboard?tenant=ops&host=ops.kdua.net", qr.deepLinkOnboardingUri());
     }
+
+    @Test
+    void checkAppVersionEvaluatesUpToDatePatchBinaryAndForceUpdate() {
+        FieldNativePolicy policy = FieldNativePolicy.builder()
+                .minAndroidVersion("1.1.0")
+                .minIosVersion("1.0.0")
+                .build();
+        when(policyRepository.findByOrganizationId(orgId)).thenReturn(Optional.of(policy));
+        ReflectionTestUtils.setField(service, "latestAndroidVersion", "1.2.0");
+        ReflectionTestUtils.setField(service, "latestIosVersion", "1.0.0");
+        ReflectionTestUtils.setField(service, "latestPatchVersion", "1.2.0+3");
+        ReflectionTestUtils.setField(service, "releaseChannel", "stable");
+        ReflectionTestUtils.setField(service, "releaseNotes", "Bugfix & GPS accuracy patch");
+        ReflectionTestUtils.setField(service, "androidDownloadUrl", "https://ops.kdua.net/downloads/k2net-field.apk");
+        ReflectionTestUtils.setField(service, "patchBundleUrl", "https://ops.kdua.net/patches/1.2.0-p3.json");
+        ReflectionTestUtils.setField(service, "patchBundleSha256", "abc123sha");
+
+        // 1. Below minAndroidVersion -> FORCE_UPDATE_REQUIRED
+        FieldAppVersionCheckDto force = service.checkAppVersion("ANDROID", "1.0.5", "1.0.5+0");
+        assertEquals("FORCE_UPDATE_REQUIRED", force.updateStatus());
+        assertTrue(force.forceUpdate());
+
+        // 2. Meets minAndroidVersion but behind latestAndroidVersion -> BINARY_UPDATE_AVAILABLE
+        FieldAppVersionCheckDto binary = service.checkAppVersion("ANDROID", "1.1.0", "1.1.0+0");
+        assertEquals("BINARY_UPDATE_AVAILABLE", binary.updateStatus());
+        assertFalse(binary.forceUpdate());
+
+        // 3. Latest binary version, behind patch build -> PATCH_AVAILABLE
+        FieldAppVersionCheckDto patch = service.checkAppVersion("ANDROID", "1.2.0", "1.2.0+1");
+        assertEquals("PATCH_AVAILABLE", patch.updateStatus());
+        assertEquals("1.2.0+3", patch.latestPatch());
+
+        // 4. Fully current -> UP_TO_DATE
+        FieldAppVersionCheckDto ok = service.checkAppVersion("ANDROID", "1.2.0", "1.2.0+3");
+        assertEquals("UP_TO_DATE", ok.updateStatus());
+    }
 }

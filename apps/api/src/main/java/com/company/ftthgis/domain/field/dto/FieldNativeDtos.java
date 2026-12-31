@@ -163,4 +163,22 @@ public final class FieldNativeDtos {
             int invalidTokensCleaned,
             String message
     ) {}
+
+    public record FieldAppVersionCheckDto(
+            String appId,
+            String platform,
+            String currentVersion,
+            String currentPatch,
+            String minRequiredVersion,
+            String latestVersion,
+            String latestPatch,
+            String releaseChannel,
+            String releaseNotes,
+            String updateStatus, // UP_TO_DATE | PATCH_AVAILABLE | BINARY_UPDATE_AVAILABLE | FORCE_UPDATE_REQUIRED
+            boolean forceUpdate,
+            String storeOrApkUrl,
+            String patchBundleUrl,
+            String patchBundleSha256,
+            OffsetDateTime checkedAt
+    ) {}
 }

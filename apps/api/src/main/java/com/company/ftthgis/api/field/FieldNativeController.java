@@ -35,6 +35,17 @@ public class FieldNativeController {
                 .body(fieldNativeService.getClientPolicy());
     }
 
+    @GetMapping("/native/version-check")
+    @PreAuthorize("@tenantSecurity.hasEffectivePermission('field.ops.use') or @tenantSecurity.hasEffectivePermission('security.policy.view')")
+    public ResponseEntity<FieldAppVersionCheckDto> checkAppVersion(
+            @RequestParam(defaultValue = "ANDROID") String platform,
+            @RequestParam(defaultValue = "1.0.0") String currentVersion,
+            @RequestParam(required = false) String currentPatch) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(fieldNativeService.checkAppVersion(platform, currentVersion, currentPatch));
+    }
+
     @PutMapping("/native/client-policy")
     @PreAuthorize("@tenantSecurity.hasEffectivePermission('security.policy.manage')")
     public ResponseEntity<FieldClientPolicyDto> updateClientPolicy(

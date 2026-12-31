@@ -15,6 +15,8 @@
     "verify:admin": "bash scripts/verify-all.sh frontend",
     "verify:tenant": "pnpm --filter @k2net/studio-tenant typecheck && pnpm --filter @k2net/studio-tenant lint",
     "verify:frontend": "bash scripts/verify-all.sh frontend",
+    "verify:mobile": "bash scripts/verify-mobile.sh",
+    "verify:mobile:full": "bash scripts/verify-mobile.sh --full",
     "verify:backend": "bash scripts/verify-all.sh backend",
     "verify:gateways": "bash scripts/verify-all.sh gateways",
     "verify:infra": "bash scripts/verify-all.sh infra",

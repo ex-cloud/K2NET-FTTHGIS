@@ -4,6 +4,7 @@ import {
   ClipboardList,
   CloudUpload,
   Database,
+  Info,
   Loader2,
   Lock,
   LogOut,
@@ -36,14 +37,84 @@ import { FieldSyncQueueTab } from "@tenant-field/pages/field/FieldSyncQueueTab";
 import { Geolocation } from "@capacitor/geolocation";
 import { Device } from "@capacitor/device";
 import {
+  checkAppVersionUpdate,
+  getInstalledPatchVersion,
+  loadCachedVersionCheck,
   pingFieldLiveLocation,
+  type FieldAppVersionCheckDto,
   type FieldClientPolicyDto,
   type StoredOidcSession,
   type VerifiedWorkspaceContext,
 } from "../native";
+import {
+  AppVersionTab,
+  ForceUpdateBlockingGate,
+  UpdateAvailableBanner,
+} from "./AppVersionTab";
 
-export type MobileFieldTabKey = "work-orders" | "odp-map" | "scanner" | "sync";
+export type MobileFieldTabKey = "work-orders" | "odp-map" | "scanner" | "sync" | "app-info";
 type DutyStatus = "OFF_DUTY" | "ON_DUTY" | "EN_ROUTE" | "ON_SITE";
+
+function useAppVersionChecker(isOnline: boolean) {
+  const { t } = useTranslation();
+  const [installedPatch, setInstalledPatch] = React.useState<string>("1.0.0+0");
+  const [versionInfo, setVersionInfo] = React.useState<FieldAppVersionCheckDto | null>(null);
+  const [isCheckingVersion, setIsCheckingVersion] = React.useState(false);
+
+  const runVersionCheck = React.useCallback(
+    async (notifyUser: boolean) => {
+      if (!isOnline) {
+        if (notifyUser) toast.error(t("fieldOps.native_update_toast_check_failed"));
+        return;
+      }
+      setIsCheckingVersion(true);
+      try {
+        const res = await checkAppVersionUpdate();
+        setVersionInfo(res);
+        if (notifyUser) {
+          if (res.updateStatus === "UP_TO_DATE") {
+            toast.success(t("fieldOps.native_update_toast_up_to_date"));
+          } else if (res.updateStatus === "PATCH_AVAILABLE") {
+            toast.info(t("fieldOps.native_update_toast_patch_ready", { patch: res.latestPatch }));
+          }
+        }
+      } catch {
+        if (notifyUser) toast.error(t("fieldOps.native_update_toast_check_failed"));
+      } finally {
+        setIsCheckingVersion(false);
+      }
+    },
+    [isOnline, t]
+  );
+
+  React.useEffect(() => {
+    let active = true;
+    void Promise.all([getInstalledPatchVersion(), loadCachedVersionCheck()]).then(
+      ([patch, cached]) => {
+        if (!active) return;
+        setInstalledPatch(patch);
+        if (cached) setVersionInfo(cached);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (isOnline) {
+      void runVersionCheck(false);
+    }
+  }, [isOnline, runVersionCheck]);
+
+  return {
+    installedPatch,
+    setInstalledPatch,
+    versionInfo,
+    isCheckingVersion,
+    runVersionCheck,
+  };
+}
 
 function formatCompactSyncTime(isoOrMs: string | number | null): string | null {
   if (!isoOrMs) return null;
@@ -141,22 +212,25 @@ function useLiveDutyGpsPing({
 function MobileFieldBottomNav({
   activeTab,
   pendingCount,
+  hasUpdateAvailable,
   onSelectTab,
 }: {
   activeTab: MobileFieldTabKey;
   pendingCount: number;
+  hasUpdateAvailable: boolean;
   onSelectTab: (tab: MobileFieldTabKey) => void;
 }) {
   const { t } = useTranslation();
   return (
     <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
-      <div className="max-w-4xl mx-auto grid grid-cols-4">
+      <div className="max-w-4xl mx-auto grid grid-cols-5">
         {(
           [
             ["work-orders", ClipboardList, "fieldOps.tab_work_orders"],
             ["odp-map", MapPin, "fieldOps.tab_odp_map"],
             ["scanner", QrCode, "fieldOps.tab_ont_scanner"],
             ["sync", CloudUpload, "fieldOps.tab_sync_queue"],
+            ["app-info", Info, "fieldOps.native_tab_app_info"],
           ] as const
         ).map(([key, Icon, labelKey]) => {
           const active = activeTab === key;
@@ -165,7 +239,7 @@ function MobileFieldBottomNav({
               key={key}
               type="button"
               onClick={() => onSelectTab(key)}
-              className={`min-h-13 flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium transition-colors cursor-pointer relative ${
+              className={`min-h-13 flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition-colors cursor-pointer relative ${
                 active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -178,6 +252,9 @@ function MobileFieldBottomNav({
                   <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-[9px] font-mono flex items-center justify-center">
                     {pendingCount}
                   </span>
+                )}
+                {key === "app-info" && hasUpdateAvailable && (
+                  <span className="absolute -top-1 -right-1.5 size-2 rounded-full bg-destructive" />
                 )}
               </div>
               <span className="truncate max-w-full">{t(labelKey)}</span>
@@ -321,6 +398,61 @@ function MobileFieldHeader({
   );
 }
 
+function MobileFieldMainContent({
+  activeTab,
+  fieldSession,
+  workspace,
+  versionChecker,
+  isForceUpdateBlocked,
+  onSelectTab,
+}: {
+  activeTab: MobileFieldTabKey;
+  fieldSession: ReturnType<typeof useFieldOpsSessionCore>;
+  workspace: VerifiedWorkspaceContext;
+  versionChecker: ReturnType<typeof useAppVersionChecker>;
+  isForceUpdateBlocked: boolean;
+  onSelectTab: (tab: MobileFieldTabKey) => void;
+}) {
+  const { t } = useTranslation();
+
+  if (isForceUpdateBlocked && versionChecker.versionInfo) {
+    return <ForceUpdateBlockingGate versionInfo={versionChecker.versionInfo} />;
+  }
+  if (fieldSession.entitlementLocked && activeTab !== "app-info") {
+    return (
+      <Card>
+        <CardContent className="py-10 px-6 text-center space-y-2">
+          <Lock className="size-7 mx-auto text-muted-foreground" />
+          <h2 className="text-sm font-semibold">{t("fieldOps.entitlement_locked_title")}</h2>
+          <p className="text-xs text-muted-foreground">{t("fieldOps.entitlement_locked_desc")}</p>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (activeTab === "work-orders") {
+    return (
+      <FieldWorkOrdersTab
+        session={fieldSession}
+        onOpenSyncTab={() => onSelectTab("sync")}
+      />
+    );
+  }
+  if (activeTab === "odp-map") return <FieldOdpMapTab session={fieldSession} />;
+  if (activeTab === "scanner") return <FieldOntScannerTab session={fieldSession} />;
+  if (activeTab === "sync") return <FieldSyncQueueTab session={fieldSession} />;
+  return (
+    <AppVersionTab
+      workspace={workspace}
+      installedPatch={versionChecker.installedPatch}
+      versionInfo={versionChecker.versionInfo}
+      isOnline={fieldSession.isOnline}
+      isChecking={versionChecker.isCheckingVersion}
+      onCheckUpdates={() => versionChecker.runVersionCheck(true)}
+      onPatchApplied={(p) => versionChecker.setInstalledPatch(p)}
+    />
+  );
+}
+
 export function MobileFieldShell({
   workspace,
   oidcSession,
@@ -348,6 +480,7 @@ export function MobileFieldShell({
 
   const [activeTab, setActiveTab] = React.useState<MobileFieldTabKey>(initialTab);
   const [dutyStatus, setDutyStatus] = React.useState<DutyStatus>("OFF_DUTY");
+  const versionChecker = useAppVersionChecker(fieldSession.isOnline);
 
   React.useEffect(() => {
     setActiveTab(initialTab);
@@ -370,6 +503,11 @@ export function MobileFieldShell({
     driverName === "capacitor-sqlite"
       ? t("fieldOps.native_storage_badge_sqlite")
       : t("fieldOps.native_storage_badge_idb");
+  const isForceUpdateBlocked =
+    versionChecker.versionInfo?.updateStatus === "FORCE_UPDATE_REQUIRED";
+  const hasUpdateAvailable =
+    versionChecker.versionInfo?.updateStatus !== undefined &&
+    versionChecker.versionInfo.updateStatus !== "UP_TO_DATE";
 
   const handleConfirmSignOut = () => {
     if (window.confirm(t("fieldOps.native_signout_confirm"))) {
@@ -392,6 +530,13 @@ export function MobileFieldShell({
       />
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-3 py-3 pb-24 space-y-3">
+        {versionChecker.versionInfo && activeTab !== "app-info" && (
+          <UpdateAvailableBanner
+            versionInfo={versionChecker.versionInfo}
+            onOpenVersionTab={() => setActiveTab("app-info")}
+          />
+        )}
+
         {fieldSession.syncMeta?.reauthRequired && (
           <Card className="border-destructive/40 bg-destructive/5">
             <CardContent className="p-3 flex items-center justify-between gap-2.5">
@@ -406,36 +551,20 @@ export function MobileFieldShell({
           </Card>
         )}
 
-        {fieldSession.entitlementLocked ? (
-          <Card>
-            <CardContent className="py-10 px-6 text-center space-y-2">
-              <Lock className="size-7 mx-auto text-muted-foreground" />
-              <h2 className="text-sm font-semibold">
-                {t("fieldOps.entitlement_locked_title")}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {t("fieldOps.entitlement_locked_desc")}
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          <>
-            {activeTab === "work-orders" && (
-              <FieldWorkOrdersTab
-                session={fieldSession}
-                onOpenSyncTab={() => setActiveTab("sync")}
-              />
-            )}
-            {activeTab === "odp-map" && <FieldOdpMapTab session={fieldSession} />}
-            {activeTab === "scanner" && <FieldOntScannerTab session={fieldSession} />}
-            {activeTab === "sync" && <FieldSyncQueueTab session={fieldSession} />}
-          </>
-        )}
+        <MobileFieldMainContent
+          activeTab={activeTab}
+          fieldSession={fieldSession}
+          workspace={workspace}
+          versionChecker={versionChecker}
+          isForceUpdateBlocked={isForceUpdateBlocked}
+          onSelectTab={setActiveTab}
+        />
       </main>
 
       <MobileFieldBottomNav
         activeTab={activeTab}
         pendingCount={pendingCount}
+        hasUpdateAvailable={hasUpdateAvailable}
         onSelectTab={setActiveTab}
       />
     </div>
