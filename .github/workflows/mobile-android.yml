@@ -126,27 +126,28 @@ jobs:
           cp /tmp/android-overlays/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
           npx cap sync android
 
-      - name: Build Android Pilot Debug APK
-        if: inputs.build_type != 'release' || secrets.ANDROID_KEYSTORE_BASE64 == ''
-        working-directory: apps/mobile-field/android
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Build Signed Android Release APK & AAB
-        if: inputs.build_type == 'release' && secrets.ANDROID_KEYSTORE_BASE64 != ''
+      - name: Build Android APK / AAB
         working-directory: apps/mobile-field/android
         env:
+          BUILD_TYPE: ${{ github.event.inputs.build_type || 'debug' }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-upload.jks
-          ./gradlew assembleRelease bundleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$(pwd)/app/release-upload.jks" \
-            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-          rm -f app/release-upload.jks
+          if [ "$BUILD_TYPE" = "release" ] && [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Building signed Android Release APK & AAB..."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-upload.jks
+            ./gradlew assembleRelease bundleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release-upload.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            rm -f app/release-upload.jks
+          else
+            echo "Building Android Pilot Debug APK..."
+            ./gradlew assembleDebug --no-daemon
+          fi
 
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
