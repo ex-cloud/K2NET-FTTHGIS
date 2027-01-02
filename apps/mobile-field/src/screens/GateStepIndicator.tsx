@@ -10,31 +10,50 @@ const STEPS: readonly { num: GateStepNumber; labelKey: string }[] = [
 ];
 
 export function GateStepIndicator({ activeStep }: { activeStep: GateStepNumber }) {
-  const { t } = useTranslation();
+  const { t, locale, setLocale } = useTranslation();
+  const activeStepMeta = STEPS.find((s) => s.num === activeStep) ?? STEPS[0];
+
   return (
-    <div className="w-full max-w-md mx-auto pt-[calc(env(safe-area-inset-top)+1rem)] px-4 pb-2">
+    <header className="w-full max-w-md mx-auto pt-[max(env(safe-area-inset-top),1.5rem)] px-5 pb-3">
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center justify-center size-5 rounded-full bg-foreground text-background text-[11px] font-semibold shrink-0">
+            {activeStep}
+          </span>
+          <div className="min-w-0 flex items-center gap-1.5 text-xs">
+            <span className="font-medium text-foreground truncate">
+              {t(activeStepMeta.labelKey)}
+            </span>
+            <span className="text-muted-foreground shrink-0">·</span>
+            <span className="text-[11px] text-muted-foreground shrink-0">
+              {t("fieldOps.native_gate_step_counter", { step: activeStep })}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setLocale(locale === "id" ? "en" : "id")}
+          className="h-6 px-2 rounded-md border border-border bg-card text-[10px] font-mono font-medium text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer"
+          aria-label="Toggle language"
+        >
+          {locale === "id" ? "ID" : "EN"}
+        </button>
+      </div>
+
       <div className="grid grid-cols-4 gap-1.5">
         {STEPS.map((step) => {
-          const isCurrent = step.num === activeStep;
-          const isCompleted = step.num < activeStep;
+          const isFilled = step.num <= activeStep;
           return (
-            <div key={step.num} className="space-y-1">
-              <div
-                className={`h-1 rounded-full transition-colors ${
-                  isCompleted || isCurrent ? "bg-foreground" : "bg-border"
-                }`}
-              />
-              <p
-                className={`text-[10px] font-medium truncate ${
-                  isCurrent ? "text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                {step.num}. {t(step.labelKey)}
-              </p>
-            </div>
+            <div
+              key={step.num}
+              className={`h-1.5 rounded-full transition-colors ${
+                isFilled ? "bg-foreground" : "bg-border"
+              }`}
+            />
           );
         })}
       </div>
-    </div>
+    </header>
   );
 }

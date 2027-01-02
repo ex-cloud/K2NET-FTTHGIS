@@ -75,6 +75,9 @@ export interface VerifiedWorkspaceContext {
   realmKey: string;
   planTier: string;
   status: string;
+  hasSso?: boolean;
+  enforceSso?: boolean;
+  allowSocialLogin?: boolean;
 }
 
 const RESERVED_SLUGS = new Set([
@@ -185,6 +188,9 @@ export async function verifyWorkspacePublicContext(
     realmKey?: string;
     plan?: string;
     status?: string;
+    hasSso?: boolean;
+    enforceSso?: boolean;
+    allowSocialLogin?: boolean;
   };
   const status = (data.status || "ACTIVE").toUpperCase();
   if (status === "SUSPENDED" || status === "DELETED" || status === "INACTIVE") {
@@ -197,6 +203,9 @@ export async function verifyWorkspacePublicContext(
     realmKey: (data.realmKey || "k2net-tenants").trim(),
     planTier: (data.plan || "FREE").trim(),
     status,
+    hasSso: Boolean(data.hasSso),
+    enforceSso: Boolean(data.enforceSso),
+    allowSocialLogin: Boolean(data.allowSocialLogin),
   };
 }
 

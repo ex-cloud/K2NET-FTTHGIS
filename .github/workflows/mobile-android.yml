@@ -67,7 +67,15 @@ jobs:
           test -f apps/mobile-field/ios/App/App/PrivacyInfo.xcprivacy
 
       - name: Build Mobile Web Bundle
-        run: pnpm --filter @k2net/mobile-field build
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            export VITE_FIREBASE_PUSH_ENABLED=true
+          else
+            export VITE_FIREBASE_PUSH_ENABLED=false
+          fi
+          pnpm --filter @k2net/mobile-field build
 
       - name: Upload dist web bundle
         uses: actions/upload-artifact@v4
@@ -113,6 +121,7 @@ jobs:
           MOBILE_APP_ID: ${{ vars.MOBILE_APP_ID || 'net.kdua.field' }}
           MOBILE_APP_NAME: ${{ vars.MOBILE_APP_NAME || 'K2NET Field' }}
           MOBILE_DEEP_LINK_SCHEME: ${{ vars.MOBILE_DEEP_LINK_SCHEME || 'k2netfield' }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           mkdir -p /tmp/android-overlays
           cp android/variables.gradle /tmp/android-overlays/variables.gradle
@@ -124,6 +133,9 @@ jobs:
           cp /tmp/android-overlays/variables.gradle android/variables.gradle
           mkdir -p android/app/src/main/res/xml
           cp /tmp/android-overlays/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          fi
           npx cap sync android
           node scripts/apply-native-overlays.mjs --platform android
 

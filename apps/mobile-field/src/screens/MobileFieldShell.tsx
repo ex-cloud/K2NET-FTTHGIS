@@ -294,7 +294,7 @@ function MobileFieldHeader({
   const compactSyncTime = formatCompactSyncTime(fieldSession.packDownloadedAt);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur pt-[env(safe-area-inset-top)]">
+    <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur pt-[max(env(safe-area-inset-top),0.75rem)]">
       <div className="max-w-4xl mx-auto px-3 py-2 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">

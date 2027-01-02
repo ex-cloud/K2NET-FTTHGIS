@@ -22,12 +22,15 @@ import {
   computePkceChallengeS256,
   computeSha256Hex,
   evaluateDevicePosture,
+  isNativePushClientConfigured,
   isSafeHttpsDownloadUrl,
   parseJwtClaims,
   parseWorkspaceOnboardingInput,
   performFullLocalSecurityWipe,
+  signInWithCredentials,
   type DevicePostureTelemetry,
   type FieldAppVersionCheckDto,
+  type VerifiedWorkspaceContext,
 } from "../index";
 
 function baseTelemetry(overrides: Partial<DevicePostureTelemetry> = {}): DevicePostureTelemetry {
@@ -270,5 +273,37 @@ describe("Native Mobile Field Ops — Zero-Trust Gates & Pluggable Storage (Fase
     expect(validResult.appliedPatch).toBe("1.0.0+2");
     expect(validResult.reloadRequired).toBe(true);
     fetchSpy.mockRestore();
+  });
+});
+
+describe("Native Mobile Push Guard & First-Party Credentials Sign-In", () => {
+  it("guards push registration when Firebase is unconfigured and maps credentials sign-in errors", async () => {
+    expect(isNativePushClientConfigured()).toBe(false);
+
+    const ws: VerifiedWorkspaceContext = {
+      slug: "ops",
+      organizationName: "K2NET FTTH GIS",
+      workspaceOrigin: "https://ops.kdua.net",
+      realmKey: "k2net-tenants",
+      planTier: "ENTERPRISE",
+      status: "ACTIVE",
+    };
+
+    const failSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "invalid_grant", error_description: "Invalid user credentials" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(signInWithCredentials(ws, "tech@ops.kdua.net", "wrong")).rejects.toThrow("INVALID_CREDENTIALS");
+
+    failSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "invalid_grant", error_description: "Account is not fully set up" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(signInWithCredentials(ws, "tech@ops.kdua.net", "pass")).rejects.toThrow("MFA_OR_ACTION_REQUIRED");
+    failSpy.mockRestore();
   });
 });

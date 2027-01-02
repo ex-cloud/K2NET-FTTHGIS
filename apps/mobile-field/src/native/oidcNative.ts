@@ -119,6 +119,66 @@ async function exchangeCodeForSession(
 }
 
 /**
+ * First-party K2NET monochrome credentials sign-in against the tenant's Keycloak realm
+ * (standard OAuth 2.0 Direct Access Grant over TLS; passwords are never stored on device).
+ * Accounts requiring MFA/SSO receive a structured MFA_OR_ACTION_REQUIRED code to switch
+ * cleanly to the RFC 8252 System Browser flow.
+ */
+export async function signInWithCredentials(
+  workspace: VerifiedWorkspaceContext,
+  username: string,
+  password: string
+): Promise<StoredOidcSession> {
+  const cfg = resolveKeycloakConfig(workspace);
+  const tokenUrl = `${cfg.authServerUrl}/realms/${encodeURIComponent(cfg.realm)}/protocol/openid-connect/token`;
+  const form = new URLSearchParams({
+    grant_type: "password",
+    client_id: cfg.clientId,
+    username: username.trim(),
+    password,
+    scope: "openid profile email",
+  });
+
+  const res = await fetch(tokenUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+  });
+
+  if (!res.ok) {
+    let errCode = "";
+    let errDesc = "";
+    try {
+      const payload = (await res.json()) as { error?: string; error_description?: string };
+      errCode = (payload.error || "").toLowerCase();
+      errDesc = (payload.error_description || "").toLowerCase();
+    } catch {
+      // non-JSON response
+    }
+    if (
+      errDesc.includes("not fully set up") ||
+      errDesc.includes("otp") ||
+      errDesc.includes("mfa") ||
+      errCode === "interaction_required"
+    ) {
+      throw new Error("MFA_OR_ACTION_REQUIRED");
+    }
+    if (res.status === 401 || errCode === "invalid_grant") {
+      throw new Error("INVALID_CREDENTIALS");
+    }
+    throw new Error(`OIDC_LOGIN_HTTP_${res.status}`);
+  }
+
+  const tokenResp = (await res.json()) as TokenEndpointResponse;
+  if (!tokenResp.access_token) {
+    throw new Error("OIDC_EMPTY_TOKEN");
+  }
+  const session = buildStoredSession(tokenResp);
+  await saveOidcSession(session);
+  return session;
+}
+
+/**
  * Initiates RFC 8252 OIDC Authorization Code + PKCE (S256) login via System Browser
  * (Chrome Custom Tabs on Android / ASWebAuthenticationSession on iOS; full redirect on Web).
  */

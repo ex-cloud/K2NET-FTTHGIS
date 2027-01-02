@@ -22,6 +22,7 @@ import {
   saveClientPolicyCache,
   saveRegisteredDeviceId,
   saveWorkspaceContext,
+  signInWithCredentials,
   startOidcPkceSignIn,
   subscribeAppPrivacyLifecycle,
   verifyBiometricUnlock,
@@ -176,19 +177,6 @@ export function App() {
       },
     });
 
-    let cleanupPush: (() => Promise<void>) | null = null;
-    void initializeNativePushBridge({
-      onTokenReceived: (tok) => setPushToken(tok),
-      onRemoteWipeRequested: (reason) => void handleEmergencyRemoteWipe(reason),
-      onDeepLinkNotification: ({ tab }) => {
-        if (tab === "odp-map" || tab === "work-orders" || tab === "scanner" || tab === "sync") {
-          setActiveDeepLinkTab(tab);
-        }
-      },
-    }).then((fn) => {
-      cleanupPush = fn;
-    });
-
     const handleDeepLinkUrl = (url: string) => {
       const runtime = getMobileRuntimeConfig();
       const lower = url.toLowerCase();
@@ -227,10 +215,40 @@ export function App() {
     return () => {
       setOnDeviceRevokedHandler(null);
       unsubPrivacy();
-      if (cleanupPush) void cleanupPush();
       if (cleanupDeepLink) void cleanupDeepLink();
     };
   }, [handleEmergencyRemoteWipe]);
+
+  // Request & register native push notifications ONLY after authenticated READY stage
+  // (and guarded inside pushBridge when Firebase google-services.json is not bundled).
+  React.useEffect(() => {
+    if (stage !== "READY") return;
+    let cleanupPush: (() => Promise<void>) | null = null;
+    let active = true;
+
+    void initializeNativePushBridge({
+      onTokenReceived: (tok) => {
+        if (active) setPushToken(tok);
+      },
+      onRemoteWipeRequested: (reason) => void handleEmergencyRemoteWipe(reason),
+      onDeepLinkNotification: ({ tab }) => {
+        if (tab === "odp-map" || tab === "work-orders" || tab === "scanner" || tab === "sync") {
+          setActiveDeepLinkTab(tab);
+        }
+      },
+    }).then((fn) => {
+      if (active) {
+        cleanupPush = fn;
+      } else {
+        void fn();
+      }
+    });
+
+    return () => {
+      active = false;
+      if (cleanupPush) void cleanupPush();
+    };
+  }, [handleEmergencyRemoteWipe, stage]);
 
   // Bootstrap saved workspace/session or start at Gate 1
   React.useEffect(() => {
@@ -295,6 +313,30 @@ export function App() {
     setAuthError(null);
     setStage("GATE_3_AUTH");
   }, []);
+
+  const handlePasswordSignIn = React.useCallback(
+    async (username: string, password: string) => {
+      if (!workspace) return;
+      setIsAuthenticating(true);
+      setAuthError(null);
+      try {
+        const session = await signInWithCredentials(workspace, username, password);
+        await finalizePostLoginRegistration(workspace, session);
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        if (code === "INVALID_CREDENTIALS") {
+          setAuthError(t("fieldOps.native_auth_invalid_credentials"));
+        } else if (code === "MFA_OR_ACTION_REQUIRED") {
+          setAuthError(t("fieldOps.native_auth_mfa_use_browser"));
+        } else {
+          setAuthError(t("fieldOps.native_auth_pkce_error"));
+        }
+      } finally {
+        setIsAuthenticating(false);
+      }
+    },
+    [finalizePostLoginRegistration, t, workspace]
+  );
 
   const handleStartSignIn = React.useCallback(async () => {
     if (!workspace) return;
@@ -371,6 +413,7 @@ export function App() {
           isAuthenticating={isAuthenticating}
           isRegisteringDevice={isRegisteringDevice}
           errorMessage={authError}
+          onPasswordSignIn={(u, p) => void handlePasswordSignIn(u, p)}
           onSignIn={() => void handleStartSignIn()}
           onChangeWorkspace={() => void handleChangeWorkspace()}
         />

@@ -1,7 +1,8 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
-import "@k2net/i18n";
+import { I18nProvider } from "@k2net/i18n";
+import { ThemeProvider } from "@k2net/ui";
 import "./index.css";
 import {
   initializeBleOpmBridge,
@@ -19,8 +20,12 @@ async function bootstrap() {
 
   createRoot(rootEl).render(
     <React.StrictMode>
-      <App />
-      <Toaster position="top-center" richColors />
+      <ThemeProvider defaultTheme="dark" storageKey="k2net-mobile-field-theme">
+        <I18nProvider defaultLocale="id">
+          <App />
+          <Toaster position="top-center" richColors />
+        </I18nProvider>
+      </ThemeProvider>
     </React.StrictMode>
   );
 }

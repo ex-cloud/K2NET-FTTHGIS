@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { isNativeMobilePlatform } from "./platform";
 
@@ -7,10 +8,25 @@ export interface PushBridgeCallbacks {
   onDeepLinkNotification: (params: { tab?: string; taskId?: string; outageId?: string }) => void;
 }
 
+/**
+ * Checks whether native FCM/APNs client runtime is provisioned in this build.
+ * On Android, calling PushNotifications.register() without google-services.json
+ * throws an uncaught native IllegalStateException (Default FirebaseApp is not initialized).
+ * CI sets VITE_FIREBASE_PUSH_ENABLED=true only when GOOGLE_SERVICES_JSON_BASE64 is provided.
+ */
+export function isNativePushClientConfigured(): boolean {
+  if (!isNativeMobilePlatform()) return false;
+  const platform = Capacitor.getPlatform();
+  if (platform === "android") {
+    return import.meta.env.VITE_FIREBASE_PUSH_ENABLED === "true";
+  }
+  return platform === "ios";
+}
+
 export async function initializeNativePushBridge(
   callbacks: PushBridgeCallbacks
 ): Promise<() => Promise<void>> {
-  if (!isNativeMobilePlatform()) {
+  if (!isNativePushClientConfigured()) {
     return async () => {};
   }
 
