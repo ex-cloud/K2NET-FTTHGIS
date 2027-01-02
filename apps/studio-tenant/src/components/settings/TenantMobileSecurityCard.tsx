@@ -199,12 +199,13 @@ export function TenantMobileSecurityCard() {
           const item = row.original;
           if (!canManageDevices || item.revokedAt) return null;
           return (
-            <div className="flex items-center justify-end gap-1.5">
+            <div className="flex items-center justify-end gap-1.5 pr-1 whitespace-nowrap">
               {item.hasPushToken && (
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
+                  className="shrink-0"
                   disabled={testPushMutation.isPending}
                   onClick={() => testPushMutation.mutate(item.id)}
                 >
@@ -216,7 +217,7 @@ export function TenantMobileSecurityCard() {
                 type="button"
                 size="xs"
                 variant="outline"
-                className="text-destructive border-destructive/40 hover:bg-destructive/10"
+                className="shrink-0 text-destructive border-destructive/40 hover:bg-destructive/10"
                 onClick={() => setRevokeTarget(item)}
               >
                 <ShieldOff className="size-3 mr-1" />
