@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  ArrowLeft,
   Building2,
   Check,
   Download,
@@ -47,7 +48,7 @@ import {
 } from "./MobileAccountSecuritySection";
 import type { DutyStatus } from "./useMobileFieldHooks";
 
-type AccountSubTab = "profile" | "security" | "app";
+export type AccountSubTab = "profile" | "security" | "app";
 
 function resolveAvatarInitials(nameOrEmail: string): string {
   const clean = nameOrEmail.trim();
@@ -75,6 +76,8 @@ export function MobileAccountTab({
   onLockNow,
   onSwitchWorkspace,
   onRequestSignOut,
+  initialSubTab = "profile",
+  onBackToWorkOrders,
 }: {
   workspace: VerifiedWorkspaceContext;
   oidcSession: StoredOidcSession;
@@ -91,11 +94,17 @@ export function MobileAccountTab({
   onLockNow: () => void;
   onSwitchWorkspace: () => void;
   onRequestSignOut: () => void;
+  initialSubTab?: AccountSubTab;
+  onBackToWorkOrders?: () => void;
 }) {
   const { t, locale, setLocale } = useTranslation();
   const { theme, setTheme } = useTheme();
 
-  const [subTab, setSubTab] = React.useState<AccountSubTab>("profile");
+  const [subTab, setSubTab] = React.useState<AccountSubTab>(initialSubTab);
+
+  React.useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [securitySummary, setSecuritySummary] =
     React.useState<MobileAccountSecuritySummary | null>(null);
   const [passwordPolicy, setPasswordPolicy] = React.useState<MobilePasswordPolicy | null>(null);
@@ -153,6 +162,19 @@ export function MobileAccountTab({
 
   return (
     <div className="space-y-3">
+      {onBackToWorkOrders && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="px-2 text-muted-foreground hover:text-foreground"
+          onClick={onBackToWorkOrders}
+        >
+          <ArrowLeft className="size-3.5 mr-1.5" />
+          {t("fieldOps.native_account_back_to_wo")}
+        </Button>
+      )}
+
       {/* Profile Hero & Quick Actions */}
       <Card>
         <CardContent className="p-4 space-y-3.5">

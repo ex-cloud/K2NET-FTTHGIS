@@ -296,6 +296,8 @@
   "native_account_quick_lock": "Kunci Layar",
   "native_account_quick_switch_ws": "Ganti Workspace",
   "native_account_quick_signout": "Keluar",
+  "native_avatar_menu_preferences": "Preferensi Akun",
+  "native_account_back_to_wo": "Kembali ke Work Order",
   "native_signout_dialog_title": "Keluar dari Perangkat Ini?",
   "native_signout_dialog_desc": "Token autentikasi, paket offline, foto pending, dan bundel peta lokal akan dihapus aman dari perangkat ini.",
   "native_signout_dialog_confirm": "Keluar & Hapus Data",

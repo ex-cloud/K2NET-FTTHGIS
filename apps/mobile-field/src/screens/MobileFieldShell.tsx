@@ -10,7 +10,6 @@ import {
   Navigation,
   QrCode,
   RefreshCw,
-  User,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -42,7 +41,8 @@ import {
   type VerifiedWorkspaceContext,
 } from "../native";
 import { ForceUpdateBlockingGate, UpdateAvailableBanner } from "./AppVersionTab";
-import { MobileAccountTab } from "./MobileAccountTab";
+import { MobileAccountTab, type AccountSubTab } from "./MobileAccountTab";
+import { MobileAvatarMenu } from "./MobileAvatarMenu";
 import { OfflineMapBundlesSheet } from "./OfflineMapBundlesSheet";
 import {
   useAppVersionChecker,
@@ -73,33 +73,28 @@ function formatCompactSyncTime(isoOrMs: string | number | null): string | null {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function resolveAvatarLetter(label: string): string {
-  const clean = label.trim();
-  return clean ? clean[0].toUpperCase() : "U";
-}
-
 function MobileFieldBottomNav({
   activeTab,
   pendingCount,
-  hasUpdateAvailable,
   onSelectTab,
 }: {
   activeTab: MobileFieldTabKey;
   pendingCount: number;
-  hasUpdateAvailable: boolean;
   onSelectTab: (tab: MobileFieldTabKey) => void;
 }) {
   const { t } = useTranslation();
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
-      <div className="max-w-4xl mx-auto grid grid-cols-5">
+    <nav
+      aria-label="Field navigation"
+      className="fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+    >
+      <div className="max-w-md mx-auto pointer-events-auto rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xl shadow-sm p-1.5 grid grid-cols-4 gap-1">
         {(
           [
             ["work-orders", ClipboardList, "fieldOps.tab_work_orders"],
             ["odp-map", MapPin, "fieldOps.tab_odp_map"],
             ["scanner", QrCode, "fieldOps.tab_ont_scanner"],
             ["sync", CloudUpload, "fieldOps.tab_sync_queue"],
-            ["app-info", User, "fieldOps.native_tab_account"],
           ] as const
         ).map(([key, Icon, labelKey]) => {
           const active = activeTab === key;
@@ -108,13 +103,12 @@ function MobileFieldBottomNav({
               key={key}
               type="button"
               onClick={() => onSelectTab(key)}
-              className={`min-h-13 flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition-colors cursor-pointer relative ${
-                active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              className={`min-h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 text-[10px] font-medium transition-colors cursor-pointer relative ${
+                active
+                  ? "bg-foreground/10 text-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
               }`}
             >
-              {active && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-foreground" />
-              )}
               <div className="relative">
                 <Icon className="size-4" />
                 {key === "sync" && pendingCount > 0 && (
@@ -122,11 +116,8 @@ function MobileFieldBottomNav({
                     {pendingCount}
                   </span>
                 )}
-                {key === "app-info" && hasUpdateAvailable && (
-                  <span className="absolute -top-1 -right-1.5 size-2 rounded-full bg-destructive" />
-                )}
               </div>
-              <span className="truncate max-w-full">{t(labelKey)}</span>
+              <span className="truncate max-w-full leading-tight">{t(labelKey)}</span>
             </button>
           );
         })}
@@ -136,6 +127,7 @@ function MobileFieldBottomNav({
 }
 
 function MobileFieldHeader({
+  workspace,
   workspaceName,
   actorLabel,
   fieldSession,
@@ -143,8 +135,13 @@ function MobileFieldHeader({
   hasUpdateAvailable,
   onDutyStatusChange,
   onOpenSync,
-  onOpenAccount,
+  onOpenAccountSection,
+  onOpenOfflineMaps,
+  onLockNow,
+  onSwitchWorkspace,
+  onRequestSignOut,
 }: {
+  workspace: VerifiedWorkspaceContext;
   workspaceName: string;
   actorLabel: string;
   fieldSession: ReturnType<typeof useFieldOpsSessionCore>;
@@ -152,7 +149,11 @@ function MobileFieldHeader({
   hasUpdateAvailable: boolean;
   onDutyStatusChange: (status: DutyStatus) => void;
   onOpenSync: () => void;
-  onOpenAccount: () => void;
+  onOpenAccountSection: (section: AccountSubTab) => void;
+  onOpenOfflineMaps: () => void;
+  onLockNow: () => void;
+  onSwitchWorkspace: () => void;
+  onRequestSignOut: () => void;
 }) {
   const { t } = useTranslation();
   const projects = fieldSession.offlinePack?.projects ?? [];
@@ -161,7 +162,7 @@ function MobileFieldHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur pt-[max(env(safe-area-inset-top),0.75rem)]">
-      {/* Row 1: Workspace brand + Online pill + Account Avatar */}
+      {/* Row 1: Workspace brand + Online pill + Web-Parity Account Avatar Popover */}
       <div className="max-w-4xl mx-auto px-3.5 py-2 flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h1 className="text-sm font-semibold leading-tight truncate">{workspaceName}</h1>
@@ -186,17 +187,16 @@ function MobileFieldHeader({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenAccount}
-            aria-label={t("fieldOps.native_tab_account")}
-            className="relative size-8 rounded-full border border-border bg-muted text-xs font-semibold text-foreground flex items-center justify-center hover:bg-accent transition-colors cursor-pointer shrink-0"
-          >
-            {resolveAvatarLetter(actorLabel)}
-            {hasUpdateAvailable && (
-              <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive" />
-            )}
-          </button>
+          <MobileAvatarMenu
+            workspace={workspace}
+            actorLabel={actorLabel}
+            hasUpdateAvailable={hasUpdateAvailable}
+            onOpenAccountSection={onOpenAccountSection}
+            onOpenOfflineMaps={onOpenOfflineMaps}
+            onLockNow={onLockNow}
+            onSwitchWorkspace={onSwitchWorkspace}
+            onRequestSignOut={onRequestSignOut}
+          />
         </div>
       </div>
 
@@ -270,6 +270,7 @@ function MobileFieldHeader({
 
 function MobileFieldMainContent({
   activeTab,
+  accountSubTab,
   fieldSession,
   workspace,
   oidcSession,
@@ -285,6 +286,7 @@ function MobileFieldMainContent({
   onRequestSignOut,
 }: {
   activeTab: MobileFieldTabKey;
+  accountSubTab: AccountSubTab;
   fieldSession: ReturnType<typeof useFieldOpsSessionCore>;
   workspace: VerifiedWorkspaceContext;
   oidcSession: StoredOidcSession;
@@ -366,6 +368,8 @@ function MobileFieldMainContent({
       onLockNow={onLockNow}
       onSwitchWorkspace={onSwitchWorkspace}
       onRequestSignOut={onRequestSignOut}
+      initialSubTab={accountSubTab}
+      onBackToWorkOrders={() => onSelectTab("work-orders")}
     />
   );
 }
@@ -398,10 +402,16 @@ export function MobileFieldShell({
   });
 
   const [activeTab, setActiveTab] = React.useState<MobileFieldTabKey>(initialTab);
+  const [accountSubTab, setAccountSubTab] = React.useState<AccountSubTab>("profile");
   const [dutyStatus, setDutyStatus] = React.useState<DutyStatus>("OFF_DUTY");
   const [showMapBundles, setShowMapBundles] = React.useState(false);
   const [showSignOutDialog, setShowSignOutDialog] = React.useState(false);
   const versionChecker = useAppVersionChecker(fieldSession.isOnline);
+
+  const openAccountSection = React.useCallback((section: AccountSubTab) => {
+    setAccountSubTab(section);
+    setActiveTab("app-info");
+  }, []);
 
   React.useEffect(() => {
     bindOfflinePmtilesProvider(() => setShowMapBundles(true));
@@ -459,6 +469,7 @@ export function MobileFieldShell({
   return (
     <div className="min-h-[100dvh] w-full overflow-x-hidden bg-background text-foreground flex flex-col">
       <MobileFieldHeader
+        workspace={workspace}
         workspaceName={fieldSession.offlinePack?.organizationName || workspace.organizationName}
         actorLabel={oidcSession.actorLabel}
         fieldSession={fieldSession}
@@ -466,14 +477,18 @@ export function MobileFieldShell({
         hasUpdateAvailable={hasUpdateAvailable}
         onDutyStatusChange={setDutyStatus}
         onOpenSync={() => setActiveTab("sync")}
-        onOpenAccount={() => setActiveTab("app-info")}
+        onOpenAccountSection={openAccountSection}
+        onOpenOfflineMaps={() => setShowMapBundles(true)}
+        onLockNow={onLockNow}
+        onSwitchWorkspace={onSwitchWorkspace}
+        onRequestSignOut={() => setShowSignOutDialog(true)}
       />
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 py-3 pb-24 space-y-3">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 py-3 pb-28 space-y-3">
         {versionChecker.versionInfo && activeTab !== "app-info" && (
           <UpdateAvailableBanner
             versionInfo={versionChecker.versionInfo}
-            onOpenVersionTab={() => setActiveTab("app-info")}
+            onOpenVersionTab={() => openAccountSection("app")}
           />
         )}
 
@@ -493,6 +508,7 @@ export function MobileFieldShell({
 
         <MobileFieldMainContent
           activeTab={activeTab}
+          accountSubTab={accountSubTab}
           fieldSession={fieldSession}
           workspace={workspace}
           oidcSession={oidcSession}
@@ -512,7 +528,6 @@ export function MobileFieldShell({
       <MobileFieldBottomNav
         activeTab={activeTab}
         pendingCount={pendingCount}
-        hasUpdateAvailable={hasUpdateAvailable}
         onSelectTab={setActiveTab}
       />
 

@@ -296,6 +296,8 @@
   "native_account_quick_lock": "Lock Screen",
   "native_account_quick_switch_ws": "Switch Workspace",
   "native_account_quick_signout": "Sign Out",
+  "native_avatar_menu_preferences": "Account Preferences",
+  "native_account_back_to_wo": "Back to Work Orders",
   "native_signout_dialog_title": "Sign Out from This Device?",
   "native_signout_dialog_desc": "Auth tokens, offline packs, pending photos, and local map bundles will be securely wiped from this device.",
   "native_signout_dialog_confirm": "Sign Out & Wipe Data",
