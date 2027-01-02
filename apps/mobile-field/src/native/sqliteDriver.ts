@@ -237,6 +237,31 @@ export class SqliteFieldStorageDriver implements FieldStorageDriver {
 
 let sqliteInitialized = false;
 
+async function openOrRetrieveSqliteDb(sqlite: SQLiteConnection): Promise<SQLiteDBConnection> {
+  const consistency = await sqlite.checkConnectionsConsistency();
+  const isConn = (await sqlite.isConnection(SQLITE_DB_NAME, false)).result;
+  if (consistency.result && isConn) {
+    const existing = await sqlite.retrieveConnection(SQLITE_DB_NAME, false);
+    await existing.open();
+    return existing;
+  }
+  try {
+    const encDb = await sqlite.createConnection(SQLITE_DB_NAME, true, "secret", 1, false);
+    await encDb.open();
+    return encDb;
+  } catch (encErr) {
+    console.warn("[mobile-field] Encrypted SQLite init failed; retrying standard SQLite:", encErr);
+    try {
+      await sqlite.closeConnection(SQLITE_DB_NAME, false);
+    } catch {
+      // ignore cleanup error
+    }
+    const plainDb = await sqlite.createConnection(SQLITE_DB_NAME, false, "no-encryption", 1, false);
+    await plainDb.open();
+    return plainDb;
+  }
+}
+
 /**
  * Activates Native SQLite storage when running inside Android/iOS Capacitor shell.
  * Browser preview automatically retains IndexedDB without error.
@@ -248,13 +273,7 @@ export async function initializeNativeSqliteStorage(): Promise<boolean> {
   }
   try {
     const sqlite = new SQLiteConnection(CapacitorSQLite);
-    const consistency = await sqlite.checkConnectionsConsistency();
-    const isConn = (await sqlite.isConnection(SQLITE_DB_NAME, false)).result;
-    const db =
-      consistency.result && isConn
-        ? await sqlite.retrieveConnection(SQLITE_DB_NAME, false)
-        : await sqlite.createConnection(SQLITE_DB_NAME, true, "secret", 1, false);
-    await db.open();
+    const db = await openOrRetrieveSqliteDb(sqlite);
     await db.execute(SCHEMA_SQL);
     registerFieldStorageDriver(new SqliteFieldStorageDriver(db));
     sqliteInitialized = true;

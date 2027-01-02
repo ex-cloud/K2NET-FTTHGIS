@@ -57,6 +57,7 @@ jobs:
           fi
           cp /tmp/ios-overlays/PrivacyInfo.xcprivacy ios/App/App/PrivacyInfo.xcprivacy
           npx cap sync ios
+          node scripts/apply-native-overlays.mjs --platform ios
 
       - name: Build iOS Simulator Verification Target (No Signing Required)
         working-directory: apps/mobile-field/ios/App

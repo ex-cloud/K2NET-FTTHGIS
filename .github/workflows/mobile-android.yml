@@ -125,6 +125,7 @@ jobs:
           mkdir -p android/app/src/main/res/xml
           cp /tmp/android-overlays/network_security_config.xml android/app/src/main/res/xml/network_security_config.xml
           npx cap sync android
+          node scripts/apply-native-overlays.mjs --platform android
 
       - name: Build Android APK / AAB
         working-directory: apps/mobile-field/android

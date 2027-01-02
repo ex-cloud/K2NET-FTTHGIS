@@ -28,6 +28,13 @@ export function WorkspaceOnboardingScreen({
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const stopScannerRef = React.useRef<(() => void) | null>(null);
 
+  React.useEffect(() => {
+    if (initialValue && initialValue !== input) {
+      setInput(initialValue);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialValue]);
+
   const stopQrCamera = React.useCallback(() => {
     if (stopScannerRef.current) {
       stopScannerRef.current();
@@ -35,8 +42,6 @@ export function WorkspaceOnboardingScreen({
     }
     setIsScanningQr(false);
   }, []);
-
-  React.useEffect(() => stopQrCamera, [stopQrCamera]);
 
   const handleConnect = React.useCallback(
     async (rawOverride?: string) => {
@@ -66,32 +71,61 @@ export function WorkspaceOnboardingScreen({
     [input, onWorkspaceVerified, runtime.baseDomain, runtime.deepLinkScheme, stopQrCamera, t]
   );
 
-  const handleStartQrScan = React.useCallback(async () => {
+  // Start ZXing QR scanner ONLY after the <video> element is mounted in the DOM,
+  // explicitly preferring the rear (environment) camera on Android/iOS.
+  React.useEffect(() => {
+    if (!isScanningQr) return;
+    let cancelled = false;
+    let activeStop: (() => void) | null = null;
+
+    void (async () => {
+      try {
+        const { BrowserQRCodeReader } = await import("@zxing/browser");
+        if (cancelled || !videoRef.current) return;
+        const reader = new BrowserQRCodeReader();
+        const controls = await reader.decodeFromConstraints(
+          { video: { facingMode: { ideal: "environment" } } },
+          videoRef.current,
+          (res) => {
+            if (cancelled) return;
+            if (res?.getText()) {
+              const scanned = res.getText().trim();
+              setInput(scanned);
+              controls.stop();
+              setIsScanningQr(false);
+              void handleConnect(scanned);
+            }
+          }
+        );
+        if (cancelled) {
+          controls.stop();
+          return;
+        }
+        activeStop = () => controls.stop();
+        stopScannerRef.current = activeStop;
+      } catch {
+        if (!cancelled) {
+          setIsScanningQr(false);
+          setErrorMsg(t("fieldOps.native_workspace_qr_unsupported"));
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (activeStop) activeStop();
+      stopScannerRef.current = null;
+    };
+  }, [handleConnect, isScanningQr, t]);
+
+  const handleStartQrScan = React.useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setErrorMsg(t("fieldOps.native_workspace_qr_unsupported"));
       return;
     }
     setErrorMsg(null);
     setIsScanningQr(true);
-    try {
-      const { BrowserQRCodeReader } = await import("@zxing/browser");
-      const reader = new BrowserQRCodeReader();
-      if (!videoRef.current) return;
-      const controls = await reader.decodeFromVideoDevice(undefined, videoRef.current, (res) => {
-        if (res?.getText()) {
-          const scanned = res.getText().trim();
-          setInput(scanned);
-          controls.stop();
-          setIsScanningQr(false);
-          void handleConnect(scanned);
-        }
-      });
-      stopScannerRef.current = () => controls.stop();
-    } catch {
-      setIsScanningQr(false);
-      setErrorMsg(t("fieldOps.native_workspace_qr_unsupported"));
-    }
-  }, [handleConnect, t]);
+  }, [t]);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">

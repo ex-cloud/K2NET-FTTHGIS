@@ -810,6 +810,8 @@ plugins:
     config:
       origins:
         - "https://[a-z0-9.-]+\\.kdua\\.net"
+        - "https://localhost"
+        - "capacitor://localhost"
       methods: [GET, POST, PUT, DELETE, OPTIONS, PATCH]
       headers:
         - Accept
@@ -823,6 +825,7 @@ plugins:
         - X-Scoped-Token
         - X-Project-ID
         - X-Tenant-Slug
+        - X-Field-Device-Id
         - X-Impersonation-Session-Id
         - X-Impersonation-Relay-Token
       exposed_headers:

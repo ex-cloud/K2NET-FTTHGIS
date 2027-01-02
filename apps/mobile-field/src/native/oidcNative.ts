@@ -159,9 +159,16 @@ export async function startOidcPkceSignIn(
 
   return new Promise<StoredOidcSession>((resolve, reject) => {
     let settled = false;
+    let callbackReceived = false;
+    let cancelTimer: number | null = null;
+
     const cleanupAndSettle = async (fn: () => void) => {
       if (settled) return;
       settled = true;
+      if (cancelTimer !== null) {
+        window.clearTimeout(cancelTimer);
+        cancelTimer = null;
+      }
       try {
         await urlListener.remove();
         await browserListener.remove();
@@ -174,6 +181,11 @@ export async function startOidcPkceSignIn(
 
     const urlListenerPromise = App.addListener("appUrlOpen", (event) => {
       if (!event.url.startsWith(cfg.redirectUri)) return;
+      callbackReceived = true;
+      if (cancelTimer !== null) {
+        window.clearTimeout(cancelTimer);
+        cancelTimer = null;
+      }
       void (async () => {
         try {
           const parsed = new URL(event.url);
@@ -193,10 +205,16 @@ export async function startOidcPkceSignIn(
       })();
     });
 
+    // Android Chrome Custom Tabs frequently fires `browserFinished` 50-300ms BEFORE
+    // `appUrlOpen` delivers `k2netfield://auth/callback`. Wait 1500ms before treating
+    // it as a user cancellation.
     const browserListenerPromise = Browser.addListener("browserFinished", () => {
-      if (!settled) {
-        void cleanupAndSettle(() => reject(new Error("OIDC_CANCELLED")));
-      }
+      if (settled || callbackReceived) return;
+      cancelTimer = window.setTimeout(() => {
+        if (!settled && !callbackReceived) {
+          void cleanupAndSettle(() => reject(new Error("OIDC_CANCELLED")));
+        }
+      }, 1500);
     });
 
     let urlListener: { remove: () => Promise<void> } = { remove: async () => {} };

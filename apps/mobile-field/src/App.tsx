@@ -1,4 +1,5 @@
 import * as React from "react";
+import { App as CapacitorApp } from "@capacitor/app";
 import { Loader2, Shield } from "lucide-react";
 import { useTranslation } from "@k2net/i18n";
 import { setOnDeviceRevokedHandler } from "@tenant-field/lib/api-client";
@@ -8,11 +9,14 @@ import {
   completeWebOidcCallbackIfPresent,
   evaluateDevicePosture,
   fetchFieldClientPolicy,
+  getMobileRuntimeConfig,
   initializeNativePushBridge,
+  isNativeMobilePlatform,
   loadClientPolicyCache,
   loadOidcSession,
   loadRegisteredDeviceId,
   loadWorkspaceContext,
+  parseWorkspaceOnboardingInput,
   performFullLocalSecurityWipe,
   registerFieldDevice,
   saveClientPolicyCache,
@@ -59,6 +63,7 @@ export function App() {
   const [revokeReason, setRevokeReason] = React.useState<string>("");
   const [privacyBlurred, setPrivacyBlurred] = React.useState(false);
   const [activeDeepLinkTab, setActiveDeepLinkTab] = React.useState<MobileFieldTabKey>("work-orders");
+  const [deepLinkOnboardingSlug, setDeepLinkOnboardingSlug] = React.useState<string>("");
 
   const handleEmergencyRemoteWipe = React.useCallback(async (reason: string) => {
     await performFullLocalSecurityWipe({ preserveWorkspace: false });
@@ -184,10 +189,46 @@ export function App() {
       cleanupPush = fn;
     });
 
+    const handleDeepLinkUrl = (url: string) => {
+      const runtime = getMobileRuntimeConfig();
+      const lower = url.toLowerCase();
+      if (lower.startsWith(`${runtime.deepLinkScheme}://onboard`)) {
+        const parsed = parseWorkspaceOnboardingInput(url, runtime.baseDomain, runtime.deepLinkScheme);
+        if (parsed) {
+          setDeepLinkOnboardingSlug(parsed.slug);
+          setStage((prev) => (prev === "READY" ? prev : "GATE_2_WORKSPACE"));
+        }
+        return;
+      }
+      if (lower.startsWith(`${runtime.deepLinkScheme}://field`)) {
+        try {
+          const tab = new URL(url).searchParams.get("tab");
+          if (tab === "odp-map" || tab === "work-orders" || tab === "scanner" || tab === "sync" || tab === "app-info") {
+            setActiveDeepLinkTab(tab);
+          }
+        } catch {
+          // ignore malformed deep-link
+        }
+      }
+    };
+
+    let cleanupDeepLink: (() => Promise<void>) | null = null;
+    if (isNativeMobilePlatform()) {
+      void CapacitorApp.getLaunchUrl().then((launch) => {
+        if (launch?.url) handleDeepLinkUrl(launch.url);
+      });
+      void CapacitorApp.addListener("appUrlOpen", (event) => {
+        if (event.url) handleDeepLinkUrl(event.url);
+      }).then((handle) => {
+        cleanupDeepLink = () => handle.remove();
+      });
+    }
+
     return () => {
       setOnDeviceRevokedHandler(null);
       unsubPrivacy();
       if (cleanupPush) void cleanupPush();
+      if (cleanupDeepLink) void cleanupDeepLink();
     };
   }, [handleEmergencyRemoteWipe]);
 
@@ -318,7 +359,7 @@ export function App() {
 
       {stage === "GATE_2_WORKSPACE" && (
         <WorkspaceOnboardingScreen
-          initialValue={workspace?.slug || ""}
+          initialValue={deepLinkOnboardingSlug || workspace?.slug || ""}
           onWorkspaceVerified={(ws) => void handleWorkspaceVerified(ws)}
           onBackToDeviceCheck={() => setStage("GATE_1_DEVICE")}
         />
