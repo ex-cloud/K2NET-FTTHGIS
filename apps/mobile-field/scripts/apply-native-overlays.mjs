@@ -116,7 +116,34 @@ function patchAndroidManifest() {
       process.exit(1);
     }
   }
+  patchAndroidDarkLaunchTheme();
   console.log(`✅ AndroidManifest.xml patched & verified (scheme=${deepLinkScheme}://, OWASP MASVS-L2 OK).`);
+}
+
+function patchAndroidDarkLaunchTheme() {
+  const stylesPath = path.join(rootDir, "android", "app", "src", "main", "res", "values", "styles.xml");
+  if (!fs.existsSync(stylesPath)) {
+    return;
+  }
+  let stylesXml = fs.readFileSync(stylesPath, "utf8");
+  const darkItems = `
+        <item name="android:windowBackground">#09090B</item>
+        <item name="android:statusBarColor">#09090B</item>
+        <item name="android:navigationBarColor">#09090B</item>
+        <item name="android:windowLightStatusBar">false</item>`;
+
+  if (!stylesXml.includes("#09090B")) {
+    stylesXml = stylesXml.replace(
+      /(<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?)(<\/style>)/,
+      `$1${darkItems}\n    $2`
+    );
+    stylesXml = stylesXml.replace(
+      /(<style\s+name="AppTheme\.NoActionBar"[^>]*>[\s\S]*?)(<\/style>)/,
+      `$1${darkItems}\n    $2`
+    );
+    fs.writeFileSync(stylesPath, stylesXml, "utf8");
+    console.log("✅ Android styles.xml patched for dark anti-white-flash launch & status bar (#09090B).");
+  }
 }
 
 function patchIosPlist() {

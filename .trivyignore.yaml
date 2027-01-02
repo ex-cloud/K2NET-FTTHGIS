@@ -8,5 +8,8 @@ vulnerabilities:
     statement: "spring-webmvc 6.2.x (Spring Boot 3.5.16 latest LTS); patched only in Spring Framework 7.0.9 (Spring Boot 4.0 major migration). Tracked in BUG-SEC-F1-04 for dedicated Spring Boot 4 RFC."
     expired_at: 2027-03-01
   - id: CVE-2026-47890
-    statement: "spring-webmvc 6.2.x (Spring Boot 3.5.16 latest LTS); patched only in Spring Framework 7.0.9 (Spring Boot 4.0 major migration). Tracked in BUG-SEC-F1-04 for dedicated Spring Boot 4 RFC."
+    statement: "spring-webmvc 6.2.x (Spring Boot 3.5.16 latest LTS); patched only in Spring Framework 7.0.9 (Spring Boot 4.0 major migration). Tracked in BUG-SEC-F1-04 & RFC-011."
+    expired_at: 2027-03-01
+  - id: CVE-2026-59313
+    statement: "spring-webmvc 6.2.19 SSE CRLF (ServerResponse.sse — 0 usage in K2NET; 3 SseEmitter endpoints PBAC-protected); OSS fix only in Spring Framework 7.0.9 (Spring Boot 4.0 major migration). Tracked in RFC-011 & PLAN-2026-12-31-AGENT1-SPRING-BOOT-4-MIGRATION."
     expired_at: 2027-03-01

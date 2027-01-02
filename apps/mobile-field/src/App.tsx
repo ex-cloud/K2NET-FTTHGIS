@@ -35,7 +35,11 @@ import { DeviceCheckScreen } from "./screens/DeviceCheckScreen";
 import { WorkspaceOnboardingScreen } from "./screens/WorkspaceOnboardingScreen";
 import { AuthLoginScreen } from "./screens/AuthLoginScreen";
 import { BiometricLockScreen, DeviceRevokedScreen } from "./screens/BiometricLockScreen";
-import { MobileFieldShell, type MobileFieldTabKey } from "./screens/MobileFieldShell";
+import type { MobileFieldTabKey } from "./screens/MobileFieldShell";
+
+const LazyMobileFieldShell = React.lazy(() =>
+  import("./screens/MobileFieldShell").then((m) => ({ default: m.MobileFieldShell }))
+);
 
 type AppGateStage =
   | "BOOTSTRAPPING"
@@ -250,6 +254,28 @@ export function App() {
     };
   }, [handleEmergencyRemoteWipe, stage]);
 
+  // Native Android hardware back / swipe-back handler during Pre-Auth Wizard gates
+  React.useEffect(() => {
+    if (!isNativeMobilePlatform() || stage === "READY") return;
+    let cleanup: (() => Promise<void>) | null = null;
+    void CapacitorApp.addListener("backButton", () => {
+      if (stage === "GATE_3_AUTH") {
+        setStage("GATE_2_WORKSPACE");
+        return;
+      }
+      if (stage === "GATE_2_WORKSPACE") {
+        setStage("GATE_1_DEVICE");
+        return;
+      }
+      void CapacitorApp.exitApp();
+    }).then((handle) => {
+      cleanup = () => handle.remove();
+    });
+    return () => {
+      if (cleanup) void cleanup();
+    };
+  }, [stage]);
+
   // Bootstrap saved workspace/session or start at Gate 1
   React.useEffect(() => {
     let active = true;
@@ -441,16 +467,24 @@ export function App() {
       )}
 
       {stage === "READY" && workspace && oidcSession && (
-        <MobileFieldShell
-          workspace={workspace}
-          oidcSession={oidcSession}
-          deviceId={deviceId}
-          clientPolicy={clientPolicy}
-          initialTab={activeDeepLinkTab}
-          onLockNow={() => setStage("GATE_4_BIOMETRIC_LOCK")}
-          onSignOutAndWipe={() => void handleSignOutAndWipe()}
-          onReauthRequired={() => setStage("GATE_3_AUTH")}
-        />
+        <React.Suspense
+          fallback={
+            <div className="min-h-[100dvh] bg-background text-foreground flex items-center justify-center">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          }
+        >
+          <LazyMobileFieldShell
+            workspace={workspace}
+            oidcSession={oidcSession}
+            deviceId={deviceId}
+            clientPolicy={clientPolicy}
+            initialTab={activeDeepLinkTab}
+            onLockNow={() => setStage("GATE_4_BIOMETRIC_LOCK")}
+            onSignOutAndWipe={() => void handleSignOutAndWipe()}
+            onReauthRequired={() => setStage("GATE_3_AUTH")}
+          />
+        </React.Suspense>
       )}
 
       {privacyBlurred && stage === "READY" && (

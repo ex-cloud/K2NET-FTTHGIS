@@ -15,7 +15,6 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-import { toast } from "sonner";
 import {
   Badge,
   Button,
@@ -28,21 +27,13 @@ import {
   SelectValue,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
+import { App as CapacitorApp } from "@capacitor/app";
 import { getActiveFieldStorageDriverName } from "@tenant-field/lib/field-ops";
 import { useFieldOpsSessionCore } from "@tenant-field/pages/field/useFieldOpsSession";
 import { FieldWorkOrdersTab } from "@tenant-field/pages/field/FieldWorkOrdersTab";
-import { FieldOdpMapTab } from "@tenant-field/pages/field/FieldOdpMapTab";
-import { FieldOntScannerTab } from "@tenant-field/pages/field/FieldOntScannerTab";
-import { FieldSyncQueueTab } from "@tenant-field/pages/field/FieldSyncQueueTab";
-import { Geolocation } from "@capacitor/geolocation";
-import { Device } from "@capacitor/device";
 import {
   bindOfflinePmtilesProvider,
-  checkAppVersionUpdate,
-  getInstalledPatchVersion,
-  loadCachedVersionCheck,
-  pingFieldLiveLocation,
-  type FieldAppVersionCheckDto,
+  isNativeMobilePlatform,
   type FieldClientPolicyDto,
   type StoredOidcSession,
   type VerifiedWorkspaceContext,
@@ -53,162 +44,33 @@ import {
   UpdateAvailableBanner,
 } from "./AppVersionTab";
 import { OfflineMapBundlesSheet } from "./OfflineMapBundlesSheet";
+import {
+  useAppVersionChecker,
+  useLiveDutyGpsPing,
+  type DutyStatus,
+} from "./useMobileFieldHooks";
+
+const LazyFieldOdpMapTab = React.lazy(() =>
+  import("@tenant-field/pages/field/FieldOdpMapTab").then((m) => ({ default: m.FieldOdpMapTab }))
+);
+const LazyFieldOntScannerTab = React.lazy(() =>
+  import("@tenant-field/pages/field/FieldOntScannerTab").then((m) => ({
+    default: m.FieldOntScannerTab,
+  }))
+);
+const LazyFieldSyncQueueTab = React.lazy(() =>
+  import("@tenant-field/pages/field/FieldSyncQueueTab").then((m) => ({
+    default: m.FieldSyncQueueTab,
+  }))
+);
 
 export type MobileFieldTabKey = "work-orders" | "odp-map" | "scanner" | "sync" | "app-info";
-type DutyStatus = "OFF_DUTY" | "ON_DUTY" | "EN_ROUTE" | "ON_SITE";
-
-function useAppVersionChecker(isOnline: boolean) {
-  const { t } = useTranslation();
-  const [installedPatch, setInstalledPatch] = React.useState<string>("1.0.0+0");
-  const [versionInfo, setVersionInfo] = React.useState<FieldAppVersionCheckDto | null>(null);
-  const [isCheckingVersion, setIsCheckingVersion] = React.useState(false);
-
-  const runVersionCheck = React.useCallback(
-    async (notifyUser: boolean) => {
-      if (!isOnline) {
-        if (notifyUser) toast.error(t("fieldOps.native_update_toast_check_failed"));
-        return;
-      }
-      setIsCheckingVersion(true);
-      try {
-        const res = await checkAppVersionUpdate();
-        setVersionInfo(res);
-        if (notifyUser) {
-          if (res.updateStatus === "UP_TO_DATE") {
-            toast.success(t("fieldOps.native_update_toast_up_to_date"));
-          } else if (res.updateStatus === "PATCH_AVAILABLE") {
-            toast.info(t("fieldOps.native_update_toast_patch_ready", { patch: res.latestPatch }));
-          }
-        }
-      } catch {
-        if (notifyUser) toast.error(t("fieldOps.native_update_toast_check_failed"));
-      } finally {
-        setIsCheckingVersion(false);
-      }
-    },
-    [isOnline, t]
-  );
-
-  React.useEffect(() => {
-    let active = true;
-    void Promise.all([getInstalledPatchVersion(), loadCachedVersionCheck()]).then(
-      ([patch, cached]) => {
-        if (!active) return;
-        setInstalledPatch(patch);
-        if (cached) setVersionInfo(cached);
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  React.useEffect(() => {
-    if (isOnline) {
-      void runVersionCheck(false);
-    }
-  }, [isOnline, runVersionCheck]);
-
-  return {
-    installedPatch,
-    setInstalledPatch,
-    versionInfo,
-    isCheckingVersion,
-    runVersionCheck,
-  };
-}
 
 function formatCompactSyncTime(isoOrMs: string | number | null): string | null {
   if (!isoOrMs) return null;
   const d = new Date(isoOrMs);
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function useLiveDutyGpsPing({
-  dutyStatus,
-  projectId,
-  deviceId,
-  policy,
-  isOnline,
-}: {
-  dutyStatus: DutyStatus;
-  projectId: string;
-  deviceId: string | null;
-  policy: FieldClientPolicyDto | null;
-  isOnline: boolean;
-}) {
-  const { t } = useTranslation();
-
-  React.useEffect(() => {
-    if (dutyStatus === "OFF_DUTY" || !projectId || !isOnline) {
-      return;
-    }
-
-    let cancelled = false;
-    let timerId: number | null = null;
-
-    const sendPing = async () => {
-      try {
-        let batteryPct: number | null = null;
-        try {
-          const batt = await Device.getBatteryInfo();
-          if (typeof batt.batteryLevel === "number") {
-            batteryPct = Math.round(batt.batteryLevel * 100);
-          }
-        } catch {
-          // battery info optional
-        }
-
-        const pos = await Geolocation.getCurrentPosition({
-          enableHighAccuracy: true,
-          timeout: 12_000,
-        });
-        if (cancelled) return;
-
-        await pingFieldLiveLocation({
-          projectId,
-          deviceId,
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracyMeters: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
-          heading: typeof pos.coords.heading === "number" && Number.isFinite(pos.coords.heading)
-            ? pos.coords.heading
-            : null,
-          speedMps: typeof pos.coords.speed === "number" && Number.isFinite(pos.coords.speed)
-            ? pos.coords.speed
-            : null,
-          batteryPct,
-          dutyStatus,
-          mockLocationDetected: false,
-          recordedAt: new Date().toISOString(),
-        });
-
-        const normalSec = policy?.gpsPingIntervalSeconds ?? 60;
-        const lowBattSec = policy?.gpsLowBatteryIntervalSeconds ?? 180;
-        const nextDelayMs = (batteryPct !== null && batteryPct < 15 ? lowBattSec : normalSec) * 1000;
-        if (!cancelled) {
-          timerId = window.setTimeout(() => void sendPing(), nextDelayMs);
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err || "");
-        if (/MOCK_GPS_BLOCKED/i.test(msg)) {
-          toast.error(t("fieldOps.native_duty_mock_blocked"));
-        }
-        if (!cancelled) {
-          const retryMs = (policy?.gpsPingIntervalSeconds ?? 60) * 1000;
-          timerId = window.setTimeout(() => void sendPing(), retryMs);
-        }
-      }
-    };
-
-    void sendPing();
-
-    return () => {
-      cancelled = true;
-      if (timerId !== null) window.clearTimeout(timerId);
-    };
-  }, [deviceId, dutyStatus, isOnline, policy, projectId, t]);
 }
 
 function MobileFieldBottomNav({
@@ -439,9 +301,32 @@ function MobileFieldMainContent({
       />
     );
   }
-  if (activeTab === "odp-map") return <FieldOdpMapTab session={fieldSession} />;
-  if (activeTab === "scanner") return <FieldOntScannerTab session={fieldSession} />;
-  if (activeTab === "sync") return <FieldSyncQueueTab session={fieldSession} />;
+  const lazyFallback = (
+    <div className="py-12 flex items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+    </div>
+  );
+  if (activeTab === "odp-map") {
+    return (
+      <React.Suspense fallback={lazyFallback}>
+        <LazyFieldOdpMapTab session={fieldSession} />
+      </React.Suspense>
+    );
+  }
+  if (activeTab === "scanner") {
+    return (
+      <React.Suspense fallback={lazyFallback}>
+        <LazyFieldOntScannerTab session={fieldSession} />
+      </React.Suspense>
+    );
+  }
+  if (activeTab === "sync") {
+    return (
+      <React.Suspense fallback={lazyFallback}>
+        <LazyFieldSyncQueueTab session={fieldSession} />
+      </React.Suspense>
+    );
+  }
   return (
     <AppVersionTab
       workspace={workspace}
@@ -494,6 +379,28 @@ export function MobileFieldShell({
     setActiveTab(initialTab);
   }, [initialTab]);
 
+  // Native Android hardware back / swipe-back navigation across tabs and modal sheets
+  React.useEffect(() => {
+    if (!isNativeMobilePlatform()) return;
+    let cleanup: (() => Promise<void>) | null = null;
+    void CapacitorApp.addListener("backButton", () => {
+      if (showMapBundles) {
+        setShowMapBundles(false);
+        return;
+      }
+      if (activeTab !== "work-orders") {
+        setActiveTab("work-orders");
+        return;
+      }
+      void CapacitorApp.exitApp();
+    }).then((handle) => {
+      cleanup = () => handle.remove();
+    });
+    return () => {
+      if (cleanup) void cleanup();
+    };
+  }, [activeTab, showMapBundles]);
+
   const activeProjectForPing =
     fieldSession.selectedProjectId || fieldSession.offlinePack?.projects?.[0]?.id || "";
 
@@ -524,7 +431,7 @@ export function MobileFieldShell({
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="min-h-[100dvh] w-full overflow-x-hidden bg-background text-foreground flex flex-col">
       <MobileFieldHeader
         workspaceName={fieldSession.offlinePack?.organizationName || workspace.organizationName}
         actorLabel={oidcSession.actorLabel}
