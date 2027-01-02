@@ -24,10 +24,13 @@ import {
   evaluateDevicePosture,
   isNativePushClientConfigured,
   isSafeHttpsDownloadUrl,
+  loadSavedAccountProfiles,
   parseJwtClaims,
   parseWorkspaceOnboardingInput,
   performFullLocalSecurityWipe,
+  removeSavedAccountProfile,
   signInWithCredentials,
+  upsertSavedAccountProfile,
   type DevicePostureTelemetry,
   type FieldAppVersionCheckDto,
   type VerifiedWorkspaceContext,
@@ -305,5 +308,38 @@ describe("Native Mobile Push Guard & First-Party Credentials Sign-In", () => {
     );
     await expect(signInWithCredentials(ws, "tech@ops.kdua.net", "pass")).rejects.toThrow("MFA_OR_ACTION_REQUIRED");
     failSpy.mockRestore();
+  });
+});
+
+describe("Saved Account Profiles & Remote-Wipe Isolation (Fase 5.5)", () => {
+  it("remembers non-sensitive account profiles per workspace across normal logout and clears them on remote wipe", async () => {
+    await performFullLocalSecurityWipe({ preserveWorkspace: false, wipeSavedProfiles: true });
+    expect(await loadSavedAccountProfiles("ops")).toHaveLength(0);
+
+    await upsertSavedAccountProfile({
+      email: "tech@ops.kdua.net",
+      displayName: "Budi Teknisi",
+      workspaceSlug: "ops",
+    });
+    await upsertSavedAccountProfile({
+      email: "other@mitra.kdua.net",
+      displayName: "Siti Mitra",
+      workspaceSlug: "mitra",
+    });
+
+    // Normal logout preserves remembered email/displayName (zero passwords/tokens stored)
+    await performFullLocalSecurityWipe({ preserveWorkspace: true });
+    const opsProfiles = await loadSavedAccountProfiles("ops");
+    expect(opsProfiles).toHaveLength(1);
+    expect(opsProfiles[0]?.email).toBe("tech@ops.kdua.net");
+
+    // Removing a profile deletes only that workspace+email entry
+    await removeSavedAccountProfile("ops", "tech@ops.kdua.net");
+    expect(await loadSavedAccountProfiles("ops")).toHaveLength(0);
+    expect(await loadSavedAccountProfiles("mitra")).toHaveLength(1);
+
+    // Emergency remote revoke wipe removes ALL saved profiles too
+    await performFullLocalSecurityWipe({ preserveWorkspace: false, wipeSavedProfiles: true });
+    expect(await loadSavedAccountProfiles("mitra")).toHaveLength(0);
   });
 });

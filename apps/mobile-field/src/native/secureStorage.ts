@@ -15,6 +15,14 @@ const SESSION_KEY = "k2net_mobile_oidc_session_v1";
 const WORKSPACE_KEY = "k2net_mobile_workspace_v1";
 const POLICY_KEY = "k2net_mobile_policy_v1";
 const DEVICE_ID_KEY = "k2net_mobile_registered_device_id_v1";
+const SAVED_PROFILES_KEY = "k2net_mobile_saved_profiles_v1";
+
+export interface SavedMobileAccountProfile {
+  workspaceSlug: string;
+  email: string;
+  displayName?: string;
+  lastUsedAt: number;
+}
 
 export interface StoredOidcSession {
   accessToken: string;
@@ -145,6 +153,60 @@ export async function loadRegisteredDeviceId(): Promise<string | null> {
   }
 }
 
+export async function loadSavedAccountProfiles(
+  workspaceSlug?: string
+): Promise<SavedMobileAccountProfile[]> {
+  try {
+    const { value } = await Preferences.get({ key: SAVED_PROFILES_KEY });
+    if (!value) return [];
+    const parsed = JSON.parse(value) as SavedMobileAccountProfile[];
+    if (!Array.isArray(parsed)) return [];
+    const normalizedSlug = workspaceSlug?.trim().toLowerCase();
+    return parsed
+      .filter((p) => p && typeof p.email === "string" && p.email.trim().length > 0)
+      .filter((p) => !normalizedSlug || p.workspaceSlug === normalizedSlug)
+      .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertSavedAccountProfile(
+  profile: Omit<SavedMobileAccountProfile, "lastUsedAt">
+): Promise<void> {
+  const email = profile.email.trim().toLowerCase();
+  const slug = profile.workspaceSlug.trim().toLowerCase();
+  if (!email || !slug) return;
+  const existing = await loadSavedAccountProfiles();
+  const filtered = existing.filter(
+    (item) => !(item.workspaceSlug === slug && item.email.toLowerCase() === email)
+  );
+  const next: SavedMobileAccountProfile[] = [
+    {
+      workspaceSlug: slug,
+      email,
+      displayName: profile.displayName?.trim() || undefined,
+      lastUsedAt: Date.now(),
+    },
+    ...filtered,
+  ].slice(0, 5);
+  await Preferences.set({ key: SAVED_PROFILES_KEY, value: JSON.stringify(next) });
+}
+
+export async function removeSavedAccountProfile(
+  workspaceSlug: string,
+  email: string
+): Promise<void> {
+  const targetEmail = email.trim().toLowerCase();
+  const targetSlug = workspaceSlug.trim().toLowerCase();
+  const existing = await loadSavedAccountProfiles();
+  const next = existing.filter(
+    (item) => !(item.workspaceSlug === targetSlug && item.email.toLowerCase() === targetEmail)
+  );
+  await Preferences.set({ key: SAVED_PROFILES_KEY, value: JSON.stringify(next) });
+}
+
 /**
  * OWASP MASVS-STORAGE-2 Full Local Security Wipe:
  * Clears OIDC Keystore/Keychain tokens, device registration, cached policies,
@@ -153,6 +215,7 @@ export async function loadRegisteredDeviceId(): Promise<string | null> {
  */
 export async function performFullLocalSecurityWipe(options?: {
   preserveWorkspace?: boolean;
+  wipeSavedProfiles?: boolean;
 }): Promise<void> {
   setApiAuthToken(null);
   setApiFieldDeviceId(null);
@@ -164,6 +227,7 @@ export async function performFullLocalSecurityWipe(options?: {
     ...(options?.preserveWorkspace
       ? []
       : [Preferences.remove({ key: WORKSPACE_KEY }), resetDeviceFingerprint()]),
+    ...(options?.wipeSavedProfiles ? [Preferences.remove({ key: SAVED_PROFILES_KEY })] : []),
     clearAllFieldOpsStorage(),
     wipeAllCachedMapBundles(),
   ]);

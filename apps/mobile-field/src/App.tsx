@@ -25,6 +25,7 @@ import {
   signInWithCredentials,
   startOidcPkceSignIn,
   subscribeAppPrivacyLifecycle,
+  upsertSavedAccountProfile,
   verifyBiometricUnlock,
   type DevicePostureReport,
   type FieldClientPolicyDto,
@@ -50,6 +51,46 @@ type AppGateStage =
   | "READY"
   | "REVOKED";
 
+function resolveAuthErrorKey(err: unknown): string {
+  const code = err instanceof Error ? err.message : "";
+  if (code === "INVALID_CREDENTIALS") return "fieldOps.native_auth_invalid_credentials";
+  if (code === "MFA_OR_ACTION_REQUIRED") return "fieldOps.native_auth_mfa_use_browser";
+  return "fieldOps.native_auth_pkce_error";
+}
+
+function parseIncomingMobileDeepLink(
+  url: string
+): { kind: "onboard"; slug: string } | { kind: "tab"; tab: MobileFieldTabKey } | null {
+  const runtime = getMobileRuntimeConfig();
+  const lower = url.toLowerCase();
+  if (lower.startsWith(`${runtime.deepLinkScheme}://onboard`)) {
+    const parsed = parseWorkspaceOnboardingInput(url, runtime.baseDomain, runtime.deepLinkScheme);
+    return parsed ? { kind: "onboard", slug: parsed.slug } : null;
+  }
+  if (lower.startsWith(`${runtime.deepLinkScheme}://field`)) {
+    try {
+      const tab = new URL(url).searchParams.get("tab");
+      if (tab === "odp-map" || tab === "work-orders" || tab === "scanner" || tab === "sync" || tab === "app-info") {
+        return { kind: "tab", tab };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function PrivacyBlurOverlay() {
+  const { t } = useTranslation();
+  return (
+    <div className="fixed inset-0 z-50 bg-background/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center space-y-2">
+      <Shield className="size-7 text-foreground" />
+      <p className="text-sm font-semibold">{t("fieldOps.native_privacy_title")}</p>
+      <p className="text-xs text-muted-foreground">{t("fieldOps.native_privacy_desc")}</p>
+    </div>
+  );
+}
+
 export function App() {
   const { t } = useTranslation();
 
@@ -71,7 +112,7 @@ export function App() {
   const [deepLinkOnboardingSlug, setDeepLinkOnboardingSlug] = React.useState<string>("");
 
   const handleEmergencyRemoteWipe = React.useCallback(async (reason: string) => {
-    await performFullLocalSecurityWipe({ preserveWorkspace: false });
+    await performFullLocalSecurityWipe({ preserveWorkspace: false, wipeSavedProfiles: true });
     setOidcSession(null);
     setDeviceId(null);
     setWorkspace(null);
@@ -182,25 +223,13 @@ export function App() {
     });
 
     const handleDeepLinkUrl = (url: string) => {
-      const runtime = getMobileRuntimeConfig();
-      const lower = url.toLowerCase();
-      if (lower.startsWith(`${runtime.deepLinkScheme}://onboard`)) {
-        const parsed = parseWorkspaceOnboardingInput(url, runtime.baseDomain, runtime.deepLinkScheme);
-        if (parsed) {
-          setDeepLinkOnboardingSlug(parsed.slug);
-          setStage((prev) => (prev === "READY" ? prev : "GATE_2_WORKSPACE"));
-        }
-        return;
-      }
-      if (lower.startsWith(`${runtime.deepLinkScheme}://field`)) {
-        try {
-          const tab = new URL(url).searchParams.get("tab");
-          if (tab === "odp-map" || tab === "work-orders" || tab === "scanner" || tab === "sync" || tab === "app-info") {
-            setActiveDeepLinkTab(tab);
-          }
-        } catch {
-          // ignore malformed deep-link
-        }
+      const parsed = parseIncomingMobileDeepLink(url);
+      if (!parsed) return;
+      if (parsed.kind === "onboard") {
+        setDeepLinkOnboardingSlug(parsed.slug);
+        setStage((prev) => (prev === "READY" ? prev : "GATE_2_WORKSPACE"));
+      } else {
+        setActiveDeepLinkTab(parsed.tab);
       }
     };
 
@@ -341,22 +370,22 @@ export function App() {
   }, []);
 
   const handlePasswordSignIn = React.useCallback(
-    async (username: string, password: string) => {
+    async (username: string, password: string, saveProfile: boolean) => {
       if (!workspace) return;
       setIsAuthenticating(true);
       setAuthError(null);
       try {
         const session = await signInWithCredentials(workspace, username, password);
+        if (saveProfile) {
+          await upsertSavedAccountProfile({
+            workspaceSlug: workspace.slug,
+            email: session.actorLabel || username,
+            displayName: session.actorLabel || username,
+          });
+        }
         await finalizePostLoginRegistration(workspace, session);
       } catch (err) {
-        const code = err instanceof Error ? err.message : "";
-        if (code === "INVALID_CREDENTIALS") {
-          setAuthError(t("fieldOps.native_auth_invalid_credentials"));
-        } else if (code === "MFA_OR_ACTION_REQUIRED") {
-          setAuthError(t("fieldOps.native_auth_mfa_use_browser"));
-        } else {
-          setAuthError(t("fieldOps.native_auth_pkce_error"));
-        }
+        setAuthError(t(resolveAuthErrorKey(err)));
       } finally {
         setIsAuthenticating(false);
       }
@@ -371,6 +400,11 @@ export function App() {
     try {
       const session = await startOidcPkceSignIn(workspace);
       if (session) {
+        await upsertSavedAccountProfile({
+          workspaceSlug: workspace.slug,
+          email: session.actorLabel,
+          displayName: session.actorLabel,
+        });
         await finalizePostLoginRegistration(workspace, session);
       }
     } catch {
@@ -439,7 +473,11 @@ export function App() {
           isAuthenticating={isAuthenticating}
           isRegisteringDevice={isRegisteringDevice}
           errorMessage={authError}
-          onPasswordSignIn={(u, p) => void handlePasswordSignIn(u, p)}
+          onWorkspaceContextRefreshed={(fresh) => {
+            void saveWorkspaceContext(fresh);
+            setWorkspace(fresh);
+          }}
+          onPasswordSignIn={(u, p, save) => void handlePasswordSignIn(u, p, save)}
           onSignIn={() => void handleStartSignIn()}
           onChangeWorkspace={() => void handleChangeWorkspace()}
         />
@@ -481,19 +519,14 @@ export function App() {
             clientPolicy={clientPolicy}
             initialTab={activeDeepLinkTab}
             onLockNow={() => setStage("GATE_4_BIOMETRIC_LOCK")}
+            onSwitchWorkspace={() => void handleChangeWorkspace()}
             onSignOutAndWipe={() => void handleSignOutAndWipe()}
             onReauthRequired={() => setStage("GATE_3_AUTH")}
           />
         </React.Suspense>
       )}
 
-      {privacyBlurred && stage === "READY" && (
-        <div className="fixed inset-0 z-50 bg-background/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center space-y-2">
-          <Shield className="size-7 text-foreground" />
-          <p className="text-sm font-semibold">{t("fieldOps.native_privacy_title")}</p>
-          <p className="text-xs text-muted-foreground">{t("fieldOps.native_privacy_desc")}</p>
-        </div>
-      )}
+      {privacyBlurred && stage === "READY" && <PrivacyBlurOverlay />}
     </>
   );
 }

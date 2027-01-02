@@ -186,7 +186,7 @@ export function FieldOdpMapTab({ session }: FieldOdpMapTabProps) {
             className="pl-8 h-9 text-xs"
           />
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
           <Button
             type="button"
             size="sm"

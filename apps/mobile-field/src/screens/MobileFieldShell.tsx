@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   ClipboardList,
   CloudUpload,
-  Database,
-  Info,
   Loader2,
   Lock,
   LogOut,
@@ -12,14 +10,20 @@ import {
   Navigation,
   QrCode,
   RefreshCw,
+  User,
   Wifi,
   WifiOff,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   Card,
   CardContent,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Select,
   SelectContent,
   SelectItem,
@@ -28,7 +32,6 @@ import {
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { App as CapacitorApp } from "@capacitor/app";
-import { getActiveFieldStorageDriverName } from "@tenant-field/lib/field-ops";
 import { useFieldOpsSessionCore } from "@tenant-field/pages/field/useFieldOpsSession";
 import { FieldWorkOrdersTab } from "@tenant-field/pages/field/FieldWorkOrdersTab";
 import {
@@ -38,11 +41,8 @@ import {
   type StoredOidcSession,
   type VerifiedWorkspaceContext,
 } from "../native";
-import {
-  AppVersionTab,
-  ForceUpdateBlockingGate,
-  UpdateAvailableBanner,
-} from "./AppVersionTab";
+import { ForceUpdateBlockingGate, UpdateAvailableBanner } from "./AppVersionTab";
+import { MobileAccountTab } from "./MobileAccountTab";
 import { OfflineMapBundlesSheet } from "./OfflineMapBundlesSheet";
 import {
   useAppVersionChecker,
@@ -73,6 +73,11 @@ function formatCompactSyncTime(isoOrMs: string | number | null): string | null {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function resolveAvatarLetter(label: string): string {
+  const clean = label.trim();
+  return clean ? clean[0].toUpperCase() : "U";
+}
+
 function MobileFieldBottomNav({
   activeTab,
   pendingCount,
@@ -94,7 +99,7 @@ function MobileFieldBottomNav({
             ["odp-map", MapPin, "fieldOps.tab_odp_map"],
             ["scanner", QrCode, "fieldOps.tab_ont_scanner"],
             ["sync", CloudUpload, "fieldOps.tab_sync_queue"],
-            ["app-info", Info, "fieldOps.native_tab_app_info"],
+            ["app-info", User, "fieldOps.native_tab_account"],
           ] as const
         ).map(([key, Icon, labelKey]) => {
           const active = activeTab === key;
@@ -133,49 +138,43 @@ function MobileFieldBottomNav({
 function MobileFieldHeader({
   workspaceName,
   actorLabel,
-  storageBadgeLabel,
   fieldSession,
   dutyStatus,
+  hasUpdateAvailable,
   onDutyStatusChange,
   onOpenSync,
-  onLockNow,
-  onConfirmSignOut,
+  onOpenAccount,
 }: {
   workspaceName: string;
   actorLabel: string;
-  storageBadgeLabel: string;
   fieldSession: ReturnType<typeof useFieldOpsSessionCore>;
   dutyStatus: DutyStatus;
+  hasUpdateAvailable: boolean;
   onDutyStatusChange: (status: DutyStatus) => void;
   onOpenSync: () => void;
-  onLockNow: () => void;
-  onConfirmSignOut: () => void;
+  onOpenAccount: () => void;
 }) {
   const { t } = useTranslation();
   const projects = fieldSession.offlinePack?.projects ?? [];
   const compactSyncTime = formatCompactSyncTime(fieldSession.packDownloadedAt);
+  const isDutyActive = dutyStatus !== "OFF_DUTY";
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur pt-[max(env(safe-area-inset-top),0.75rem)]">
-      <div className="max-w-4xl mx-auto px-3 py-2 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <h1 className="text-sm font-semibold leading-tight truncate">{workspaceName}</h1>
-            <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5 shrink-0">
-              <Database className="size-2.5 mr-1" />
-              {storageBadgeLabel}
-            </Badge>
-          </div>
+      {/* Row 1: Workspace brand + Online pill + Account Avatar */}
+      <div className="max-w-4xl mx-auto px-3.5 py-2 flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-sm font-semibold leading-tight truncate">{workspaceName}</h1>
           <p className="text-[11px] font-mono text-muted-foreground leading-tight truncate">
             {actorLabel}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenSync}
-            className={`inline-flex items-center gap-1 h-7 px-2 rounded-md border text-[11px] font-mono transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md border text-[11px] font-mono transition-colors cursor-pointer ${
               fieldSession.isOnline
                 ? "border-border bg-background text-foreground"
                 : "border-destructive/50 bg-destructive/10 text-destructive"
@@ -186,53 +185,76 @@ function MobileFieldHeader({
               {fieldSession.isOnline ? t("fieldOps.status_online") : t("fieldOps.status_offline")}
             </span>
           </button>
-          <Button
+
+          <button
             type="button"
-            size="sm"
-            variant="outline"
-            className="px-2"
-            title={t("fieldOps.native_btn_lock_now")}
-            onClick={onLockNow}
+            onClick={onOpenAccount}
+            aria-label={t("fieldOps.native_tab_account")}
+            className="relative size-8 rounded-full border border-border bg-muted text-xs font-semibold text-foreground flex items-center justify-center hover:bg-accent transition-colors cursor-pointer shrink-0"
           >
-            <Lock className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="px-2"
-            title={t("fieldOps.native_btn_signout")}
-            onClick={onConfirmSignOut}
-          >
-            <LogOut className="size-3.5" />
-          </Button>
+            {resolveAvatarLetter(actorLabel)}
+            {hasUpdateAvailable && (
+              <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive" />
+            )}
+          </button>
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-3 pb-2 flex items-center gap-1.5">
-        <Select
-          value={fieldSession.selectedProjectId || "__all__"}
-          onValueChange={(val) =>
-            fieldSession.setSelectedProjectId(val === "__all__" ? "" : val)
-          }
-        >
-          <SelectTrigger className="h-7 text-xs flex-1 min-w-0">
-            <SelectValue placeholder={t("fieldOps.all_projects")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">{t("fieldOps.all_projects")}</SelectItem>
-            {projects.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      {/* Row 2: Project selector + Sync pack button (zero horizontal overflow) */}
+      <div className="max-w-4xl mx-auto px-3.5 pb-2 space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <Select
+            value={fieldSession.selectedProjectId || "__all__"}
+            onValueChange={(val) =>
+              fieldSession.setSelectedProjectId(val === "__all__" ? "" : val)
+            }
+          >
+            <SelectTrigger className="h-8 text-xs flex-1 min-w-0">
+              <SelectValue placeholder={t("fieldOps.all_projects")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">{t("fieldOps.all_projects")}</SelectItem>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 shrink-0 font-mono"
+            disabled={!fieldSession.isOnline || fieldSession.isLoadingPack}
+            onClick={() => void fieldSession.downloadOfflinePack()}
+          >
+            {fieldSession.isLoadingPack ? (
+              <Loader2 className="size-3.5 mr-1 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3.5 mr-1" />
+            )}
+            {compactSyncTime || t("fieldOps.btn_download_pack")}
+          </Button>
+        </div>
+
+        {/* Row 3: Full-width On-Duty GPS status selector (readable on narrow 360px screens) */}
         <Select value={dutyStatus} onValueChange={(v) => onDutyStatusChange(v as DutyStatus)}>
-          <SelectTrigger className="h-7 text-xs w-[118px] shrink-0">
-            <Navigation className="size-3 mr-1 shrink-0" />
-            <SelectValue />
+          <SelectTrigger
+            className={`h-8 text-xs w-full ${
+              isDutyActive ? "border-foreground/50 bg-muted/40" : ""
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`size-2 rounded-full shrink-0 ${
+                  isDutyActive ? "bg-foreground animate-pulse" : "bg-muted-foreground/40"
+                }`}
+              />
+              <Navigation className="size-3 shrink-0 text-muted-foreground" />
+              <SelectValue />
+            </div>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="OFF_DUTY">{t("fieldOps.native_duty_off")}</SelectItem>
@@ -241,22 +263,6 @@ function MobileFieldHeader({
             <SelectItem value="ON_SITE">{t("fieldOps.native_duty_on_site")}</SelectItem>
           </SelectContent>
         </Select>
-
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="shrink-0 font-mono"
-          disabled={!fieldSession.isOnline || fieldSession.isLoadingPack}
-          onClick={() => void fieldSession.downloadOfflinePack()}
-        >
-          {fieldSession.isLoadingPack ? (
-            <Loader2 className="size-3.5 mr-1 animate-spin" />
-          ) : (
-            <RefreshCw className="size-3.5 mr-1" />
-          )}
-          {compactSyncTime || t("fieldOps.btn_download_pack")}
-        </Button>
       </div>
     </header>
   );
@@ -266,16 +272,32 @@ function MobileFieldMainContent({
   activeTab,
   fieldSession,
   workspace,
+  oidcSession,
+  clientPolicy,
+  dutyStatus,
+  onDutyStatusChange,
   versionChecker,
   isForceUpdateBlocked,
   onSelectTab,
+  onOpenOfflineMaps,
+  onLockNow,
+  onSwitchWorkspace,
+  onRequestSignOut,
 }: {
   activeTab: MobileFieldTabKey;
   fieldSession: ReturnType<typeof useFieldOpsSessionCore>;
   workspace: VerifiedWorkspaceContext;
+  oidcSession: StoredOidcSession;
+  clientPolicy: FieldClientPolicyDto | null;
+  dutyStatus: DutyStatus;
+  onDutyStatusChange: (status: DutyStatus) => void;
   versionChecker: ReturnType<typeof useAppVersionChecker>;
   isForceUpdateBlocked: boolean;
   onSelectTab: (tab: MobileFieldTabKey) => void;
+  onOpenOfflineMaps: () => void;
+  onLockNow: () => void;
+  onSwitchWorkspace: () => void;
+  onRequestSignOut: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -328,14 +350,22 @@ function MobileFieldMainContent({
     );
   }
   return (
-    <AppVersionTab
+    <MobileAccountTab
       workspace={workspace}
+      oidcSession={oidcSession}
+      clientPolicy={clientPolicy}
+      dutyStatus={dutyStatus}
+      onDutyStatusChange={onDutyStatusChange}
       installedPatch={versionChecker.installedPatch}
       versionInfo={versionChecker.versionInfo}
       isOnline={fieldSession.isOnline}
-      isChecking={versionChecker.isCheckingVersion}
+      isCheckingVersion={versionChecker.isCheckingVersion}
       onCheckUpdates={() => versionChecker.runVersionCheck(true)}
       onPatchApplied={(p) => versionChecker.setInstalledPatch(p)}
+      onOpenOfflineMaps={onOpenOfflineMaps}
+      onLockNow={onLockNow}
+      onSwitchWorkspace={onSwitchWorkspace}
+      onRequestSignOut={onRequestSignOut}
     />
   );
 }
@@ -347,6 +377,7 @@ export function MobileFieldShell({
   clientPolicy,
   initialTab = "work-orders",
   onLockNow,
+  onSwitchWorkspace,
   onSignOutAndWipe,
   onReauthRequired,
 }: {
@@ -356,6 +387,7 @@ export function MobileFieldShell({
   clientPolicy: FieldClientPolicyDto | null;
   initialTab?: MobileFieldTabKey;
   onLockNow: () => void;
+  onSwitchWorkspace: () => void;
   onSignOutAndWipe: () => void;
   onReauthRequired: () => void;
 }) {
@@ -368,6 +400,7 @@ export function MobileFieldShell({
   const [activeTab, setActiveTab] = React.useState<MobileFieldTabKey>(initialTab);
   const [dutyStatus, setDutyStatus] = React.useState<DutyStatus>("OFF_DUTY");
   const [showMapBundles, setShowMapBundles] = React.useState(false);
+  const [showSignOutDialog, setShowSignOutDialog] = React.useState(false);
   const versionChecker = useAppVersionChecker(fieldSession.isOnline);
 
   React.useEffect(() => {
@@ -384,6 +417,10 @@ export function MobileFieldShell({
     if (!isNativeMobilePlatform()) return;
     let cleanup: (() => Promise<void>) | null = null;
     void CapacitorApp.addListener("backButton", () => {
+      if (showSignOutDialog) {
+        setShowSignOutDialog(false);
+        return;
+      }
       if (showMapBundles) {
         setShowMapBundles(false);
         return;
@@ -399,7 +436,7 @@ export function MobileFieldShell({
     return () => {
       if (cleanup) void cleanup();
     };
-  }, [activeTab, showMapBundles]);
+  }, [activeTab, showMapBundles, showSignOutDialog]);
 
   const activeProjectForPing =
     fieldSession.selectedProjectId || fieldSession.offlinePack?.projects?.[0]?.id || "";
@@ -413,38 +450,26 @@ export function MobileFieldShell({
   });
 
   const pendingCount = fieldSession.storageEstimate?.pendingCount ?? 0;
-  const driverName = getActiveFieldStorageDriverName();
-  const storageBadgeLabel =
-    driverName === "capacitor-sqlite"
-      ? t("fieldOps.native_storage_badge_sqlite")
-      : t("fieldOps.native_storage_badge_idb");
   const isForceUpdateBlocked =
     versionChecker.versionInfo?.updateStatus === "FORCE_UPDATE_REQUIRED";
   const hasUpdateAvailable =
     versionChecker.versionInfo?.updateStatus !== undefined &&
     versionChecker.versionInfo.updateStatus !== "UP_TO_DATE";
 
-  const handleConfirmSignOut = () => {
-    if (window.confirm(t("fieldOps.native_signout_confirm"))) {
-      onSignOutAndWipe();
-    }
-  };
-
   return (
     <div className="min-h-[100dvh] w-full overflow-x-hidden bg-background text-foreground flex flex-col">
       <MobileFieldHeader
         workspaceName={fieldSession.offlinePack?.organizationName || workspace.organizationName}
         actorLabel={oidcSession.actorLabel}
-        storageBadgeLabel={storageBadgeLabel}
         fieldSession={fieldSession}
         dutyStatus={dutyStatus}
+        hasUpdateAvailable={hasUpdateAvailable}
         onDutyStatusChange={setDutyStatus}
         onOpenSync={() => setActiveTab("sync")}
-        onLockNow={onLockNow}
-        onConfirmSignOut={handleConfirmSignOut}
+        onOpenAccount={() => setActiveTab("app-info")}
       />
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-3 py-3 pb-24 space-y-3">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 py-3 pb-24 space-y-3">
         {versionChecker.versionInfo && activeTab !== "app-info" && (
           <UpdateAvailableBanner
             versionInfo={versionChecker.versionInfo}
@@ -470,9 +495,17 @@ export function MobileFieldShell({
           activeTab={activeTab}
           fieldSession={fieldSession}
           workspace={workspace}
+          oidcSession={oidcSession}
+          clientPolicy={clientPolicy}
+          dutyStatus={dutyStatus}
+          onDutyStatusChange={setDutyStatus}
           versionChecker={versionChecker}
           isForceUpdateBlocked={isForceUpdateBlocked}
           onSelectTab={setActiveTab}
+          onOpenOfflineMaps={() => setShowMapBundles(true)}
+          onLockNow={onLockNow}
+          onSwitchWorkspace={onSwitchWorkspace}
+          onRequestSignOut={() => setShowSignOutDialog(true)}
         />
       </main>
 
@@ -489,6 +522,44 @@ export function MobileFieldShell({
         isOnline={fieldSession.isOnline}
         onOpenChange={setShowMapBundles}
       />
+
+      {/* Monochrome Enterprise Sign Out Confirmation Dialog (replaces Android WebView window.confirm) */}
+      <Dialog open={showSignOutDialog} onOpenChange={setShowSignOutDialog}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-lg">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold flex items-center gap-2">
+              <LogOut className="size-4 text-destructive shrink-0" />
+              <span>{t("fieldOps.native_signout_dialog_title")}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              {t("fieldOps.native_signout_dialog_desc")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-row gap-2 sm:justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="flex-1 sm:flex-initial"
+              onClick={() => setShowSignOutDialog(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="flex-1 sm:flex-initial"
+              onClick={() => {
+                setShowSignOutDialog(false);
+                onSignOutAndWipe();
+              }}
+            >
+              {t("fieldOps.native_signout_dialog_confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
