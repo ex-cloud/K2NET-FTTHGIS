@@ -1,4 +1,5 @@
 import { Preferences } from "@capacitor/preferences";
+import { clearAvatarBlobCache } from "@k2net/ui";
 import {
   setApiAuthToken,
   setApiBaseOrigin,
@@ -217,6 +218,7 @@ export async function performFullLocalSecurityWipe(options?: {
   preserveWorkspace?: boolean;
   wipeSavedProfiles?: boolean;
 }): Promise<void> {
+  clearAvatarBlobCache();
   setApiAuthToken(null);
   setApiFieldDeviceId(null);
 

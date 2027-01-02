@@ -22,6 +22,23 @@ export function registerAvatarAuthResolver(resolver: AvatarAuthResolver | null):
   activeAuthResolver = resolver;
 }
 
+/**
+ * Revokes and clears all in-memory authenticated avatar Blob URLs (called on Sign Out / Wipe
+ * so switching accounts or tenants leaves zero cached avatar images in memory).
+ */
+export function clearAvatarBlobCache(): void {
+  if (typeof URL !== "undefined") {
+    for (const blobUrl of avatarBlobCache.values()) {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // ignore revoke errors in non-DOM test environments
+      }
+    }
+  }
+  avatarBlobCache.clear();
+}
+
 export function emitAvatarUpdatedEvent(avatarUrl: string | null): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(

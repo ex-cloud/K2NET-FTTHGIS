@@ -4,6 +4,7 @@ import * as React from "react"
 import * as AvatarPrimitive from "@radix-ui/react-avatar"
 
 import { cn } from "../utils"
+import { useAuthenticatedAvatarSrc } from "./account/avatar-utils"
 
 function Avatar({
   className,
@@ -27,12 +28,15 @@ function Avatar({
 
 function AvatarImage({
   className,
+  src,
   ...props
 }: React.ComponentProps<typeof AvatarPrimitive.Image>) {
+  const resolvedSrc = useAuthenticatedAvatarSrc(typeof src === "string" ? src : undefined)
   return (
     <AvatarPrimitive.Image
       data-slot="avatar-image"
-      className={cn("aspect-square size-full", className)}
+      className={cn("aspect-square size-full object-cover", className)}
+      src={resolvedSrc || undefined}
       {...props}
     />
   )

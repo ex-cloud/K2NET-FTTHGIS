@@ -12,6 +12,8 @@ export type SavedAccountProfileInput = Omit<SavedAccountProfile, "lastUsedAt"> &
   lastUsedAt?: number;
 };
 
+import { clearAvatarBlobCache } from "../account/avatar-utils";
+
 export const SAVED_PROFILES_STORAGE_KEY = "k2net_saved_profiles";
 export const PENDING_SAVE_PROFILE_SESSION_KEY = "k2net_pending_save_profile";
 const MAX_PROFILES = 5;
@@ -211,6 +213,7 @@ export function removeSavedProfile(email: string, tenantSlug?: string): SavedAcc
  * wipe it and make "View saved profiles" / the Account Chooser permanently unreachable.
  */
 export function clearBrowserStorageForLogout(): void {
+  clearAvatarBlobCache();
   if (typeof window === "undefined") return;
   let preserved: string | null = null;
   try {
