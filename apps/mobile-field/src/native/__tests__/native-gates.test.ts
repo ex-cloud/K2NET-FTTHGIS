@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  emitAvatarUpdatedEvent,
+  optimizeAvatarImageFile,
+  subscribeAvatarUpdatedEvent,
+} from "@k2net/ui";
+import {
   clearAllFieldOpsStorage,
   enqueueOutboxMutation,
   getActiveFieldStorageDriverName,
@@ -341,5 +346,19 @@ describe("Saved Account Profiles & Remote-Wipe Isolation (Fase 5.5)", () => {
     // Emergency remote revoke wipe removes ALL saved profiles too
     await performFullLocalSecurityWipe({ preserveWorkspace: false, wipeSavedProfiles: true });
     expect(await loadSavedAccountProfiles("mitra")).toHaveLength(0);
+  });
+
+  it("rejects unsafe SVG/non-raster avatar files and broadcasts avatar updates cleanly", async () => {
+    const svgFile = new File(["<svg><script>alert(1)</script></svg>"], "evil.svg", {
+      type: "image/svg+xml",
+    });
+    await expect(optimizeAvatarImageFile(svgFile)).rejects.toThrow("INVALID_AVATAR_TYPE");
+
+    const received: Array<string | null> = [];
+    const unsub = subscribeAvatarUpdatedEvent((url) => received.push(url));
+    emitAvatarUpdatedEvent("/api/v1/users/u1/avatar?v=1&obj=ops/abc.webp");
+    emitAvatarUpdatedEvent(null);
+    unsub();
+    expect(received).toEqual(["/api/v1/users/u1/avatar?v=1&obj=ops/abc.webp", null]);
   });
 });

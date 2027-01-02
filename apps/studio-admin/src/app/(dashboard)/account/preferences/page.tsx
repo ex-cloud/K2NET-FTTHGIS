@@ -2,6 +2,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import {
   AccountPreferencesShell,
+  emitAvatarUpdatedEvent,
   TotpSetupModal,
   PasskeyRegisterModal,
   EmailOtpSetupModal,
@@ -69,7 +70,7 @@ export default function AdminAccountPreferencesPage() {
           name: secData.fullName || session.user.name || (session.user as { fullName?: string })?.fullName || prev?.name,
           email: secData.email || session.user.email || prev?.email,
           phone: secData.phone || prev?.phone || "",
-          avatarUrl: session.user.avatar_url || prev?.avatarUrl,
+          avatarUrl: secData.avatarUrl ?? prev?.avatarUrl ?? session.user.avatar_url,
         }));
       }
 
@@ -127,7 +128,6 @@ export default function AdminAccountPreferencesPage() {
         fullName: data.name,
         email: session.user.email,
         phone: data.phone,
-        avatarUrl: session.user.avatar_url,
       }),
     });
 
@@ -136,6 +136,40 @@ export default function AdminAccountPreferencesPage() {
       fetchData();
     } else {
       toast.error(labels.profileSaveFailed || "Failed to update profile details.");
+    }
+  };
+
+  const handleUploadAvatar = async (file: File) => {
+    if (!session?.accessToken) return;
+    const baseUrl = getBackendBaseUrl();
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${baseUrl}/users/me/avatar`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+      body: formData,
+    });
+    if (!res.ok) {
+      throw new Error(labels.avatarUploadFailed || "Failed to upload profile photo.");
+    }
+    const payload = (await res.json()) as { avatarUrl?: string };
+    const nextUrl = payload?.avatarUrl || undefined;
+    setUserProfile((prev) => (prev ? { ...prev, avatarUrl: nextUrl } : prev));
+    emitAvatarUpdatedEvent(nextUrl ?? null);
+    toast.success(labels.avatarUploadedSuccess || "Profile photo updated successfully.");
+  };
+
+  const handleDeleteAvatar = async () => {
+    if (!session?.accessToken) return;
+    const baseUrl = getBackendBaseUrl();
+    const res = await httpClient(`${baseUrl}/users/me/avatar`, {
+      method: "DELETE",
+      token: session.accessToken ?? undefined,
+    });
+    if (res.ok) {
+      setUserProfile((prev) => (prev ? { ...prev, avatarUrl: undefined } : prev));
+      emitAvatarUpdatedEvent(null);
+      toast.success(labels.avatarRemovedSuccess || "Profile photo removed.");
     }
   };
 
@@ -294,6 +328,8 @@ export default function AdminAccountPreferencesPage() {
         onElevateSudo={handleElevateSudo}
         isLockingSudo={isLockingSudo}
         onSaveProfile={handleSaveProfile}
+        onUploadAvatar={handleUploadAvatar}
+        onDeleteAvatar={handleDeleteAvatar}
         onChangePassword={handleChangePassword}
         onSetupTotp={() => setIsTotpModalOpen(true)}
         onDisableTotp={handleDisableTotp}

@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   ArrowLeft,
   Building2,
+  Camera,
   Check,
   Download,
   Globe,
@@ -15,10 +16,14 @@ import {
   Phone,
   Shield,
   Sun,
+  Trash2,
   User,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
   Badge,
   Button,
   Card,
@@ -29,6 +34,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  emitAvatarUpdatedEvent,
+  optimizeAvatarImageFile,
+  useAuthenticatedAvatarSrc,
   useTheme,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
@@ -58,6 +66,166 @@ function resolveAvatarInitials(nameOrEmail: string): string {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return clean.slice(0, 2).toUpperCase();
+}
+
+function MobileProfileHeroCard({
+  displayName,
+  displayEmail,
+  workspace,
+  avatarUrl,
+  isOnline,
+  onAvatarChanged,
+  onLockNow,
+  onSwitchWorkspace,
+  onRequestSignOut,
+}: {
+  displayName: string;
+  displayEmail: string;
+  workspace: VerifiedWorkspaceContext;
+  avatarUrl?: string | null;
+  isOnline: boolean;
+  onAvatarChanged: (nextUrl: string | null) => void;
+  onLockNow: () => void;
+  onSwitchWorkspace: () => void;
+  onRequestSignOut: () => void;
+}) {
+  const { t } = useTranslation();
+  const [isUploadingAvatar, setIsUploadingAvatar] = React.useState(false);
+  const [isRemovingAvatar, setIsRemovingAvatar] = React.useState(false);
+  const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
+  const resolvedAvatarSrc = useAuthenticatedAvatarSrc(avatarUrl);
+  const initials = resolveAvatarInitials(displayName);
+
+  const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    e.target.value = "";
+    if (!rawFile || !isOnline || isUploadingAvatar) return;
+    setIsUploadingAvatar(true);
+    try {
+      const optimized = await optimizeAvatarImageFile(rawFile, 512);
+      const formData = new FormData();
+      formData.append("file", optimized);
+      const res = await apiClient<{ avatarUrl?: string }>("/api/v1/users/me/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      const nextUrl = res?.avatarUrl ?? null;
+      onAvatarChanged(nextUrl);
+      emitAvatarUpdatedEvent(nextUrl);
+      toast.success(t("settings.account.avatar_uploaded_success"));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "";
+      toast.error(
+        code === "INVALID_AVATAR_TYPE"
+          ? t("settings.account.avatar_invalid_type")
+          : t("settings.account.avatar_upload_failed")
+      );
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleDeleteAvatar = async () => {
+    if (!isOnline || isRemovingAvatar) return;
+    setIsRemovingAvatar(true);
+    try {
+      await apiClient("/api/v1/users/me/avatar", { method: "DELETE" });
+      onAvatarChanged(null);
+      emitAvatarUpdatedEvent(null);
+      toast.success(t("settings.account.avatar_removed_success"));
+    } catch {
+      toast.error(t("settings.account.avatar_upload_failed"));
+    } finally {
+      setIsRemovingAvatar(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardContent className="p-4 space-y-3.5">
+        <div className="flex items-center gap-3">
+          <div className="relative shrink-0">
+            <Avatar className="size-12 border border-border">
+              <AvatarImage src={resolvedAvatarSrc} alt={displayName} />
+              <AvatarFallback className="bg-muted text-sm font-semibold text-foreground">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => void handleAvatarFileSelected(e)}
+            />
+            <button
+              type="button"
+              disabled={!isOnline || isUploadingAvatar || isRemovingAvatar}
+              onClick={() => avatarInputRef.current?.click()}
+              aria-label={t("settings.account.avatar_upload_btn")}
+              className="absolute -bottom-1 -right-1 size-6 rounded-full border border-border bg-card text-foreground flex items-center justify-center hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isUploadingAvatar ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Camera className="size-3" />
+              )}
+            </button>
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-foreground truncate">{displayName}</p>
+            <p className="text-[11px] font-mono text-muted-foreground truncate">{displayEmail}</p>
+            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              <Badge variant="outline" className="text-[10px] font-mono">
+                {workspace.organizationName}
+              </Badge>
+              <Badge variant="secondary" className="text-[10px] font-mono">
+                {workspace.planTier}
+              </Badge>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  disabled={!isOnline || isUploadingAvatar || isRemovingAvatar}
+                  onClick={() => void handleDeleteAvatar()}
+                  className="inline-flex items-center gap-1 text-[10px] text-destructive hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="size-2.5" />
+                  <span>{t("settings.account.avatar_remove_btn")}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-border">
+          <Button type="button" size="sm" variant="outline" className="px-2" onClick={onLockNow}>
+            <Lock className="size-3.5 mr-1 shrink-0" />
+            <span className="truncate">{t("fieldOps.native_account_quick_lock")}</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="px-2"
+            onClick={onSwitchWorkspace}
+          >
+            <Building2 className="size-3.5 mr-1 shrink-0" />
+            <span className="truncate">{t("fieldOps.native_account_quick_switch_ws")}</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="px-2 text-destructive border-destructive/40 hover:bg-destructive/10"
+            onClick={onRequestSignOut}
+          >
+            <LogOut className="size-3.5 mr-1 shrink-0" />
+            <span className="truncate">{t("fieldOps.native_account_quick_signout")}</span>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function MobileAccountTab({
@@ -157,7 +325,6 @@ export function MobileAccountTab({
 
   const displayName = securitySummary?.fullName || oidcSession.actorLabel;
   const displayEmail = securitySummary?.email || oidcSession.actorLabel;
-  const initials = resolveAvatarInitials(displayName);
   const gpsInterval = clientPolicy?.gpsPingIntervalSeconds ?? 60;
 
   return (
@@ -175,55 +342,19 @@ export function MobileAccountTab({
         </Button>
       )}
 
-      {/* Profile Hero & Quick Actions */}
-      <Card>
-        <CardContent className="p-4 space-y-3.5">
-          <div className="flex items-center gap-3">
-            <div className="size-11 rounded-full border border-border bg-muted flex items-center justify-center text-sm font-semibold text-foreground shrink-0">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-foreground truncate">{displayName}</p>
-              <p className="text-[11px] font-mono text-muted-foreground truncate">{displayEmail}</p>
-              <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {workspace.organizationName}
-                </Badge>
-                <Badge variant="secondary" className="text-[10px] font-mono">
-                  {workspace.planTier}
-                </Badge>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-border">
-            <Button type="button" size="sm" variant="outline" className="px-2" onClick={onLockNow}>
-              <Lock className="size-3.5 mr-1 shrink-0" />
-              <span className="truncate">{t("fieldOps.native_account_quick_lock")}</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="px-2"
-              onClick={onSwitchWorkspace}
-            >
-              <Building2 className="size-3.5 mr-1 shrink-0" />
-              <span className="truncate">{t("fieldOps.native_account_quick_switch_ws")}</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="px-2 text-destructive border-destructive/40 hover:bg-destructive/10"
-              onClick={onRequestSignOut}
-            >
-              <LogOut className="size-3.5 mr-1 shrink-0" />
-              <span className="truncate">{t("fieldOps.native_account_quick_signout")}</span>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <MobileProfileHeroCard
+        displayName={displayName}
+        displayEmail={displayEmail}
+        workspace={workspace}
+        avatarUrl={securitySummary?.avatarUrl}
+        isOnline={isOnline}
+        onAvatarChanged={(nextUrl) =>
+          setSecuritySummary((prev) => (prev ? { ...prev, avatarUrl: nextUrl } : { avatarUrl: nextUrl }))
+        }
+        onLockNow={onLockNow}
+        onSwitchWorkspace={onSwitchWorkspace}
+        onRequestSignOut={onRequestSignOut}
+      />
 
       {/* Segmented Sub-Tabs */}
       <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-1">

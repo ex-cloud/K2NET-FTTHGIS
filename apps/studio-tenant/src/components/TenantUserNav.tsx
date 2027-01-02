@@ -10,6 +10,8 @@ import {
   Dialog,
   DialogContent,
   AuthWorkspaceChooser,
+  registerAvatarAuthResolver,
+  subscribeAvatarUpdatedEvent,
   type UserWorkspaceItem,
 } from "@k2net/ui";
 import { ShieldAlert, Building, Users, CreditCard, Sparkles, ArrowUpRight, User, Building2 } from "lucide-react";
@@ -20,6 +22,7 @@ import { useTenantInfo } from "../hooks/useTenantInfo";
 import { useImpersonationSession } from "../lib/useImpersonationSession";
 import { usePermissions } from "../hooks/use-permissions";
 import { clearAllFieldOpsStorage } from "../lib/field-ops";
+import { apiClient, getApiAuthToken } from "../lib/api-client";
 
 function useMonoMode(mounted: boolean) {
   const [isMono, setIsMono] = React.useState(false);
@@ -221,6 +224,33 @@ export function TenantUserNav() {
   const [workspaces, setWorkspaces] = React.useState<UserWorkspaceItem[]>([]);
   const [isSwitcherOpen, setIsSwitcherOpen] = React.useState(false);
   const [loadingOrgId, setLoadingOrgId] = React.useState<string | undefined>();
+  const [liveAvatarUrl, setLiveAvatarUrl] = React.useState<string | null | undefined>(undefined);
+
+  React.useEffect(() => {
+    registerAvatarAuthResolver({
+      getAuthToken: () => getApiAuthToken() || token || null,
+    });
+  }, [token]);
+
+  React.useEffect(() => {
+    const unsub = subscribeAvatarUpdatedEvent((next) => setLiveAvatarUrl(next));
+    return unsub;
+  }, []);
+
+  React.useEffect(() => {
+    if (!mounted || !initialized || !user || !token) return;
+    let active = true;
+    void apiClient<{ avatarUrl?: string | null }>("/api/v1/me/security")
+      .then((data) => {
+        if (active && data && data.avatarUrl !== undefined) {
+          setLiveAvatarUrl(data.avatarUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mounted, initialized, user, token]);
 
   React.useEffect(() => {
     if (!mounted || !initialized || !user || !token) return;
@@ -299,7 +329,7 @@ export function TenantUserNav() {
         name: displayName,
         username: isImpersonating ? "Super Admin" : user?.username,
         email: subText,
-        avatarUrl: user?.avatarUrl,
+        avatarUrl: liveAvatarUrl !== undefined ? liveAvatarUrl ?? undefined : user?.avatarUrl,
         badgeText: isImpersonating ? "ASSIST" : undefined,
         badgeVariant: isImpersonating ? "assist" : "default",
       }}

@@ -1,4 +1,5 @@
 export * from "./account-types";
+export * from "./avatar-utils";
 export * from "./profile-contact-card";
 export * from "./password-security-card";
 export * from "./mfa-passkey-card";

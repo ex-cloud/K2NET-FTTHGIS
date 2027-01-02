@@ -4,11 +4,15 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   clearBrowserStorageForLogout,
+  registerAvatarAuthResolver,
+  subscribeAvatarUpdatedEvent,
 } from "@k2net/ui";
 import { ShieldCheck } from "lucide-react";
 import { useTranslation, type SupportedLocale } from "@k2net/i18n";
 import { useTheme } from "@/lib/navigation-compat";
 import { signOut, useSession } from "@/lib/auth-compat";
+import { getBackendBaseUrl } from "@/lib/api-config";
+import { httpClient } from "@/lib/httpClient";
 import { getSystemUrl, parseDomain } from "@/lib/domain";
 
 function useMonoMode(mounted: boolean) {
@@ -87,6 +91,34 @@ export function UserNav() {
   const { isMono, toggleMono } = useMonoMode(mounted);
   const { selectedTimezone, setTimezone } = useTimezonePreference(mounted);
   const user = session?.user;
+  const [liveAvatarUrl, setLiveAvatarUrl] = React.useState<string | null | undefined>(undefined);
+
+  React.useEffect(() => {
+    registerAvatarAuthResolver({
+      getAuthToken: () => session?.accessToken ?? null,
+    });
+  }, [session?.accessToken]);
+
+  React.useEffect(() => {
+    const unsub = subscribeAvatarUpdatedEvent((next) => setLiveAvatarUrl(next));
+    return unsub;
+  }, []);
+
+  React.useEffect(() => {
+    if (!session?.accessToken) return;
+    let active = true;
+    void httpClient(`${getBackendBaseUrl()}/me/security`, { token: session.accessToken })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { avatarUrl?: string | null } | null) => {
+        if (active && data && data.avatarUrl !== undefined) {
+          setLiveAvatarUrl(data.avatarUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session?.accessToken]);
 
   const isSystemSubdomain = React.useMemo(() => {
     if (typeof window === "undefined") return false;
@@ -112,7 +144,7 @@ export function UserNav() {
         name: user?.name || user?.username,
         username: user?.username,
         email: user?.email,
-        avatarUrl: user?.avatar_url,
+        avatarUrl: liveAvatarUrl !== undefined ? liveAvatarUrl ?? undefined : user?.avatar_url,
       }}
       theme={theme}
       onSetTheme={setTheme}

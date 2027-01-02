@@ -28,9 +28,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  registerAvatarAuthResolver,
+  subscribeAvatarUpdatedEvent,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
 import { App as CapacitorApp } from "@capacitor/app";
+import { apiClient, getApiAuthToken, getApiBaseOrigin } from "@tenant-field/lib/api-client";
 import { useFieldOpsSessionCore } from "@tenant-field/pages/field/useFieldOpsSession";
 import { FieldWorkOrdersTab } from "@tenant-field/pages/field/FieldWorkOrdersTab";
 import {
@@ -130,6 +133,7 @@ function MobileFieldHeader({
   workspace,
   workspaceName,
   actorLabel,
+  avatarUrl,
   fieldSession,
   dutyStatus,
   hasUpdateAvailable,
@@ -144,6 +148,7 @@ function MobileFieldHeader({
   workspace: VerifiedWorkspaceContext;
   workspaceName: string;
   actorLabel: string;
+  avatarUrl?: string | null;
   fieldSession: ReturnType<typeof useFieldOpsSessionCore>;
   dutyStatus: DutyStatus;
   hasUpdateAvailable: boolean;
@@ -190,6 +195,7 @@ function MobileFieldHeader({
           <MobileAvatarMenu
             workspace={workspace}
             actorLabel={actorLabel}
+            avatarUrl={avatarUrl}
             hasUpdateAvailable={hasUpdateAvailable}
             onOpenAccountSection={onOpenAccountSection}
             onOpenOfflineMaps={onOpenOfflineMaps}
@@ -406,7 +412,37 @@ export function MobileFieldShell({
   const [dutyStatus, setDutyStatus] = React.useState<DutyStatus>("OFF_DUTY");
   const [showMapBundles, setShowMapBundles] = React.useState(false);
   const [showSignOutDialog, setShowSignOutDialog] = React.useState(false);
+  const [avatarUrl, setAvatarUrl] = React.useState<string | null>(null);
   const versionChecker = useAppVersionChecker(fieldSession.isOnline);
+
+  React.useEffect(() => {
+    registerAvatarAuthResolver({
+      getAuthToken: () => getApiAuthToken(),
+      resolveApiUrl: (path) => {
+        const origin = getApiBaseOrigin() || workspace.workspaceOrigin;
+        return origin ? `${origin.replace(/\/+$/, "")}${path}` : path;
+      },
+    });
+    const unsub = subscribeAvatarUpdatedEvent((next) => setAvatarUrl(next));
+    return () => {
+      unsub();
+    };
+  }, [workspace.workspaceOrigin]);
+
+  React.useEffect(() => {
+    if (!fieldSession.isOnline) return;
+    let active = true;
+    void apiClient<{ avatarUrl?: string | null }>("/api/v1/me/security")
+      .then((res) => {
+        if (active && res && res.avatarUrl !== undefined) {
+          setAvatarUrl(res.avatarUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [fieldSession.isOnline]);
 
   const openAccountSection = React.useCallback((section: AccountSubTab) => {
     setAccountSubTab(section);
@@ -472,6 +508,7 @@ export function MobileFieldShell({
         workspace={workspace}
         workspaceName={fieldSession.offlinePack?.organizationName || workspace.organizationName}
         actorLabel={oidcSession.actorLabel}
+        avatarUrl={avatarUrl}
         fieldSession={fieldSession}
         dutyStatus={dutyStatus}
         hasUpdateAvailable={hasUpdateAvailable}

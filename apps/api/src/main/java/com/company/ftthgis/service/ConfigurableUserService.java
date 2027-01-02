@@ -779,7 +779,14 @@ public class ConfigurableUserService {
             }
         }
         if (avatarUrl != null) {
-            user.setAvatarUrl(avatarUrl);
+            String trimmedAvatar = avatarUrl.trim();
+            if (trimmedAvatar.isEmpty()) {
+                user.setAvatarUrl(null);
+            } else if (trimmedAvatar.startsWith("/api/v1/users/") || trimmedAvatar.startsWith("https://")) {
+                user.setAvatarUrl(trimmedAvatar);
+            } else {
+                throw new IllegalArgumentException("Avatar URL must use HTTPS or internal authenticated avatar path.");
+            }
         }
         if (phone != null) {
             user.setPhone(phone.trim().isEmpty() ? null : phone.trim());

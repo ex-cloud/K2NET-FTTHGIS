@@ -2,6 +2,7 @@ import * as React from "react";
 import { LogOut, Globe, Clock, Check, Search, Sun, Moon, Monitor, Paintbrush } from "lucide-react";
 import { cn } from "../../utils";
 import { Avatar, AvatarFallback, AvatarImage } from "../avatar";
+import { useAuthenticatedAvatarSrc } from "../account/avatar-utils";
 import { Button } from "../button";
 import {
   DropdownMenu,
@@ -67,11 +68,12 @@ export interface UserNavShellProps extends React.HTMLAttributes<HTMLDivElement> 
 
 function UserNavTrigger({ user }: { user?: UserNavUser }) {
   const initial = (user?.username?.[0] || user?.name?.[0] || "U").toUpperCase();
+  const resolvedAvatarSrc = useAuthenticatedAvatarSrc(user?.avatarUrl);
   return (
     <DropdownMenuTrigger asChild>
       <Button variant="ghost" className="relative h-8 w-8 rounded-full p-0 cursor-pointer select-none">
         <Avatar className="h-8 w-8 border border-border">
-          <AvatarImage src={user?.avatarUrl || ""} alt={user?.name || user?.username || "User"} />
+          <AvatarImage src={resolvedAvatarSrc} alt={user?.name || user?.username || "User"} />
           <AvatarFallback className="bg-muted text-muted-foreground font-bold text-xs">
             {initial}
           </AvatarFallback>

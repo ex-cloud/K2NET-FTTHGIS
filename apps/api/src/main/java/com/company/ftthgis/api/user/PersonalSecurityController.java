@@ -558,6 +558,7 @@ public class PersonalSecurityController {
                 .email(effectiveEmail)
                 .username(username != null ? username : "")
                 .phone(phone != null ? phone : "")
+                .avatarUrl(user != null ? user.getAvatarUrl() : null)
                 .mfaEnabled(mfaActive)
                 .totpEnabled(totpActive)
                 .passkeyEnabled(hasWebauthnCreds)

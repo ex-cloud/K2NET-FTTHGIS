@@ -3,6 +3,7 @@ import { useTranslation } from "@k2net/i18n";
 import { toast } from "sonner";
 import {
   AccountPreferencesShell,
+  emitAvatarUpdatedEvent,
   useIdleTimeout,
   IdleLockModal,
   TotpSetupModal,
@@ -52,6 +53,15 @@ function useAccountLabels(): AccountLabels {
       saving: t("settings.account.saving"),
       profileSavedSuccess: t("settings.account.profile_saved_success"),
       profileSaveFailed: t("settings.account.profile_save_failed"),
+      avatarLabel: t("settings.account.avatar_label"),
+      avatarHint: t("settings.account.avatar_hint"),
+      avatarUploadBtn: t("settings.account.avatar_upload_btn"),
+      avatarUploading: t("settings.account.avatar_uploading"),
+      avatarRemoveBtn: t("settings.account.avatar_remove_btn"),
+      avatarUploadedSuccess: t("settings.account.avatar_uploaded_success"),
+      avatarRemovedSuccess: t("settings.account.avatar_removed_success"),
+      avatarUploadFailed: t("settings.account.avatar_upload_failed"),
+      avatarInvalidType: t("settings.account.avatar_invalid_type"),
       passwordTitle: t("settings.account.password_title"),
       passwordDesc: t("settings.account.password_desc"),
       currentPasswordLabel: t("settings.account.current_password_label"),
@@ -267,7 +277,7 @@ export function PreferencesPage() {
           name: secData.fullName || user?.name || (user as { fullName?: string })?.fullName || prev?.name,
           email: secData.email || user?.email || prev?.email,
           phone: secData.phone || prev?.phone || "",
-          avatarUrl: user?.avatarUrl || prev?.avatarUrl,
+          avatarUrl: secData.avatarUrl ?? prev?.avatarUrl ?? user?.avatarUrl,
         }));
       }
 
@@ -318,7 +328,6 @@ export function PreferencesPage() {
           fullName: data.name,
           email: user?.email,
           phone: data.phone,
-          avatarUrl: user?.avatarUrl,
         }),
       });
       toast.success(labels.profileSavedSuccess || "Profile details updated successfully.");
@@ -326,6 +335,26 @@ export function PreferencesPage() {
     } catch {
       toast.error(labels.profileSaveFailed || "Failed to update profile details.");
     }
+  };
+
+  const handleUploadAvatar = async (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await apiClient<{ avatarUrl: string }>("/api/v1/users/me/avatar", {
+      method: "POST",
+      body: formData,
+    });
+    const nextUrl = res?.avatarUrl || undefined;
+    setUserProfile((prev) => (prev ? { ...prev, avatarUrl: nextUrl } : prev));
+    emitAvatarUpdatedEvent(nextUrl ?? null);
+    toast.success(labels.avatarUploadedSuccess || "Profile photo updated successfully.");
+  };
+
+  const handleDeleteAvatar = async () => {
+    await apiClient("/api/v1/users/me/avatar", { method: "DELETE" });
+    setUserProfile((prev) => (prev ? { ...prev, avatarUrl: undefined } : prev));
+    emitAvatarUpdatedEvent(null);
+    toast.success(labels.avatarRemovedSuccess || "Profile photo removed.");
   };
 
   const handleChangePassword = async (data: { currentPassword: string; newPassword: string }) => {
@@ -520,6 +549,8 @@ export function PreferencesPage() {
         onElevateSudo={handleElevateSudo}
         isLockingSudo={isLockingSudo}
         onSaveProfile={handleSaveProfile}
+        onUploadAvatar={handleUploadAvatar}
+        onDeleteAvatar={handleDeleteAvatar}
         onChangePassword={handleChangePassword}
         onSetupTotp={() => setIsTotpModalOpen(true)}
         onDisableTotp={handleDisableTotp}

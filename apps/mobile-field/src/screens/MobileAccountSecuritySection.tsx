@@ -21,6 +21,7 @@ export interface MobileAccountSecuritySummary {
   fullName?: string;
   email?: string;
   phone?: string;
+  avatarUrl?: string | null;
   mfaEnabled?: boolean;
   totpEnabled?: boolean;
   emailOtpEnabled?: boolean;

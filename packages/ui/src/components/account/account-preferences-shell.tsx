@@ -32,6 +32,8 @@ export interface AccountPreferencesShellProps {
   devices?: DeviceSessionData[];
   labels?: AccountLabels;
   onSaveProfile?: (data: { name: string; phone: string }) => Promise<void> | void;
+  onUploadAvatar?: (file: File) => Promise<void> | void;
+  onDeleteAvatar?: () => Promise<void> | void;
   onChangePassword?: (data: { currentPassword: string; newPassword: string }) => Promise<void> | void;
   onSetupTotp?: () => void;
   onDisableTotp?: () => void;
@@ -69,6 +71,8 @@ export function AccountPreferencesShell({
   devices = [],
   labels,
   onSaveProfile,
+  onUploadAvatar,
+  onDeleteAvatar,
   onChangePassword,
   onSetupTotp,
   onDisableTotp,
@@ -129,6 +133,8 @@ export function AccountPreferencesShell({
             user={user}
             labels={labels}
             onSaveProfile={onSaveProfile}
+            onUploadAvatar={onUploadAvatar}
+            onDeleteAvatar={onDeleteAvatar}
             isLoading={isLoading}
           />
         </TabsContent>

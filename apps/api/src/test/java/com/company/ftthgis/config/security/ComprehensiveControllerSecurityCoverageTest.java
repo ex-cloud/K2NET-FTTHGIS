@@ -95,6 +95,9 @@ public class ComprehensiveControllerSecurityCoverageTest {
     private static final Set<String> CALLER_SELF_SERVICE_WHITELIST = Set.of(
             "UserController.me",
             "UserController.updateProfile",
+            "UserController.uploadMyAvatar",
+            "UserController.deleteMyAvatar",
+            "UserController.viewAuthorizedAvatar",
             "UserController.changePassword",
             "UserController.getPasswordPolicy",
             "UserController.getSocialIdentities",

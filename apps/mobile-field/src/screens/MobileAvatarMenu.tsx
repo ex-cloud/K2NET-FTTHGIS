@@ -13,6 +13,9 @@ import {
   User,
 } from "lucide-react";
 import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
   Badge,
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +23,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useAuthenticatedAvatarSrc,
   useTheme,
 } from "@k2net/ui";
 import { useTranslation } from "@k2net/i18n";
@@ -34,6 +38,7 @@ function resolveAvatarLetter(label: string): string {
 export function MobileAvatarMenu({
   workspace,
   actorLabel,
+  avatarUrl,
   hasUpdateAvailable,
   onOpenAccountSection,
   onOpenOfflineMaps,
@@ -43,6 +48,7 @@ export function MobileAvatarMenu({
 }: {
   workspace: VerifiedWorkspaceContext;
   actorLabel: string;
+  avatarUrl?: string | null;
   hasUpdateAvailable: boolean;
   onOpenAccountSection: (section: AccountSubTab) => void;
   onOpenOfflineMaps: () => void;
@@ -53,6 +59,7 @@ export function MobileAvatarMenu({
   const { t, locale, setLocale } = useTranslation();
   const { theme, setTheme } = useTheme();
   const runtime = getMobileRuntimeConfig();
+  const resolvedAvatarSrc = useAuthenticatedAvatarSrc(avatarUrl);
 
   const cycleTheme = (e: Event) => {
     e.preventDefault();
@@ -81,9 +88,14 @@ export function MobileAvatarMenu({
         <button
           type="button"
           aria-label={t("fieldOps.native_tab_account")}
-          className="relative size-8 rounded-full border border-border bg-muted text-xs font-semibold text-foreground flex items-center justify-center hover:bg-accent transition-colors cursor-pointer shrink-0"
+          className="relative size-8 rounded-full border border-border bg-muted text-xs font-semibold text-foreground flex items-center justify-center hover:bg-accent transition-colors cursor-pointer shrink-0 p-0"
         >
-          {resolveAvatarLetter(actorLabel)}
+          <Avatar className="size-8">
+            <AvatarImage src={resolvedAvatarSrc} alt={actorLabel} />
+            <AvatarFallback className="bg-muted text-foreground text-xs font-semibold">
+              {resolveAvatarLetter(actorLabel)}
+            </AvatarFallback>
+          </Avatar>
           {hasUpdateAvailable && (
             <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive" />
           )}

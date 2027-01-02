@@ -39,6 +39,7 @@ export interface PersonalSecuritySummaryData {
   username?: string;
   email?: string;
   phone?: string;
+  avatarUrl?: string | null;
   mfaEnabled: boolean;
   totpEnabled?: boolean;
   passkeyEnabled?: boolean;
@@ -100,6 +101,15 @@ export interface AccountLabels {
   saving?: string;
   profileSavedSuccess?: string;
   profileSaveFailed?: string;
+  avatarLabel?: string;
+  avatarHint?: string;
+  avatarUploadBtn?: string;
+  avatarUploading?: string;
+  avatarRemoveBtn?: string;
+  avatarUploadedSuccess?: string;
+  avatarRemovedSuccess?: string;
+  avatarUploadFailed?: string;
+  avatarInvalidType?: string;
   passwordTitle?: string;
   passwordDesc?: string;
   currentPasswordLabel?: string;

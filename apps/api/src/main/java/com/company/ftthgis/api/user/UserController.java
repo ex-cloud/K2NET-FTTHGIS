@@ -4,14 +4,22 @@ import com.company.ftthgis.api.user.dto.UserDto;
 import com.company.ftthgis.api.user.dto.UserInviteRequest;
 import com.company.ftthgis.api.user.dto.UserStatsDto;
 import com.company.ftthgis.service.ConfigurableUserService;
+import com.company.ftthgis.service.UserAvatarService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +37,7 @@ public class UserController {
 
     private final ConfigurableUserService userService;
     private final SystemSettingService settingService;
+    private final UserAvatarService userAvatarService;
 
     @GetMapping("/password-policy")
     @PreAuthorize(INTERACTIVE_JWT_ONLY)
@@ -141,6 +150,58 @@ public class UserController {
         }
         UUID userId = UUID.fromString(jwt.getSubject());
         return userService.updateProfile(userId, request.fullName(), request.email(), request.avatarUrl(), request.phone());
+    }
+
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
+    public ResponseEntity<Map<String, Object>> uploadMyAvatar(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
+        UUID userId = UUID.fromString(jwt.getSubject());
+        UserAvatarService.AvatarUploadResult result = userAvatarService.uploadMyAvatar(userId, file);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "avatarUrl", result.avatarUrl(),
+                "sizeBytes", result.sizeBytes(),
+                "contentType", result.contentType()
+        ));
+    }
+
+    @DeleteMapping("/me/avatar")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
+    public ResponseEntity<Map<String, Object>> deleteMyAvatar(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
+        UUID userId = UUID.fromString(jwt.getSubject());
+        userAvatarService.deleteMyAvatar(userId);
+        Map<String, Object> body = new HashMap<>();
+        body.put("success", true);
+        body.put("avatarUrl", null);
+        return ResponseEntity.ok(body);
+    }
+
+    @GetMapping("/{id}/avatar")
+    @PreAuthorize(INTERACTIVE_JWT_ONLY)
+    public ResponseEntity<byte[]> viewAuthorizedAvatar(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt,
+            Authentication authentication) {
+        if (jwt == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Interactive JWT session is required.");
+        }
+        UUID callerId = UUID.fromString(jwt.getSubject());
+        boolean isPlatformAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_super_admin".equals(a.getAuthority()) || "system.users.read".equals(a.getAuthority()));
+        UserAvatarService.AvatarBinary binary = userAvatarService.loadAuthorizedAvatar(callerId, isPlatformAdmin, id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(binary.contentType()))
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CACHE_CONTROL, CacheControl.maxAge(Duration.ofHours(1)).cachePrivate().getHeaderValue())
+                .body(binary.bytes());
     }
 
     @GetMapping("/me/social-identities")
